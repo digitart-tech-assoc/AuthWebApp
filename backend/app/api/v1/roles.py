@@ -719,6 +719,7 @@ async def sync_members_from_discord(_principal: dict = Depends(require_admin)) -
 	"""Discord ギルドメンバーを guild_members に保存し、admin の user_memberships を差分同期する。
 
 	member / sub_user / obog / pre_member は書き込まず、Discord との差分（diff）を返すだけにする（#251）。
+	同期の結果、操作者自身が admin でなくなったかを画面で示せるよう、operator_is_admin を返す（#210）。
 	"""
 	token = _get_token()
 	if not token:
@@ -783,6 +784,12 @@ async def sync_members_from_discord(_principal: dict = Depends(require_admin)) -
 			sub_user_role_ids,
 		)
 		logger.debug("Sync result: %s", {key: len(rows) for key, rows in result.items()})
+
+		# 内部サービスの呼び出しなど、操作者の Discord ID がない場合は判定できないため None にする
+		operator_id = _principal.get("discord_id")
+		operator_is_admin = (
+			any(row["discord_id"] == operator_id for row in result["admin_list"]) if operator_id else None
+		)
 		
 		return {
 			"ok": True,
@@ -793,6 +800,7 @@ async def sync_members_from_discord(_principal: dict = Depends(require_admin)) -
 			"pre_member_list": result["pre_member_list"],
 			"obog_list": result["obog_list"],
 			"diff": result["diff"],
+			"operator_is_admin": operator_is_admin,
 		}
 	except HTTPException:
 		raise

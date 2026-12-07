@@ -313,6 +313,8 @@ Discord から取得したギルドメンバーが 0 件の場合は、取得に
 
 差分を直すときは、管理画面でロールの割当を変更して保存し、push で Discord に反映します。
 
+`operator_is_admin` は、同期後も操作者が admin か（同期後の `admin_list` に操作者の Discord ID が含まれるか）を表します。Discord で操作者の admin ロールが外れていた場合、同期は成功して `false` になり、以降の Admin の API は `403` になります（#210）。内部サービス（`SHARED_SECRET`）の呼び出しなど、操作者の Discord ID がない場合は `null` です。
+
 * **認可レベル**: `Admin`
 * **リクエストボディ**: なし（同期の対象は環境変数で設定した会員種別のロールで、リクエストでは指定しません）
 
@@ -339,6 +341,7 @@ Discord から取得したギルドメンバーが 0 件の場合は、取得に
     "sub_user": { "discord_only": [], "db_only": [] },
     "obog": null,
     "pre_member": { "discord_only": ["234567890123456789"], "db_only": [] }
-  }
+  },
+  "operator_is_admin": true
 }
 ```

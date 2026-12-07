@@ -41,7 +41,16 @@ export interface MemberListResponse {
 	obog_list: SyncedMembershipRow[];
 	/** 書き込まない種別の差分。ロールが見つからない（環境変数が未設定の）種別は null */
 	diff: Partial<Record<DiffOnlyMembershipType, MembershipDiff | null>>;
+	/** 同期後も操作者が admin か。操作者の Discord ID が分からない場合は null（#210） */
+	operator_is_admin: boolean | null;
 }
+
+/** 同期に失敗した理由。画面の文言はこの値から決める */
+export type SyncMembersFailureReason = "unauthorized" | "forbidden" | "sync-failed";
+
+export type SyncMembersResult =
+	| { ok: true; data: MemberListResponse }
+	| { ok: false; reason: SyncMembersFailureReason };
 
 /** GET /api/v1/roles/lists のレスポンス */
 export interface MemberListsData {
@@ -82,29 +91,31 @@ export interface PaidInvitationResponse {
 
 /**
  * Discord からメンバーリストを同期
+ *
+ * 失敗は例外ではなく戻り値で返す。本番ビルドでは Server Action の例外の内容が伏せられ、
+ * 画面で理由を区別できないため（#210）。応答本文（Backend のエラー詳細）は含めない。
  */
-export async function syncMembers(): Promise<MemberListResponse> {
+export async function syncMembers(): Promise<SyncMembersResult> {
 	const authorization = await getBackendAuthorizationHeader();
 	if (!authorization) {
-		throw new Error("unauthorized");
+		return { ok: false, reason: "unauthorized" };
 	}
 
-	const res = await fetch(`${BACKEND_URL}/api/v1/roles/members/sync`, {
-		method: "POST",
-		headers: { Authorization: authorization },
-		cache: "no-store",
-	});
+	try {
+		const res = await fetch(`${BACKEND_URL}/api/v1/roles/members/sync`, {
+			method: "POST",
+			headers: { Authorization: authorization },
+			cache: "no-store",
+		});
 
-	if (res.status === 401 || res.status === 403) {
-		throw new Error(`auth-error-${res.status}`);
+		if (res.status === 401) return { ok: false, reason: "unauthorized" };
+		if (res.status === 403) return { ok: false, reason: "forbidden" };
+		if (!res.ok) return { ok: false, reason: "sync-failed" };
+
+		return { ok: true, data: (await res.json()) as MemberListResponse };
+	} catch {
+		return { ok: false, reason: "sync-failed" };
 	}
-
-	if (!res.ok) {
-		// 応答本文（Backend のエラー詳細）は含めない
-		throw new Error(`sync failed: ${res.status}`);
-	}
-
-	return (await res.json()) as MemberListResponse;
 }
 
 /**

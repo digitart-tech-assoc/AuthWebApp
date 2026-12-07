@@ -48,3 +48,7 @@
 - **Discord への差分 Push**: `POST /api/roles/push`
   - バックエンド `POST /api/v1/roles/push` を呼び出し。
 - **ロールメンバー一覧取得**: `GET /api/roles/members`
+- **メンバーリストの同期（`MembersPanel`）**: Server Action の `syncMembers`（Route Handler は経由しない）
+  - バックエンド `POST /api/v1/roles/members/sync` を呼び出し。一覧と差分は、そのレスポンスで更新する（一覧は取り直さない）。
+  - 失敗した場合は、理由（未ログイン・権限なし・その他）ごとの固定文言をエラーとして表示する。
+  - 同期は成功し、その結果、操作者自身が admin でなくなった場合（`operator_is_admin` が `false`）は、エラーではなくお知らせを表示する。同期ボタンは無効にし、「再読み込み」ボタンで今の権限に合わせた画面に切り替える（#210）。
