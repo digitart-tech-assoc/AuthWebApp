@@ -3,6 +3,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import {
 	syncMembers,
 	getMembers,
@@ -10,8 +11,16 @@ import {
 	type MemberListResponse,
 	type MemberListsData,
 	type MemberItem,
+	type SyncMembersFailureReason,
 } from "@/actions/members";
-import { btnPrimary } from "./roleStyles";
+import { btnPrimary, btnSecondary } from "./roleStyles";
+
+/** 同期に失敗したときの文言（Backend のエラー文言は表示せず、固定文言を使う） */
+const SYNC_ERROR_MESSAGES: Record<SyncMembersFailureReason, string> = {
+	unauthorized: "ログインの有効期限が切れています。ログインし直してから、もう一度お試しください。",
+	forbidden: "同期を実行する権限がありません。",
+	"sync-failed": "Discord からの同期に失敗しました。時間をおいて再度お試しください。",
+};
 
 /** メンバーリストの表示順と見出し（user_memberships の種別ごと） */
 const MEMBER_LIST_SECTIONS: { key: keyof MemberListsData; label: string; emptyText: string }[] = [
@@ -79,11 +88,14 @@ function MembershipDiffSummary({ diff }: { diff: MemberListResponse["diff"] }) {
 }
 
 export default function MembersPanel() {
+	const router = useRouter();
 	const [loading, setLoading] = useState(false);
 	const [syncing, setSyncing] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [members, setMembers] = useState<MemberListsData | null>(null);
 	const [diff, setDiff] = useState<MemberListResponse["diff"] | null>(null);
+	// 同期は成功し、その結果、操作者自身が admin でなくなった（#210）
+	const [adminRevoked, setAdminRevoked] = useState(false);
 
 	// 初期ロード
 	useEffect(() => {
@@ -109,14 +121,17 @@ export default function MembersPanel() {
 			setSyncing(true);
 			setError(null);
 			const result = await syncMembers();
-			if (result.ok) {
-				setDiff(result.diff ?? null);
-				// 再読込
-				const updated = await getMembers();
-				setMembers(updated);
+			if (!result.ok) {
+				setError(SYNC_ERROR_MESSAGES[result.reason]);
+				return;
 			}
+			// 一覧は同期のレスポンスを使う。取り直すと、同期で操作者が admin でなくなったときに 403 になる（#210）
+			setMembers(result.data);
+			setDiff(result.data.diff ?? null);
+			setAdminRevoked(result.data.operator_is_admin === false);
 		} catch {
-			setError("Discord からの同期に失敗しました。時間をおいて再度お試しください。");
+			// Server Action の呼び出し自体の失敗（通信エラーなど）
+			setError(SYNC_ERROR_MESSAGES["sync-failed"]);
 		} finally {
 			setSyncing(false);
 		}
@@ -138,9 +153,23 @@ export default function MembersPanel() {
 				</p>
 			)}
 
+			{adminRevoked && (
+				<div
+					role="status"
+					className="mb-4 flex flex-col items-start gap-3 rounded-lg border border-sky-200 bg-sky-50 p-4 text-sm text-sky-800 sm:flex-row sm:items-center"
+				>
+					<p className="m-0 min-w-0 flex-1">
+						同期が完了しました。Discord 上でこのアカウントから admin ロールが外れているため、admin 権限は解除されました。
+					</p>
+					<button type="button" onClick={() => router.refresh()} className={btnSecondary}>
+						再読み込み
+					</button>
+				</div>
+			)}
+
 			<button
 				onClick={handleSync}
-				disabled={syncing}
+				disabled={syncing || adminRevoked}
 				className={`${btnPrimary} mb-4`}
 			>
 				{syncing ? "同期中..." : "Discord から同期"}

@@ -4,6 +4,7 @@
 - 同期対象のロールを持たないメンバー（sub垢 のみのアカウントや Bot など）も guild_members に保存する
 - 所属メンバーが 0 人のロールも空リストとして sync_member_lists に渡す
 - 会員種別はロール名ではなく、環境変数で設定したロール ID で判定する（#234）
+- 同期後も操作者が admin かを operator_is_admin で返す（#210）
 """
 from __future__ import annotations
 
@@ -73,14 +74,14 @@ def membership_role_env(monkeypatch):
 def run_sync():
 	"""Discord の応答をモックして sync_members_from_discord を実行し、呼び出されたモックを返す。"""
 
-	async def _run():
+	async def _run(principal: dict | None = None, sync_result: dict = EMPTY_RESULT):
 		with patch.object(roles_api, "_get_token", return_value="token"), \
 			patch.object(roles_api, "DISCORD_GUILD_ID", GUILD_ID), \
 			patch.object(roles_api, "fetch_guild_roles", new_callable=AsyncMock, return_value=DISCORD_ROLES), \
 			patch.object(roles_api, "fetch_all_guild_members", new_callable=AsyncMock, return_value=GUILD_MEMBERS) as mock_fetch_all, \
 			patch.object(roles_api, "save_guild_members") as mock_save, \
-			patch.object(roles_api, "sync_member_lists", return_value=EMPTY_RESULT) as mock_sync:
-			result = await roles_api.sync_members_from_discord({"app_role": "admin"})
+			patch.object(roles_api, "sync_member_lists", return_value=sync_result) as mock_sync:
+			result = await roles_api.sync_members_from_discord(principal or {"app_role": "admin"})
 		return result, mock_fetch_all, mock_save, mock_sync
 
 	return _run
@@ -99,7 +100,7 @@ class TestSyncMembersSavesGuildMembers:
 		# obog_list を含む全種別の同期結果を返す（#183）
 		result, _, _, _ = await run_sync()
 
-		assert result == {"ok": True, "guild_id": GUILD_ID, **EMPTY_RESULT}
+		assert result == {"ok": True, "guild_id": GUILD_ID, **EMPTY_RESULT, "operator_is_admin": None}
 
 	@pytest.mark.asyncio
 	async def test_saves_members_without_synced_roles(self, run_sync):
@@ -125,6 +126,40 @@ class TestSyncMembersSavesGuildMembers:
 		members_data = mock_sync.call_args.args[4]
 		assert members_data["role-obog"] == []
 		assert members_data["role-pre"] == []
+
+
+class TestSyncMembersOperatorIsAdmin:
+	SYNC_RESULT = {
+		**EMPTY_RESULT,
+		"member_list": [{"discord_id": "user-old-admin"}],
+		"admin_list": [{"discord_id": "user-admin"}],
+	}
+
+	@pytest.mark.asyncio
+	@pytest.mark.parametrize(
+		("discord_id", "expected"),
+		[
+			("user-admin", True),
+			# 同期前は admin だったが、同期で admin の行が消えた（member の行だけが残る）
+			("user-old-admin", False),
+			(None, None),
+		],
+	)
+	async def test_reflects_admin_list_after_sync(self, run_sync, discord_id, expected):
+		principal = {"app_role": "admin", "discord_id": discord_id}
+
+		result, _, _, _ = await run_sync(principal, self.SYNC_RESULT)
+
+		assert result["operator_is_admin"] is expected
+
+	@pytest.mark.asyncio
+	async def test_is_none_for_internal_service(self, run_sync):
+		# SHARED_SECRET での呼び出しは principal に discord_id を持たない
+		principal = {"auth_type": "internal", "sub": "internal-service", "app_role": "admin"}
+
+		result, _, _, _ = await run_sync(principal, self.SYNC_RESULT)
+
+		assert result["operator_is_admin"] is None
 
 
 def test_match_role_ids_by_membership_type():
