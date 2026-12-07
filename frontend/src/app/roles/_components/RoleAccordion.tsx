@@ -28,7 +28,7 @@ import {
 } from "@/lib/api/roles";
 import {
   btnCreate, btnDanger, btnPrimary, btnSecondary, chevron, groupCard, groupCount, groupHeader, groupName,
-  statusBanner, unsavedBar, unsavedBarBtn,
+  statusBanner, statusCloseBtn, unsavedBar, unsavedBarBtn,
 } from "./roleStyles";
 import { isAdmin } from "@/lib/permissions";
 import type { Category, Role, Member } from "@/types/roles";
@@ -143,7 +143,8 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
   const [baseRoles, setBaseRoles] = useState<Role[]>(initRoles);
   const [baseCategories, setBaseCategories] = useState<Category[]>(initCategories);
 
-  const showStatus = useCallback((s: Status, durationMs = 5000) => {
+  // エラーは、原因や対処法を読み切れるよう自動では消さない（閉じるボタンか、次の表示で消える。#271）
+  const showStatus = useCallback((s: Status, durationMs = s.kind === "error" ? 0 : 5000) => {
     setStatus(s);
     if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
     if (durationMs > 0) {
@@ -513,11 +514,19 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
 
       {/* Status banner */}
       {status && (
-        <div className={statusBanner(status.kind)}>
-          {status.kind === "success" && "✓ "}
-          {status.kind === "error" && "✕ "}
-          {status.kind === "info" && "ℹ "}
-          {status.msg}
+        // key: 種別が変わったら要素を作り直し、role="alert" を読み上げ環境に新しい通知として伝える
+        <div key={status.kind} className={statusBanner(status.kind)} role={status.kind === "error" ? "alert" : undefined}>
+          <span className="min-w-0 flex-1 wrap-break-word">
+            {status.kind === "success" && "✓ "}
+            {status.kind === "error" && "✕ "}
+            {status.kind === "info" && "ℹ "}
+            {status.msg}
+          </span>
+          {status.kind === "error" && (
+            <button type="button" className={statusCloseBtn} onClick={() => setStatus(null)} aria-label="閉じる">
+              ×
+            </button>
+          )}
         </div>
       )}
 
