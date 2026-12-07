@@ -24,6 +24,10 @@ const statusBannerKind = {
 export const statusBanner = (kind: keyof typeof statusBannerKind) =>
   `mb-4 flex items-center gap-2 rounded-lg border px-3.5 py-2.5 text-sm font-medium animate-fade-in-down ${statusBannerKind[kind]}`;
 
+// エラーのステータスバナーを閉じるボタン（負のマージンで、40px のタップ領域を保ったままバナーの高さを抑える）
+export const statusCloseBtn =
+  "-my-1.5 -mr-2 inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-lg leading-none text-red-700 transition-colors hover:bg-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500";
+
 // 画面下部に浮かぶ「未送信の変更があります」バー
 export const unsavedBar =
   "fixed inset-x-4 bottom-6 z-40 mx-auto flex w-fit max-w-full flex-wrap items-center justify-center gap-3 rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-medium text-white shadow-xl animate-slide-up";
