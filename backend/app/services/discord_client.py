@@ -289,8 +289,10 @@ async def create_guild_role(
 		try:
 			error_details = response.json()
 			error_msg += f" - {error_details}"
-			if isinstance(error_details, dict) and isinstance(error_details.get("code"), int):
-				discord_code = error_details["code"]
+			code = error_details.get("code") if isinstance(error_details, dict) else None
+			# bool は int のサブクラスのため除く
+			if isinstance(code, int) and not isinstance(code, bool):
+				discord_code = code
 		except Exception:
 			error_msg += f" - {response.text}"
 

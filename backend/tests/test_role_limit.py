@@ -341,6 +341,7 @@ async def test_push_returns_role_limit_reached(sync_errors, expected):
 @pytest.mark.parametrize(("body", "expected_code"), [
 	({"message": "Maximum number of guild roles reached (250)", "code": DISCORD_ERROR_MAX_GUILD_ROLES}, DISCORD_ERROR_MAX_GUILD_ROLES),
 	({"message": "Missing Permissions", "code": 50013}, 50013),
+	({"message": "x", "code": True}, None),
 	(None, None),
 ])
 @pytest.mark.asyncio
