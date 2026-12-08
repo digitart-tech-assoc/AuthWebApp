@@ -289,6 +289,28 @@ async def test_sync_keeps_exception_description_for_other_errors(db):
 	assert result[6] == ["Failed to create role draft-1 (DiscordAPIError HTTP 403)"]
 
 
+@pytest.mark.asyncio
+async def test_sync_deletes_before_creating(db):
+	# 上限ちょうどで 1 つ削除して 1 つ追加する保存を、削除前の作成が 30005 で失敗せずに反映する
+	calls: list[str] = []
+
+	async def create(guild_id, token, payload, **kwargs):
+		calls.append("create")
+		return {**_role("new-real-id"), "managed": False}
+
+	async def delete(guild_id, role_id, token, **kwargs):
+		calls.append(f"delete {role_id}")
+
+	actual = [{**_role("old"), "managed": False}, {**_role("keep"), "managed": False}]
+	with patch.object(roles_api, "DISCORD_GUILD_ID", GUILD_ID), 		patch.object(roles_api, "create_guild_role", new=create), 		patch.object(roles_api, "delete_guild_role", new=delete), 		patch.object(roles_api, "edit_guild_role", new_callable=AsyncMock):
+		result = await roles_api._sync_role_definitions([_role("keep"), _role("draft-1")], actual, "token", AUDIT)
+
+	assert calls == ["delete old", "create"]
+	assert result[1] == 1  # created
+	assert result[2] == 1  # deleted
+	assert result[6] == []
+
+
 @pytest.mark.parametrize(("sync_errors", "expected"), [
 	([f"Failed to create role draft-1 ({roles_api.PUSH_ERROR_ROLE_LIMIT_REACHED})"], True),
 	(["Failed to create role draft-1 (DiscordAPIError HTTP 403)"], False),

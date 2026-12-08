@@ -156,7 +156,7 @@ async def _sync_role_definitions(
 	token: str,
 	audit: AuditContext | None = None,
 ) -> tuple[int, int, int, int, set[str], set[str], list[str], dict, dict]:
-	"""ロール定義の同期（Create / Update / Delete）
+	"""ロール定義の同期（Delete → Create / Update）
 
 	Discord のロールを変更するたびに、その場で監査ログに記録する（記録に失敗しても続行する）。
 	"""
@@ -170,6 +170,27 @@ async def _sync_role_definitions(
 	errors: list[str] = []
 	created_real_ids: set[str] = set()
 	deleted_role_ids: set[str] = set()
+
+	# 削除を作成より先に行う。ロール数が上限ちょうどのときに、1 つ削除して 1 つ追加する保存を、
+	# 削除前の作成がロール数の上限（30005）で失敗せずに反映できるようにする（#235）
+	for role in actual_roles:
+		role_id = role["role_id"]
+		if role_id in desired_by_id:
+			continue
+		if role.get("managed") or role_id == DISCORD_GUILD_ID:
+			continue
+		try:
+			await delete_guild_role(DISCORD_GUILD_ID, role_id, token, wait_for_bucket_reset=True)
+			deleted += 1
+			deleted_role_ids.add(role_id)
+			await record_discord_audit_safely(audit, [AuditLog(
+				SYSTEM_DISCORD, TARGET_ROLE, role_id, ACTION_DELETE,
+				{f: role.get(f) for f in DISCORD_ROLE_AUDIT_FIELDS}, None,
+			)])
+		except Exception as exc:
+			msg = f"Failed to delete role {role_id} ({describe_exception(exc)})"
+			_log_push_error("delete role", exc, target_id=role_id)
+			errors.append(msg)
 
 	for role in desired_roles:
 		role_id = role["role_id"]
@@ -216,25 +237,6 @@ async def _sync_role_definitions(
 		except Exception as exc:
 			msg = f"Failed to update role {role_id} ({describe_exception(exc)})"
 			_log_push_error("update role", exc, target_id=role_id)
-			errors.append(msg)
-
-	for role in actual_roles:
-		role_id = role["role_id"]
-		if role_id in desired_by_id:
-			continue
-		if role.get("managed") or role_id == DISCORD_GUILD_ID:
-			continue
-		try:
-			await delete_guild_role(DISCORD_GUILD_ID, role_id, token, wait_for_bucket_reset=True)
-			deleted += 1
-			deleted_role_ids.add(role_id)
-			await record_discord_audit_safely(audit, [AuditLog(
-				SYSTEM_DISCORD, TARGET_ROLE, role_id, ACTION_DELETE,
-				{f: role.get(f) for f in DISCORD_ROLE_AUDIT_FIELDS}, None,
-			)])
-		except Exception as exc:
-			msg = f"Failed to delete role {role_id} ({describe_exception(exc)})"
-			_log_push_error("delete role", exc, target_id=role_id)
 			errors.append(msg)
 
 	return (
