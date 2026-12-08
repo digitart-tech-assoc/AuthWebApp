@@ -64,6 +64,9 @@ const SELF_CREATE_ERROR_MESSAGES: StatusMessages = {
   502: "Discordへのロール作成に失敗しました。時間をおいて再度お試しください。",
   default: "ロールの作成に失敗しました。時間をおいて再度お試しください。",
 };
+// ロール数が上限に達したとき（409 の detail.code = role_limit_exceeded。#235）
+const SELF_CREATE_ROLE_LIMIT_MESSAGE =
+  "サーバーのロール数が上限に達しているため、新しいロールを作成できません。既存のロールを付与するか、管理者に相談してください。";
 
 const catGroupClass = "mb-2.5 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm";
 const catHeaderClass = "flex min-h-10 cursor-pointer select-none items-center gap-2 px-4 py-3 transition-colors hover:bg-slate-50";
@@ -227,8 +230,12 @@ export default function MemberSelfView({ categories, roles, myDiscordId, display
     if (!role.category_id) return;
     const result = await selfCreateRole({ name: role.name, color: role.color, category_id: role.category_id });
     if (!result.ok || !result.role) {
-      // Backend のエラー文言は表示せず、HTTP ステータスに応じた固定文言を使う（モーダル内に表示する）
-      throw new DisplayableError(messageForStatus(result.status ?? 0, SELF_CREATE_ERROR_MESSAGES));
+      // Backend のエラー文言は表示せず、HTTP ステータス（と detail.code）に応じた固定文言を使う（モーダル内に表示する）
+      throw new DisplayableError(
+        result.code === "role_limit_exceeded"
+          ? SELF_CREATE_ROLE_LIMIT_MESSAGE
+          : messageForStatus(result.status ?? 0, SELF_CREATE_ERROR_MESSAGES),
+      );
     }
 
     const created = result.role;
