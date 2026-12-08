@@ -10,10 +10,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.v1.roles import fetch_protected_role_ids
 from app.core.auth import require_admin, require_member
+from app.core.config import DISCORD_GUILD_ROLE_LIMIT
 from app.core.exceptions import (
 	MembershipAssignmentError,
 	ProtectedRoleAssignmentError,
 	RoleAssignmentChangeConflictError,
+	RoleLimitExceededError,
 )
 from app.core.membership_roles import membership_role_ids
 from app.db.audit_repository import OP_MANIFEST_PATCH, OP_MANIFEST_PUT, AuditContext, get_audit_context
@@ -83,10 +85,11 @@ ERROR_MEMBERSHIP_ASSIGNMENT_INVALID = "membership_assignment_invalid"
 ERROR_PROTECTED_ROLE_ASSIGNMENT = "protected_role_assignment"
 ERROR_DISCORD_UNAVAILABLE = "discord_unavailable"
 ERROR_ASSIGNMENT_CHANGE_CONFLICT = "assignment_change_conflict"
+ERROR_ROLE_LIMIT_EXCEEDED = "role_limit_exceeded"
 
 
 def _error(status_code: int, code: str, message: str, **cause: object) -> HTTPException:
-	"""cause には、原因の Discord ID・ロール ID・種別名だけを渡す（画面が名前を引いて表示する。#263）。
+	"""cause には、原因の Discord ID・ロール ID・種別名・上限の値だけを渡す（画面が名前を引いて表示する。#263）。
 
 	氏名・ユーザー名などの個人情報は渡さない（docs/logging-and-errors.md §3.2）。
 	"""
@@ -114,10 +117,17 @@ def _assignment_change_conflict_error(exc: RoleAssignmentChangeConflictError) ->
 	)
 
 
+def _role_limit_error(exc: RoleLimitExceededError) -> HTTPException:
+	# 固定文言に上限の値だけを埋めたもの（app/core/exceptions.py）
+	return _error(400, ERROR_ROLE_LIMIT_EXCEEDED, exc.response_detail, limit=exc.limit)
+
+
 async def _save(func, *args, protected_role_ids: frozenset[str]) -> None:
-	"""保存を実行し、割当の検証エラーを HTTP エラーにする（#251, #228）。"""
+	"""保存を実行し、割当・ロール数の検証エラーを HTTP エラーにする（#251, #228, #235）。"""
 	try:
 		await asyncio.to_thread(func, *args, protected_role_ids=protected_role_ids)
+	except RoleLimitExceededError as exc:
+		raise _role_limit_error(exc) from exc
 	except RoleAssignmentChangeConflictError as exc:
 		# 通常は patch_manifest で先に検証して 400 を返すが、リポジトリ側で検出した場合も 500 にしない
 		raise _assignment_change_conflict_error(exc) from exc
@@ -152,7 +162,11 @@ async def put_manifest(
 
 	会員種別のロールの割当を変えると、user_memberships も更新する。種別として成り立たない割当は 400 を返す。
 	Discord で直接付け外しするロールの割当を変えようとした場合は 403 を返す（#251）。
+	ロール数が DISCORD_GUILD_ROLE_LIMIT を超える場合は、保存せずに 400 を返す（#235）。
 	"""
+	# Discord に問い合わせる前に拒否する（replace_manifest でも同じ確認をする）
+	if len({r.role_id for r in payload.roles}) > DISCORD_GUILD_ROLE_LIMIT:
+		raise _role_limit_error(RoleLimitExceededError(DISCORD_GUILD_ROLE_LIMIT))
 	await _save(
 		replace_manifest,
 		[c.model_dump() for c in payload.categories],
@@ -177,6 +191,7 @@ async def patch_manifest(
 
 	割当は role_assignment_changes で送ったメンバーだけを追加・削除する（#228）。
 	同じメンバーを同じロールの added と removed の両方に指定した場合は、Discord に問い合わせずに 400 を返す。
+	ロールを追加して、保存後のロール数が DISCORD_GUILD_ROLE_LIMIT を超える場合は、保存せずに 400 を返す（#235）。
 	"""
 	changes = {role_id: change.model_dump() for role_id, change in payload.role_assignment_changes.items()}
 	try:

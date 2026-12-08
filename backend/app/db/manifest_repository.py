@@ -19,7 +19,8 @@ from app.db.audit_repository import (
 	diff_fields,
 	insert_audit_logs,
 )
-from app.core.exceptions import ProtectedRoleAssignmentError
+from app.core.config import DISCORD_GUILD_ROLE_LIMIT, ROLE_SELF_CREATE_TOTAL_LIMIT
+from app.core.exceptions import ProtectedRoleAssignmentError, RoleLimitExceededError
 from app.db.connection import _connect, retry_on_deadlock
 from app.db.guild_repository import apply_role_assignment_changes, replace_role_assignments
 from app.db.membership_assignment_repository import (
@@ -141,6 +142,18 @@ def _replace_manifest_rows(cur: Any, categories: list[dict[str, Any]], roles: li
 	_upsert_roles(cur, roles)
 
 
+def _count_roles(cur: Any) -> int:
+	cur.execute("SELECT count(*) FROM role_manifests")
+	row = cur.fetchone()
+	return int(row[0]) if row else 0
+
+
+def _reject_role_limit_exceeded(roles: list[dict[str, Any]]) -> None:
+	"""PUT で保存するロール数が DISCORD_GUILD_ROLE_LIMIT を超えるなら RoleLimitExceededError を送出する（#235）。"""
+	if len({r["role_id"] for r in roles}) > DISCORD_GUILD_ROLE_LIMIT:
+		raise RoleLimitExceededError(DISCORD_GUILD_ROLE_LIMIT)
+
+
 def _snapshot_categories(cur: Any, ids: list[str] | None, *, lock: bool) -> dict[str, dict[str, Any]]:
 	"""カテゴリの行を id -> 行 で読む。ids が None なら全件を読む。"""
 	sql = "SELECT id, " + ", ".join(CATEGORY_AUDIT_FIELDS) + " FROM role_categories"
@@ -235,11 +248,13 @@ def replace_manifest(
 	会員種別のロールの割当が変わった人の user_memberships も同じトランザクションで更新する（apply_membership_changes）。
 	種別として成り立たない割当なら MembershipAssignmentError を送出し、すべてロールバックする。
 	protected_role_ids（Discord で直接付け外しするロール）の割当が実際に変わる場合は ProtectedRoleAssignmentError を送出し、すべてロールバックする。
+	ロール数が DISCORD_GUILD_ROLE_LIMIT を超える場合は、DB に触れずに RoleLimitExceededError を送出する（#235）。
 	会員種別のロールの割当を送るときは、トランザクションの最初に lock_memberships を取る。
 	デッドロックで失敗した場合は、1 回だけ呼び直す（retry_on_deadlock。#264）。
 
 	audit を渡すと、変更前の全行と比べて実際に追加・更新・削除された行だけを同じトランザクションで記録する。
 	"""
+	_reject_role_limit_exceeded(roles)
 	with _connect() as conn:
 		with conn.cursor() as cur:
 			# 会員種別を変えうる保存は、ほかの行に触れる前に共通のロックを取る（#264）
@@ -298,6 +313,8 @@ def patch_manifest_db(
 	会員種別のロールの割当が変わった人の user_memberships も同じトランザクションで更新する（apply_membership_changes）。
 	種別として成り立たない割当なら MembershipAssignmentError を送出し、すべてロールバックする。
 	protected_role_ids（Discord で直接付け外しするロール）の割当が実際に変わる場合は ProtectedRoleAssignmentError を送出し、すべてロールバックする。
+	ロールを追加して、保存後のロール数が DISCORD_GUILD_ROLE_LIMIT を超える場合は RoleLimitExceededError を送出し、すべてロールバックする（#235）。
+	件数は同じトランザクションの中で、削除・UPSERT の後に数える。保存前より減る（増えない）保存は、上限を超えていても拒否しない。
 	会員種別のロールの割当を送るときは、トランザクションの最初に lock_memberships を取る。
 	デッドロックで失敗した場合は、1 回だけ呼び直す（retry_on_deadlock。#264）。
 
@@ -315,6 +332,8 @@ def patch_manifest_db(
 				before_categories = _snapshot_categories(cur, category_ids, lock=True)
 				before_roles = _snapshot_roles(cur, role_ids, category_ids=list(delete_category_ids), lock=True)
 
+			roles_before = _count_roles(cur) if upsert_roles else 0
+
 			# 1. 削除処理
 			if delete_role_ids:
 				cur.execute("DELETE FROM role_manifests WHERE role_id = ANY(%s)", (delete_role_ids,))
@@ -326,6 +345,11 @@ def patch_manifest_db(
 
 			# 3. ロールのUPSERT
 			_upsert_roles(cur, upsert_roles)
+			if upsert_roles:
+				# 保存後のロール数を、同じトランザクションの中で数える（#235）
+				roles_after = _count_roles(cur)
+				if roles_after > DISCORD_GUILD_ROLE_LIMIT and roles_after > roles_before:
+					raise RoleLimitExceededError(DISCORD_GUILD_ROLE_LIMIT)
 
 			# 4. メンバー割り当ての適用（指定されたメンバーだけを追加・削除する。#228）
 			changes = apply_role_assignment_changes(cur, role_assignment_changes)
@@ -356,10 +380,11 @@ def normalize_role_name(name: str) -> str:
 def insert_member_created_role(role: dict[str, Any], audit: AuditContext | None = None) -> dict[str, Any]:
 	"""member が作成したロールを、Discord で作成済みの実 ID でマニフェストに追加する。
 
-	同名ロールの確認から追加までを、member によるロール作成同士で直列化する。
+	同名ロールとロール数の確認から追加までを、member によるロール作成同士で直列化する。
 	position は既存ロールの最小値の1つ下（1 未満にはしない）にする。
 	管理者画面の新規作成は Bot より下のロールだけから最小値を取るが、最下位のロールは通常 Bot より下にあるため、結果は同じになる。
-	同じ名前のロールがあれば RoleNameConflictError を送出する。追加した行を返す。
+	同じ名前のロールがあれば RoleNameConflictError を送出する。
+	マニフェストのロール数が ROLE_SELF_CREATE_TOTAL_LIMIT 以上なら RoleLimitExceededError を送出する（#235）。追加した行を返す。
 	"""
 	with _connect() as conn:
 		with conn.cursor() as cur:
@@ -368,6 +393,8 @@ def insert_member_created_role(role: dict[str, Any], audit: AuditContext | None 
 			name_key = normalize_role_name(role["name"])
 			if any(normalize_role_name(str(r["name"])) == name_key for r in existing.values()):
 				raise RoleNameConflictError(role["name"])
+			if len(existing) >= ROLE_SELF_CREATE_TOTAL_LIMIT:
+				raise RoleLimitExceededError(ROLE_SELF_CREATE_TOTAL_LIMIT)
 			positions = [int(r["position"]) for r in existing.values()]
 			row = {**role, "position": max(1, min(positions) - 1) if positions else 1}
 			_upsert_roles(cur, [row])
