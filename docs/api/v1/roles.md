@@ -38,6 +38,7 @@ DB のマニフェスト（`role_manifests`）を Desired State として読み�
   "assigned_removes": 1,
   "skipped_members": 0,
   "bot_reconciled": true,
+  "role_limit_reached": false,
   "errors": []
 }
 ```
@@ -55,6 +56,7 @@ DB のマニフェスト（`role_manifests`）を Desired State として読み�
 | `assigned_removes` | メンバーから解除したロールの延べ数 |
 | `skipped_members` | ギルド外のため割り当て反映をスキップしたユーザー数。割り当てはDBに保持し、削除しない |
 | `bot_reconciled` | Discord Bot への reconcile の依頼が成功したか |
+| `role_limit_reached` | Discord のロール数の上限（Discord のエラーコード `30005`）により、ロールを作成できなかったか（#235）。`true` のとき、`errors` の該当の項目は `Failed to create role <role_id> (Discord guild role limit reached)` になる |
 | `errors` | 失敗した操作の内容（文字列の配列）。対象の ID・件数・HTTP ステータス（ステータスがない場合は例外の型名）のみを含み、例外メッセージや Discord の応答本文は含めない（詳細は Backend のログに出す） |
 
 ### エラーレスポンス
@@ -186,14 +188,23 @@ Discord REST API のメンバーロール更新（`PATCH /guilds/{guild_id}/memb
 * `assigned`: 作成者への付与（Discord と DB の両方）まで完了したか。`false` の場合もロールは作成済みのため、通常のセルフ付与で付与できます。
 
 ### 処理の流れ
-1. DB のマニフェストを正として、カテゴリと同名ロールの有無を検証します。
+1. DB のマニフェストを正として、カテゴリと同名ロールの有無、ロール数（「ロール数の上限」を参照）を検証します。
 2. Discord にロールを作成します（`POST /guilds/{guild_id}/roles`）。Discord はロールを最下部に作るため、Bot の操作可能範囲に入ります。
-3. Discord が返した実 ID で `role_manifests` に保存します。`position` は既存ロールの最小値の 1 つ下（1 未満にはしない）にします（管理画面の新規作成は Bot より下のロールだけから最小値を取りますが、最下位のロールは通常 Bot より下にあるため、結果は同じになります）。同名ロールの確認から保存までは、ロール作成同士で直列化します（`pg_advisory_xact_lock`）。
-   * 保存に失敗した場合（同名ロールが直前に作られた場合を含む）は、作成した Discord のロールを削除します。
+3. Discord が返した実 ID で `role_manifests` に保存します。`position` は既存ロールの最小値の 1 つ下（1 未満にはしない）にします（管理画面の新規作成は Bot より下のロールだけから最小値を取りますが、最下位のロールは通常 Bot より下にあるため、結果は同じになります）。同名ロールとロール数の確認から保存までは、ロール作成同士で直列化します（`pg_advisory_xact_lock`）。
+   * 保存に失敗した場合（同名ロールが直前に作られた場合、並行する作成でロール数が上限に達した場合を含む）は、作成した Discord のロールを削除します。
    * push はマニフェストにないロールを Discord から削除するため、Discord にだけロールが残ることはありません（削除にも失敗した場合は、次の push で削除されます）。
 4. 作成者に付与します（`PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}` → `role_member_assignments`）。DB への保存に失敗した場合は Discord 側の付与を取り消し、`assigned: false` を返します。
 
 作成するロールの ID は Discord が新しく発行するため、会員種別のロール（環境変数で指定した ID）にはなりません。そのため self-batch と違い、会員種別のロールかどうかは確認しません（#251）。会員種別の予約名のロールは作成できません（`409`）。
+
+### ロール数の上限（#235）
+Discord にはサーバーあたりのロール数の上限があります（250 個と推定。公式ドキュメントでの確認は未実施）。管理者が作成する分の枠を残すため、member が作成できるのはマニフェスト（`role_manifests`）のロール数が `ROLE_SELF_CREATE_TOTAL_LIMIT`（`backend/app/core/config.py`。230）未満のときだけです。
+
+- マニフェストのロール数が `ROLE_SELF_CREATE_TOTAL_LIMIT` 以上の場合は、Discord に作成する前に `409` を返します。
+- 保存時（手順 3）に、ロックの中で数え直します。並行する作成で上限に達していた場合は、作成した Discord のロールを削除して `409` を返します。
+- Discord がロール数の上限（エラーコード `30005`）を返した場合も `409` を返します（`limit` は `DISCORD_GUILD_ROLE_LIMIT`）。
+
+`detail` の例: `{"code": "role_limit_exceeded", "message": "ロール数が上限（230 個）を超えるため、保存できません", "limit": 230}`
 
 ### バリデーション & エラーレスポンス
 - `400 Bad Request`: Discord ID が特定できない場合
@@ -201,6 +212,7 @@ Discord REST API のメンバーロール更新（`PATCH /guilds/{guild_id}/memb
 - `409 Conflict`: 次のいずれかの場合（どちらも大文字・小文字と前後の空白の違いは無視）
   - 同じ名前のロールがすでにある場合
   - 予約名の場合。会員種別と紛らわしい名前のロールを作らせないため、`backend/app/core/config.py` の `ADMIN_ROLE_NAMES` / `MEMBER_ROLE_NAMES` / `OBOG_ROLE_NAMES` / `SUB_USER_ROLE_NAMES` / `PRE_MEMBER_ROLE_NAME` に含まれる名前は作成できません（会員種別の判定はロール名ではなくロール ID で行うため、この名前のロールがあっても種別は付与されません）
+  - ロール数が上限に達している場合（「ロール数の上限」を参照）。この場合だけ `detail` は `{"code": "role_limit_exceeded", ...}` の形で、それ以外の `409` の `detail` は文字列です。画面は `detail.code` で文言を出し分けます
 - `422 Unprocessable Entity`: ロール名・色・カテゴリ ID の形式が正しくない場合
 - `429 Too Many Requests`: Discord ID ごとに 10 分間に 5 回を超えて呼び出した場合（`backend/app/core/config.py` の `ROLE_SELF_CREATE_RATE_LIMIT` / `ROLE_SELF_CREATE_RATE_WINDOW_SECONDS`）。`Retry-After` ヘッダーに待ち秒数を返します。
 - `500 Internal Server Error`:
