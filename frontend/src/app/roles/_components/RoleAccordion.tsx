@@ -289,17 +289,17 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
       const pushBody = await pushRolesToDiscord();
 
       if (!pushBody.ok) {
-        if (pushBody.role_limit_reached) {
-          // Discord のロール数の上限でロールを作成できなかった（#235）
-          showStatus({
-            kind: "error",
-            msg: "DB保存は完了しましたが、Discord のロール数が上限に達しているため、一部のロールを作成できませんでした。不要なロールを削除してから、再度保存してください。",
-          });
-          return;
-        }
         // Backend の errors の文言は表示せず、件数だけを示す（失敗の内容は Backend のログで確認する）
         const failedCount = pushBody.errors?.length ?? 0;
         const failedCountText = failedCount > 0 ? `（${failedCount} 件）` : "";
+        if (pushBody.role_limit_reached) {
+          // Discord のロール数の上限でロールを作成できなかった（#235）。ほかの失敗も件数に含めて示す
+          showStatus({
+            kind: "error",
+            msg: `DB保存は完了しましたが、Discordへの反映に失敗しました${failedCountText}。Discord のロール数が上限に達しているため、一部のロールを作成できませんでした。不要なロールを削除して保存すると、Discord への反映もやり直されます。`,
+          });
+          return;
+        }
         showStatus({
           kind: "error",
           msg: `DB保存は完了しましたが、Discordへの反映に失敗しました${failedCountText}。時間をおいて再度お試しください。`,
