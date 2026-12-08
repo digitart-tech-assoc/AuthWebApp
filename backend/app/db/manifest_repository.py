@@ -148,12 +148,6 @@ def _count_roles(cur: Any) -> int:
 	return int(row[0]) if row else 0
 
 
-def _reject_role_limit_exceeded(roles: list[dict[str, Any]]) -> None:
-	"""PUT で保存するロール数が DISCORD_GUILD_ROLE_LIMIT を超えるなら RoleLimitExceededError を送出する（#235）。"""
-	if len({r["role_id"] for r in roles}) > DISCORD_GUILD_ROLE_LIMIT:
-		raise RoleLimitExceededError(DISCORD_GUILD_ROLE_LIMIT)
-
-
 def _snapshot_categories(cur: Any, ids: list[str] | None, *, lock: bool) -> dict[str, dict[str, Any]]:
 	"""カテゴリの行を id -> 行 で読む。ids が None なら全件を読む。"""
 	sql = "SELECT id, " + ", ".join(CATEGORY_AUDIT_FIELDS) + " FROM role_categories"
@@ -254,7 +248,8 @@ def replace_manifest(
 
 	audit を渡すと、変更前の全行と比べて実際に追加・更新・削除された行だけを同じトランザクションで記録する。
 	"""
-	_reject_role_limit_exceeded(roles)
+	if len({r["role_id"] for r in roles}) > DISCORD_GUILD_ROLE_LIMIT:
+		raise RoleLimitExceededError(DISCORD_GUILD_ROLE_LIMIT)
 	with _connect() as conn:
 		with conn.cursor() as cur:
 			# 会員種別を変えうる保存は、ほかの行に触れる前に共通のロックを取る（#264）

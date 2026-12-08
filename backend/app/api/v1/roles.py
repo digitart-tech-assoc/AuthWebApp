@@ -98,8 +98,6 @@ DISCORD_ROLE_AUDIT_FIELDS = ("name", "color", "hoist", "mentionable", "permissio
 SHARED_SECRET = os.getenv("SHARED_SECRET", "")
 _self_create_limiter = SlidingWindowRateLimiter(ROLE_SELF_CREATE_RATE_LIMIT, ROLE_SELF_CREATE_RATE_WINDOW_SECONDS)
 
-# ロール数の上限による失敗の種類（#235）。画面は detail.code で文言を出し分ける（manifest API と同じ値）
-ERROR_ROLE_LIMIT_EXCEEDED = "role_limit_exceeded"
 # Push の errors で、Discord のロール数の上限によるロール作成の失敗を表す文言
 PUSH_ERROR_ROLE_LIMIT_REACHED = "Discord guild role limit reached"
 
@@ -114,7 +112,7 @@ def _role_limit_http_error(limit: int) -> HTTPException:
 	exc = RoleLimitExceededError(limit)
 	return HTTPException(
 		status_code=409,
-		detail={"code": ERROR_ROLE_LIMIT_EXCEEDED, "message": exc.response_detail, "limit": exc.limit},
+		detail={"code": RoleLimitExceededError.CODE, "message": exc.response_detail, "limit": exc.limit},
 	)
 
 

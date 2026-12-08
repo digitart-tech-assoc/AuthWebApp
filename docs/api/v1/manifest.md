@@ -253,7 +253,7 @@ Discord にはサーバーあたりのロール数の上限があります（250
 - PATCH: `upsert_roles` があるときだけ、同じトランザクションの中で削除・UPSERT の後に件数を数えます。保存前より件数が増えない保存（既存ロールの編集、同数の削除と追加など）は、上限を超えていても拒否しません。
 - 上限は管理者の保存と member のロール作成（[roles API](roles.md) の self-create。上限は 230）で別に設けています。PUT / PATCH は member のロール作成と同じロックを取らないため、両者を同時に実行すると、まれに上限を 1 件程度超えることがあります（push で Discord の上限に達した場合は、push のレスポンスの `role_limit_reached` で分かります）。
 
-`detail` の例: `{"code": "role_limit_exceeded", "message": "ロール数が上限（250 個）を超えるため、保存できません", "limit": 250}`
+`detail` の例: `{"code": "role_limit_exceeded", "message": "追加するとロール数が上限（250 個）を超えるため、ロールを追加できません", "limit": 250}`
 
 ---
 

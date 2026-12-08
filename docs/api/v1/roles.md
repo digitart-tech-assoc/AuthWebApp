@@ -205,7 +205,7 @@ Discord にはサーバーあたりのロール数の上限があります（250
 - 保存時（手順 3）に、ロックの中で数え直します。並行する作成で上限に達していた場合は、作成した Discord のロールを削除して `409` を返します。
 - Discord がロール数の上限（エラーコード `30005`）を返した場合も `409` を返します（`limit` は `DISCORD_GUILD_ROLE_LIMIT`）。
 
-`detail` の例: `{"code": "role_limit_exceeded", "message": "ロール数が上限（230 個）を超えるため、保存できません", "limit": 230}`
+`detail` の例: `{"code": "role_limit_exceeded", "message": "追加するとロール数が上限（230 個）を超えるため、ロールを追加できません", "limit": 230}`
 
 ### バリデーション & エラーレスポンス
 - `400 Bad Request`: Discord ID が特定できない場合

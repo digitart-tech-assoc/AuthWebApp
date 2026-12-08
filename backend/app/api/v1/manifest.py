@@ -85,7 +85,6 @@ ERROR_MEMBERSHIP_ASSIGNMENT_INVALID = "membership_assignment_invalid"
 ERROR_PROTECTED_ROLE_ASSIGNMENT = "protected_role_assignment"
 ERROR_DISCORD_UNAVAILABLE = "discord_unavailable"
 ERROR_ASSIGNMENT_CHANGE_CONFLICT = "assignment_change_conflict"
-ERROR_ROLE_LIMIT_EXCEEDED = "role_limit_exceeded"
 
 
 def _error(status_code: int, code: str, message: str, **cause: object) -> HTTPException:
@@ -119,7 +118,7 @@ def _assignment_change_conflict_error(exc: RoleAssignmentChangeConflictError) ->
 
 def _role_limit_error(exc: RoleLimitExceededError) -> HTTPException:
 	# 固定文言に上限の値だけを埋めたもの（app/core/exceptions.py）
-	return _error(400, ERROR_ROLE_LIMIT_EXCEEDED, exc.response_detail, limit=exc.limit)
+	return _error(400, RoleLimitExceededError.CODE, exc.response_detail, limit=exc.limit)
 
 
 async def _save(func, *args, protected_role_ids: frozenset[str]) -> None:
