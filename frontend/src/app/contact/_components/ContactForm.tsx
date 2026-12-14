@@ -230,7 +230,7 @@ export default function ContactForm() {
           id="contact-email-confirm"
           label="メールアドレス（確認）"
           required
-          error={confirmMismatch ? "上のメールアドレスと一致しません" : undefined}
+          error={confirmMismatch ? "メールアドレスが一致しません" : undefined}
         >
           <input
             id="contact-email-confirm"
@@ -270,7 +270,6 @@ export default function ContactForm() {
       </ContactField>
 
       <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-5.5">
-        <p className="text-sm text-slate-600">送信した内容は、運営の Discord チャンネルに届きます。</p>
         <button
           type="submit"
           className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-slate-900 px-7 text-sm font-semibold text-white transition-colors duration-150 enabled:hover:bg-slate-800 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-signal disabled:cursor-not-allowed disabled:opacity-50"
