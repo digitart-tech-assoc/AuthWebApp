@@ -204,3 +204,33 @@
   同期完了: 5 件のロールを更新しました。
 </div>
 ```
+
+---
+
+## 4. 刷新済み画面のトークン
+
+[ui-design-policy.md](./ui-design-policy.md) に沿って刷新した画面（現在は `/contact`）で使うトークンです。Tailwind の標準色・標準サイズで表せない値だけを `globals.css` の `@theme` に定義し、任意値（`[...]`）は使いません。刷新していない画面では使いません。
+
+| トークン | クラス例 | 値 | 用途 |
+| :--- | :--- | :--- | :--- |
+| `--color-signal` | `border-signal` / `focus-visible:outline-signal` | `#8cc63f` | フォーカス・現在地・ヘッダー上端の線 |
+| `--color-signal-subtle` | `bg-signal-subtle` | `#f1f8e6` | 「確認済み」の背景 |
+| `--color-signal-line` | `border-signal-line` | `#c5e29a` | 「確認済み」の枠 |
+| `--color-heading` | `text-heading` | `#141414` | 見出し・入力値 |
+| `--text-body` | `text-body` | 15px / 行間 1.8 | 本文・入力値 |
+| `--font-site` | `font-site` | Geist ＋ Noto Sans JP | 刷新済み画面の書体（Noto Sans JP は各画面の `layout.tsx` で `next/font` から読み込む） |
+
+標準クラスで表す値は次のとおりです。
+
+| 用途 | クラス |
+| :--- | :--- |
+| ヘッダー・主ボタン（Ink） | `bg-slate-900`（`#0f172a`） |
+| 「確認済み」の文字 | `text-lime-800`（`#3f6212`） |
+| エラー・削除 | `text-red-700` / `border-red-700` / `bg-red-50` |
+| パネル | `rounded-lg border border-slate-200 bg-white`（影なし） |
+| ボタン・入力欄 | `h-11 rounded-md`（44px・角丸 6px） |
+| バッジ | `rounded-sm`（角丸 4px） |
+| フォーカス | `focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-signal` |
+| 動き | `transition-colors duration-150` のみ（送信中のスピナーは例外） |
+
+刷新済み画面ではルートの旧ヘッダーを `HideOnPath` で隠し、`components/site/` の `SiteHeader` / `SiteFooter` を各画面の `layout.tsx` で表示します。新しく刷新した画面は、ルート `layout.tsx` の `REFRESHED_PATHS` に追加します。

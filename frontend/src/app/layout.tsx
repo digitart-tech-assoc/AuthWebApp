@@ -4,6 +4,7 @@ import { createSupabaseServer } from "@/lib/supabase";
 import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
 import DevRoleSwitcher from "@/components/dev/DevRoleSwitcher";
+import HideOnPath from "@/components/HideOnPath";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -15,6 +16,9 @@ const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
 });
+
+/** 刷新済みの画面のパス。旧ヘッダーを出さない */
+const REFRESHED_PATHS = ["/contact"] as const;
 
 export const metadata: Metadata = {
   title: "Digitart サークル認証システム",
@@ -54,44 +58,47 @@ export default async function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
-        <header className="w-full border-b border-black/10 bg-white/80 backdrop-blur">
-          <div className="mx-auto flex w-full max-w-5xl items-center justify-between px-4 py-3">
-            <Link href="/" className="text-sm font-semibold tracking-wide">
-              Digitart サークル認証システム
-            </Link>
-            <div className="flex items-center gap-2">
-              {user ? (
-                <>
-                  {displayName && (
-                    <span className="text-sm text-zinc-500">
-                      {displayName}
-                    </span>
-                  )}
+        {/* 刷新済みの画面は各 layout が新しいヘッダーを出すため、旧ヘッダーを出さない（ui-design-policy.md 参照） */}
+        <HideOnPath paths={REFRESHED_PATHS}>
+          <header className="w-full border-b border-black/10 bg-white/80 backdrop-blur">
+            <div className="mx-auto flex w-full max-w-5xl items-center justify-between px-4 py-3">
+              <Link href="/" className="text-sm font-semibold tracking-wide">
+                Digitart サークル認証システム
+              </Link>
+              <div className="flex items-center gap-2">
+                {user ? (
+                  <>
+                    {displayName && (
+                      <span className="text-sm text-zinc-500">
+                        {displayName}
+                      </span>
+                    )}
+                    <a
+                      href="/auth/signout?callbackUrl=%2F"
+                      className="rounded-md bg-black px-3 py-1.5 text-sm text-white hover:bg-black/80"
+                    >
+                      Logout
+                    </a>
+                  </>
+                ) : authRequired ? (
                   <a
-                    href="/auth/signout?callbackUrl=%2F"
+                    href="/login?callbackUrl=%2Froles"
                     className="rounded-md bg-black px-3 py-1.5 text-sm text-white hover:bg-black/80"
                   >
-                    Logout
+                    Login
                   </a>
-                </>
-              ) : authRequired ? (
-                <a
-                  href="/login?callbackUrl=%2Froles"
-                  className="rounded-md bg-black px-3 py-1.5 text-sm text-white hover:bg-black/80"
-                >
-                  Login
-                </a>
-              ) : (
-                <a
-                  href="/login?callbackUrl=%2Froles"
-                  className="rounded-md border border-black/15 px-3 py-1.5 text-sm hover:bg-black/5"
-                >
-                  Login
-                </a>
-              )}
+                ) : (
+                  <a
+                    href="/login?callbackUrl=%2Froles"
+                    className="rounded-md border border-black/15 px-3 py-1.5 text-sm hover:bg-black/5"
+                  >
+                    Login
+                  </a>
+                )}
+              </div>
             </div>
-          </div>
-        </header>
+          </header>
+        </HideOnPath>
         {children}
         {process.env.NODE_ENV === "development" && <DevRoleSwitcher />}
       </body>
