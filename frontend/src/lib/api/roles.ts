@@ -12,6 +12,8 @@ export interface PushRolesResponse {
   deleted?: number;
   reordered?: number;
   skipped_members?: number;
+  /** Discord のロール数の上限により、ロールを作成できなかったか（#235） */
+  role_limit_reached?: boolean;
   errors?: string[];
 }
 
@@ -48,6 +50,8 @@ export interface SelfCreateRoleResponse {
   ok: boolean;
   /** 失敗時の HTTP ステータス。画面の文言はこの値から Frontend で決める（Backend の detail は使わない） */
   status?: number;
+  /** 失敗時の detail.code（ロール数の上限なら role_limit_exceeded。#235）。同じステータスの失敗を出し分けるために使う */
+  code?: string;
   role?: SelfCreatedRole;
   /** 作成者への付与まで完了したか。false でもロールは作成済み */
   assigned?: boolean;
@@ -136,9 +140,15 @@ export async function selfCreateRole(payload: SelfCreateRolePayload): Promise<Se
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  const data = (await res.json().catch(() => ({}))) as SelfCreateRoleResponse;
+  const data = (await res.json().catch(() => ({}))) as SelfCreateRoleResponse & { detail?: unknown };
   if (!res.ok) {
-    return { ok: false, status: res.status };
+    // detail の文言は使わず、code だけを取り出す
+    const detail = data.detail;
+    const code =
+      typeof detail === "object" && detail !== null && typeof (detail as { code?: unknown }).code === "string"
+        ? (detail as { code: string }).code
+        : undefined;
+    return { ok: false, status: res.status, code };
   }
   return { ok: true, role: data.role, assigned: data.assigned };
 }

@@ -213,6 +213,8 @@ class FakeCursor:
 			row["after"] = json.loads(row["after"]) if row["after"] is not None else None
 			db.audit_logs.append(row)
 			self.rowcount = 1
+		elif q == "SELECT count(*) FROM role_manifests":
+			self._rows = [(len(db.roles),)]
 		elif q.startswith("SELECT pg_advisory_xact_lock"):
 			db.advisory_locks.append(params[0])
 		elif q.startswith("SELECT membership_type FROM user_memberships WHERE discord_id = %s"):

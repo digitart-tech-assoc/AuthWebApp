@@ -25,11 +25,15 @@ _bot_user_id_cache: dict[str, str] = {}
 
 
 class DiscordAPIError(Exception):
-	"""Discord API がエラーを返したことを表す例外。呼び出し側は status_code で HTTP ステータスを判別できる。"""
+	"""Discord API がエラーを返したことを表す例外。呼び出し側は status_code で HTTP ステータスを判別できる。
 
-	def __init__(self, message: str, status_code: int) -> None:
+	discord_code には、応答本文の code（Discord の JSON エラーコード。例: 30005）があれば入れる。
+	"""
+
+	def __init__(self, message: str, status_code: int, discord_code: int | None = None) -> None:
 		super().__init__(message)
 		self.status_code = status_code
+		self.discord_code = discord_code
 
 
 def _int_color_to_hex(color: int) -> str:
@@ -281,9 +285,14 @@ async def create_guild_role(
 
 	if response.status_code != 200 and response.status_code != 201:
 		error_msg = f"Failed to create role: HTTP {response.status_code}"
+		discord_code: int | None = None
 		try:
 			error_details = response.json()
 			error_msg += f" - {error_details}"
+			code = error_details.get("code") if isinstance(error_details, dict) else None
+			# bool は int のサブクラスのため除く
+			if isinstance(code, int) and not isinstance(code, bool):
+				discord_code = code
 		except Exception:
 			error_msg += f" - {response.text}"
 
@@ -293,7 +302,7 @@ async def create_guild_role(
 			error_msg += "2. Guild ID is invalid\n"
 			error_msg += f"3. Payload sent: {payload}"
 
-		raise Exception(error_msg)
+		raise DiscordAPIError(error_msg, response.status_code, discord_code)
 
 	response.raise_for_status()
 	role = response.json()

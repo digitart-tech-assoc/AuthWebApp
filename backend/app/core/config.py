@@ -59,6 +59,19 @@ ROLE_SELF_CREATE_RATE_WINDOW_SECONDS: int = 600
 
 
 # ============================================================================
+# ロール数の上限（#235）
+# ============================================================================
+# Discord のサーバーあたりのロール数の上限（推定。公式ドキュメントでの確認は未実施）。
+# マニフェスト（role_manifests）の保存後のロール数がこれを超える PUT / PATCH は拒否する
+DISCORD_GUILD_ROLE_LIMIT: int = 250
+# member によるロール作成（self-create）で、マニフェストのロール数がこの値以上なら作成を拒否する。
+# admin が作成する分の枠（DISCORD_GUILD_ROLE_LIMIT との差）を残す
+ROLE_SELF_CREATE_TOTAL_LIMIT: int = 230
+# Discord API のエラーコード「Maximum number of guild roles reached」
+DISCORD_ERROR_MAX_GUILD_ROLES: int = 30005
+
+
+# ============================================================================
 # HTTP クライアントタイムアウト (秒)
 # ============================================================================
 DISCORD_API_TIMEOUT: float = 10.0

@@ -102,7 +102,7 @@ DB に保存されている宣言型ロールマニフェスト（全カテゴ�
 保存された `Manifest` オブジェクトが返却されます。
 
 ### エラーレスポンス
-- `400 Bad Request`: 会員種別として成り立たない割当を保存しようとした場合（「会員種別のロールの割当」を参照）
+- `400 Bad Request`: 会員種別として成り立たない割当を保存しようとした場合（「会員種別のロールの割当」を参照）、またはロール数が上限を超える場合（「ロール数の上限」を参照。Discord に問い合わせずに返します）
 - `403 Forbidden`: Discord で直接付け外しするロールの割当を変更しようとした場合（「Discord で直接付け外しするロール」を参照）
 - `500 Internal Server Error`: 割当を保存するときに `DISCORD_TOKEN` が設定されていない場合
 - `502 Bad Gateway`: 割当を保存するときに、Discord からロール一覧・Bot のメンバー情報を取得できなかった場合（何も保存しません。`code` は `discord_unavailable`）
@@ -113,6 +113,7 @@ DB に保存されている宣言型ロールマニフェスト（全カテゴ�
 |---|---|---|---|
 | `membership_assignment_invalid` | 400 | 会員種別として成り立たない割当 | `discord_id`（原因のメンバー）、`membership_types`（原因の種別の配列）、`reason`（`partial` / `exclusive`） |
 | `protected_role_assignment` | 403 | Discord で直接付け外しするロールの割当の変更 | `role_id`（原因のロール） |
+| `role_limit_exceeded` | 400 | 保存後のロール数が上限を超える（「ロール数の上限」を参照。#235） | `limit`（上限の値） |
 | `discord_unavailable` | 502 | Discord からロールの情報を取得できない | なし |
 
 ---
@@ -185,7 +186,7 @@ DB に保存されている宣言型ロールマニフェスト（全カテゴ�
 ```
 
 ### エラーレスポンス
-- `400 Bad Request`: 会員種別として成り立たない割当を保存しようとした場合（「会員種別のロールの割当」を参照）、または同じメンバーを同じロールの `added` と `removed` の両方に指定した場合（Discord に問い合わせずに返します）
+- `400 Bad Request`: 会員種別として成り立たない割当を保存しようとした場合（「会員種別のロールの割当」を参照）、同じメンバーを同じロールの `added` と `removed` の両方に指定した場合（Discord に問い合わせずに返します）、または保存後のロール数が上限を超える場合（「ロール数の上限」を参照）
 - `403 Forbidden`: Discord で直接付け外しするロールの割当を変更しようとした場合（「Discord で直接付け外しするロール」を参照）
 - `422 Unprocessable Entity`: リクエストボディの形式が正しくない場合（廃止した `upsert_role_assignments` などの知らない項目を含む場合も含む）
 - `500 Internal Server Error`: 割当を保存するときに `DISCORD_TOKEN` が設定されていない場合
@@ -198,6 +199,7 @@ DB に保存されている宣言型ロールマニフェスト（全カテゴ�
 | `membership_assignment_invalid` | 400 | 会員種別として成り立たない割当 | `discord_id`（原因のメンバー）、`membership_types`（原因の種別の配列）、`reason`（`partial` / `exclusive`） |
 | `assignment_change_conflict` | 400 | 同じメンバーを同じロールの `added` と `removed` の両方に指定した（#228） | `role_id`（原因のロール）、`discord_id`（原因のメンバー） |
 | `protected_role_assignment` | 403 | Discord で直接付け外しするロールの割当の変更 | `role_id`（原因のロール） |
+| `role_limit_exceeded` | 400 | 保存後のロール数が上限を超える（「ロール数の上限」を参照。#235） | `limit`（上限の値） |
 | `discord_unavailable` | 502 | Discord からロールの情報を取得できない | なし |
 
 `assignment_change_conflict` で原因が複数ある場合は、ロール ID・Discord ID の順で最初の 1 件だけを返します。`detail` の例: `{"code": "assignment_change_conflict", "message": "ロール <role_id> で、<Discord ID> を追加と削除の両方に指定しています", "role_id": "<role_id>", "discord_id": "<Discord ID>"}`
@@ -240,6 +242,18 @@ DB に保存されている宣言型ロールマニフェスト（全カテゴ�
 - `SUB_USER_ROLE_IDS` / `OBOG_ROLE_IDS` が未設定の場合、そのロールは一般ロールとして扱い、種別の更新も上の判定も行いません。
 - 既存のデータで member と sub垢 の両方の割当を持つ人の sub垢 だけを外すと、member の割当が残ります。この状態で push すると Discord の member ロールが残るため、先に member の割当を外してください（#251 段階 6 より前は、sync で member の行も作られていました）（既存データの整理は `python -m app.scripts.fix_membership_assignments`。[backend.md](../../backend.md) の「保守用スクリプト」）。
 - 管理画面は、PATCH で追加・削除したメンバーだけを送ります（#228）。画面を開いたあとに別の経路（入会フロー・`/members/member/add` など）で割当が増えた人は、管理者がそのロールを保存しても外れず、会員種別も失効しません。`PUT` は送った一覧に置き換えるため、送らなかった人の割当は外れます。
+
+---
+
+## ロール数の上限（PUT / PATCH 共通、#235）
+
+Discord にはサーバーあたりのロール数の上限があります（250 個と推定。公式ドキュメントでの確認は未実施）。保存後のマニフェスト（`role_manifests`）のロール数が `DISCORD_GUILD_ROLE_LIMIT`（`backend/app/core/config.py`。250）を超える保存は `400 Bad Request`（`code` は `role_limit_exceeded`）を返し、何も保存しません（割当の変更も含めてロールバックします）。push の段階で初めて失敗が分かることを防ぐためです。
+
+- PUT: 送った `roles` の件数（`role_id` の重複は 1 件）で判定します。
+- PATCH: `upsert_roles` があるときだけ、同じトランザクションの中で削除・UPSERT の後に件数を数えます。保存前より件数が増えない保存（既存ロールの編集、同数の削除と追加など）は、上限を超えていても拒否しません。
+- 上限は管理者の保存と member のロール作成（[roles API](roles.md) の self-create。上限は 230）で別に設けています。PUT / PATCH は member のロール作成と同じロックを取らないため、両者を同時に実行すると、まれに上限を 1 件程度超えることがあります（push で Discord の上限に達した場合は、push のレスポンスの `role_limit_reached` で分かります）。
+
+`detail` の例: `{"code": "role_limit_exceeded", "message": "追加するとロール数が上限（250 個）を超えるため、ロールを追加できません", "limit": 250}`
 
 ---
 

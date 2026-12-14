@@ -108,6 +108,9 @@ export function saveErrorMessage(cause: SaveErrorCause, roles: Role[], members: 
       }
       return "同じメンバーの追加と削除が同時に指定されているため、保存できませんでした。画面を再読み込みしてから、もう一度変更してください。";
     }
+    case "role_limit_exceeded":
+      // 保存後のロール数が Discord の上限を超える（#235）
+      return "ロール数が Discord の上限を超えるため、保存できませんでした。不要なロールを削除してから保存してください。";
     case "discord_unavailable":
       return "Discord からロールの情報を取得できなかったため、保存できませんでした。時間をおいて再度お試しください。";
     default:

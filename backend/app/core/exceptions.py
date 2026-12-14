@@ -66,3 +66,21 @@ class RoleAssignmentChangeConflictError(ValueError):
 	@property
 	def response_detail(self) -> str:
 		return f"ロール {self.role_id} で、{self.discord_id} を追加と削除の両方に指定しています"
+
+
+class RoleLimitExceededError(Exception):
+	"""保存するとマニフェストのロール数が上限を超える（#235）
+
+	レスポンスの detail には response_detail（固定文言に上限の値を埋めたもの）を使い、detail.code は CODE にする
+	（self-create と manifest API で共通。画面は detail.code で文言を出し分ける）。
+	"""
+
+	CODE = "role_limit_exceeded"
+
+	def __init__(self, limit: int) -> None:
+		self.limit = limit
+		super().__init__(self.response_detail)
+
+	@property
+	def response_detail(self) -> str:
+		return f"追加するとロール数が上限（{self.limit} 個）を超えるため、ロールを追加できません"

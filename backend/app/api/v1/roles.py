@@ -36,12 +36,16 @@ from app.core.errors import describe_exception
 from app.core.bot_url import get_bot_sync_endpoint
 from app.core.config import (
 	DISCORD_API_TIMEOUT,
+	DISCORD_ERROR_MAX_GUILD_ROLES,
+	DISCORD_GUILD_ROLE_LIMIT,
 	MEMBER_RESTRICTED_CATEGORY_NAMES,
 	MEMBERSHIP_ROLE_NAMES,
 	ROLE_SELF_CREATE_RATE_LIMIT,
 	ROLE_SELF_CREATE_RATE_WINDOW_SECONDS,
+	ROLE_SELF_CREATE_TOTAL_LIMIT,
 	MembershipType,
 )
+from app.core.exceptions import RoleLimitExceededError
 from app.core.membership_roles import (
 	MEMBERSHIP_ROLE_ID_ENV_VARS,
 	REQUIRED_MEMBERSHIP_TYPES,
@@ -94,6 +98,23 @@ DISCORD_ROLE_AUDIT_FIELDS = ("name", "color", "hoist", "mentionable", "permissio
 SHARED_SECRET = os.getenv("SHARED_SECRET", "")
 _self_create_limiter = SlidingWindowRateLimiter(ROLE_SELF_CREATE_RATE_LIMIT, ROLE_SELF_CREATE_RATE_WINDOW_SECONDS)
 
+# Push の errors で、Discord のロール数の上限によるロール作成の失敗を表す文言
+PUSH_ERROR_ROLE_LIMIT_REACHED = "Discord guild role limit reached"
+
+
+def _is_role_limit_error(exc: BaseException) -> bool:
+	"""Discord のロール作成が、ロール数の上限（エラーコード 30005）で失敗したか。"""
+	return isinstance(exc, DiscordAPIError) and exc.discord_code == DISCORD_ERROR_MAX_GUILD_ROLES
+
+
+def _role_limit_http_error(limit: int) -> HTTPException:
+	# 固定文言に上限の値だけを埋めたもの（app/core/exceptions.py）
+	exc = RoleLimitExceededError(limit)
+	return HTTPException(
+		status_code=409,
+		detail={"code": RoleLimitExceededError.CODE, "message": exc.response_detail, "limit": exc.limit},
+	)
+
 
 def _get_token() -> str:
 	return DISCORD_TOKEN.strip()
@@ -133,7 +154,7 @@ async def _sync_role_definitions(
 	token: str,
 	audit: AuditContext | None = None,
 ) -> tuple[int, int, int, int, set[str], set[str], list[str], dict, dict]:
-	"""ロール定義の同期（Create / Update / Delete）
+	"""ロール定義の同期（Delete → Create / Update）
 
 	Discord のロールを変更するたびに、その場で監査ログに記録する（記録に失敗しても続行する）。
 	"""
@@ -147,6 +168,27 @@ async def _sync_role_definitions(
 	errors: list[str] = []
 	created_real_ids: set[str] = set()
 	deleted_role_ids: set[str] = set()
+
+	# 削除を作成より先に行う。ロール数が上限ちょうどのときに、1 つ削除して 1 つ追加する保存を、
+	# 削除前の作成がロール数の上限（30005）で失敗せずに反映できるようにする（#235）
+	for role in actual_roles:
+		role_id = role["role_id"]
+		if role_id in desired_by_id:
+			continue
+		if role.get("managed") or role_id == DISCORD_GUILD_ID:
+			continue
+		try:
+			await delete_guild_role(DISCORD_GUILD_ID, role_id, token, wait_for_bucket_reset=True)
+			deleted += 1
+			deleted_role_ids.add(role_id)
+			await record_discord_audit_safely(audit, [AuditLog(
+				SYSTEM_DISCORD, TARGET_ROLE, role_id, ACTION_DELETE,
+				{f: role.get(f) for f in DISCORD_ROLE_AUDIT_FIELDS}, None,
+			)])
+		except Exception as exc:
+			msg = f"Failed to delete role {role_id} ({describe_exception(exc)})"
+			_log_push_error("delete role", exc, target_id=role_id)
+			errors.append(msg)
 
 	for role in desired_roles:
 		role_id = role["role_id"]
@@ -169,7 +211,9 @@ async def _sync_role_definitions(
 					actual_by_id[real_id] = new_role_discord
 					created_real_ids.add(real_id)
 			except Exception as exc:
-				msg = f"Failed to create role {role_id} ({describe_exception(exc)})"
+				# ロール数の上限による失敗は、画面で固定文言を出せるよう決まった文言にする（#235）
+				reason = PUSH_ERROR_ROLE_LIMIT_REACHED if _is_role_limit_error(exc) else describe_exception(exc)
+				msg = f"Failed to create role {role_id} ({reason})"
 				_log_push_error("create role", exc, target_id=role_id)
 				errors.append(msg)
 			continue
@@ -191,25 +235,6 @@ async def _sync_role_definitions(
 		except Exception as exc:
 			msg = f"Failed to update role {role_id} ({describe_exception(exc)})"
 			_log_push_error("update role", exc, target_id=role_id)
-			errors.append(msg)
-
-	for role in actual_roles:
-		role_id = role["role_id"]
-		if role_id in desired_by_id:
-			continue
-		if role.get("managed") or role_id == DISCORD_GUILD_ID:
-			continue
-		try:
-			await delete_guild_role(DISCORD_GUILD_ID, role_id, token, wait_for_bucket_reset=True)
-			deleted += 1
-			deleted_role_ids.add(role_id)
-			await record_discord_audit_safely(audit, [AuditLog(
-				SYSTEM_DISCORD, TARGET_ROLE, role_id, ACTION_DELETE,
-				{f: role.get(f) for f in DISCORD_ROLE_AUDIT_FIELDS}, None,
-			)])
-		except Exception as exc:
-			msg = f"Failed to delete role {role_id} ({describe_exception(exc)})"
-			_log_push_error("delete role", exc, target_id=role_id)
 			errors.append(msg)
 
 	return (
@@ -633,6 +658,7 @@ async def push_roles_to_discord(
 	)
 
 	all_errors = sync_errors + reorder_errors + assign_errors
+	role_limit_reached = any(PUSH_ERROR_ROLE_LIMIT_REACHED in e for e in sync_errors)
 	logger.info("Discord role push completed with %d error(s): request_id=%s", len(all_errors), audit.request_id)
 
 	# Notify Discord Bot to reconcile member_list / pre_member_list
@@ -651,6 +677,8 @@ async def push_roles_to_discord(
 		"assigned_removes": assigned_removes,
 		"skipped_members": skipped_members,
 		"bot_reconciled": bot_reconciled,
+		# Discord のロール数の上限により、ロールを作成できなかったか（#235）
+		"role_limit_reached": role_limit_reached,
 		"errors": all_errors,
 	}
 
@@ -1082,10 +1110,13 @@ async def self_create_role(
 ) -> dict:
 	"""member が、セルフ付与できるカテゴリに Discord 権限なしのロールを作成し、自分に付与する。
 
-	1. カテゴリ（セルフ付与と同じ条件）と、同名ロールがないことを検証する
+	1. カテゴリ（セルフ付与と同じ条件）と、同名ロールがないこと、ロール数が上限未満であることを検証する
 	2. Discord にロールを作成する（permissions = 0 に固定）
 	3. 実 ID でマニフェストに保存する。失敗したら Discord のロールを削除する
 	4. 作成者に付与する。失敗してもロールは残し、assigned = false を返す
+
+	マニフェストのロール数が ROLE_SELF_CREATE_TOTAL_LIMIT 以上の場合と、Discord がロール数の上限（30005）を
+	返した場合は、409（detail.code = role_limit_exceeded）を返す（#235）。
 	"""
 	audit = audit.with_operation(OP_SELF_CREATE)
 	discord_id: str | None = _principal.get("discord_id")
@@ -1106,6 +1137,9 @@ async def self_create_role(
 		raise HTTPException(status_code=409, detail=f"ロール名 '{payload.name}' は予約されているため使用できません")
 	if any(normalize_role_name(str(r.get("name", ""))) == name_key for r in manifest.get("roles", [])):
 		raise HTTPException(status_code=409, detail=f"ロール '{payload.name}' はすでに存在します")
+	# Discord に作成する前に拒否する。並行する作成は、保存時（insert_member_created_role）にロックの中で数え直す
+	if len(manifest.get("roles", [])) >= ROLE_SELF_CREATE_TOTAL_LIMIT:
+		raise _role_limit_http_error(ROLE_SELF_CREATE_TOTAL_LIMIT)
 
 	role = {
 		"name": payload.name,
@@ -1121,6 +1155,9 @@ async def self_create_role(
 	try:
 		created = await create_guild_role(DISCORD_GUILD_ID, token, build_role_create_payload(role))
 	except Exception as exc:
+		if _is_role_limit_error(exc):
+			logger.warning("Discord API call failed (create role): guild role limit reached")
+			raise _role_limit_http_error(DISCORD_GUILD_ROLE_LIMIT) from exc
 		logger.warning("Discord API call failed (create role)", exc_info=True)
 		raise HTTPException(status_code=502, detail="Discord API error (create role)") from exc
 	role_id = created["role_id"]
@@ -1136,6 +1173,10 @@ async def self_create_role(
 		# 検証後に同名のロールが作られた。作ったロールは取り消す
 		await _rollback_created_role(role_id, created, token, audit)
 		raise HTTPException(status_code=409, detail=f"ロール '{payload.name}' はすでに存在します") from exc
+	except RoleLimitExceededError as exc:
+		# 検証後に、並行する作成でロール数が上限に達した。作ったロールは取り消す
+		await _rollback_created_role(role_id, created, token, audit)
+		raise _role_limit_http_error(exc.limit) from exc
 	except Exception as exc:
 		logger.error("Failed to save created role %s to DB (%s)", role_id, type(exc).__name__)
 		rollback_succeeded = await _rollback_created_role(role_id, created, token, audit)
