@@ -17,6 +17,18 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  /* 刷新済み画面の書体（ui-design-policy.md 4.2）。--font-noto-sans-jp は刷新済み画面の layout で読み込む */
+  --font-site: var(--font-geist-sans), var(--font-noto-sans-jp), sans-serif;
+}
+
+/* 刷新済み画面のトークン（ui-design-policy.md 4 参照）。Tailwind の標準色で表せない値だけを定義する */
+@theme {
+  --color-signal: #8cc63f;
+  --color-signal-subtle: #f1f8e6;
+  --color-signal-line: #c5e29a;
+  --color-heading: #141414;
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.8;
 }
 
 /* アニメーショントークン（styling-guide.md 2.6 参照） */

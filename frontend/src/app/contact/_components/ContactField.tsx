@@ -1,0 +1,48 @@
+// 役割: お問い合わせフォームの入力欄（ラベル・必須/任意の表示・補足・エラー）
+
+import { CircleAlert } from "lucide-react";
+
+type ContactFieldProps = {
+  id: string;
+  label: string;
+  required?: boolean;
+  /** 入力欄の下に出す補足。error があるときは error を優先する */
+  hint?: React.ReactNode;
+  error?: string;
+  className?: string;
+  /** 入力欄。id・aria-describedby・aria-invalid は呼び出し側で付ける */
+  children: React.ReactNode;
+};
+
+export function describedBy(id: string) {
+  return `${id}-desc`;
+}
+
+export const inputClass =
+  "block w-full rounded-md border border-slate-400 bg-white px-3 text-body text-heading placeholder:text-slate-500 transition-colors duration-150 focus:outline-3 focus:outline-offset-2 focus:outline-signal aria-invalid:border-2 aria-invalid:border-red-700 aria-invalid:bg-red-50 disabled:cursor-not-allowed disabled:bg-slate-100";
+
+export default function ContactField({ id, label, required = false, hint, error, className, children }: ContactFieldProps) {
+  return (
+    <div className={`flex flex-col gap-2 ${className ?? ""}`}>
+      <label htmlFor={id} className="flex items-center gap-2 text-sm font-semibold">
+        {label}
+        {required ? (
+          <span className="rounded-sm border border-slate-900 px-1.5 text-xs font-semibold">必須</span>
+        ) : (
+          <span className="rounded-sm border border-slate-400 px-1.5 text-xs font-medium text-slate-600">任意</span>
+        )}
+      </label>
+      {children}
+      {error ? (
+        <p id={describedBy(id)} className="flex items-start gap-1.5 text-xs font-semibold text-red-700">
+          <CircleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+          {error}
+        </p>
+      ) : hint ? (
+        <div id={describedBy(id)} className="text-xs text-slate-600">
+          {hint}
+        </div>
+      ) : null}
+    </div>
+  );
+}
