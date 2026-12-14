@@ -19,6 +19,13 @@
   --font-mono: var(--font-geist-mono);
 }
 
+/* 公式サイト（digitart.jp）のブランドカラー（styling-guide.md 2.1 ⑤ 参照） */
+@theme {
+  --color-brand: #8cc63f;
+  --color-brand-hover: #7ab135;
+  --color-brand-700: #567c23;
+}
+
 /* アニメーショントークン（styling-guide.md 2.6 参照） */
 @theme {
   --animate-fade-in: fade-in 0.2s ease;

@@ -1,11 +1,15 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Mail, Info, LoaderCircle } from "lucide-react";
+import { Info, LoaderCircle } from "lucide-react";
 import { submitContact } from "@/actions/contact";
 import NameInput from "@/components/forms/NameInput";
 import { validateFullName } from "@/lib/validation";
 import TextInput from "@/components/forms/TextInput";
+import { CONTACT_EMAIL } from "./_components/siteLinks";
+
+const inputClass =
+  "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder-slate-500 transition focus:border-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-700";
 
 export default function ContactPage() {
   const [email, setEmail] = useState("");
@@ -119,30 +123,24 @@ export default function ContactPage() {
   }
 
   return (
-    <main className="bg-slate-50 text-slate-900 font-sans min-h-screen">
-      <section className="bg-gradient-to-br from-slate-50 via-white to-blue-50 pt-10 pb-10 md:pt-10 md:pb-10 px-6">
-        <div className="max-w-4xl mx-auto text-center space-y-6 md:space-y-8">
-          <div className="inline-block">
-            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-blue-200/50 bg-blue-50/50">
-              <Mail className="w-4 h-4 text-blue-600" />
-              <span className="text-sm font-semibold text-blue-700">お問い合わせ</span>
-            </div>
-          </div>
-
-          <h1 className="text-4xl md:text-5xl lg:text-6xl font-extrabold tracking-tight">
-            <span className="text-slate-900">お問い合わせフォーム</span>
-          </h1>
-          <p className="text-slate-700 max-w-2xl mx-auto">お気軽にお問い合わせください。運営より折り返しご連絡します。</p>
+    <main className="flex-1 bg-white text-slate-900">
+      <section className="bg-gradient-to-b from-slate-50 to-white px-4 py-16 md:py-20">
+        <div className="mx-auto max-w-5xl text-center">
+          <p className="mb-3 text-xs font-bold uppercase tracking-widest text-brand-700">Contact</p>
+          <h1 className="text-3xl font-black tracking-tight sm:text-4xl md:text-5xl">お問い合わせフォーム</h1>
+          <p className="mx-auto mt-6 max-w-2xl font-medium leading-relaxed text-slate-600">
+            お気軽にお問い合わせください。運営より折り返しご連絡します。
+          </p>
         </div>
       </section>
 
-      <section className="py-12 px-4">
+      <section className="border-t border-slate-200 bg-slate-50 px-4 py-12 md:py-16">
         <div className="max-w-3xl mx-auto">
-          <div className="bg-white rounded-2xl border border-slate-100 p-6 md:p-8 shadow-sm mb-8">
+          <div className="mb-8 rounded-xl border border-slate-200 bg-white p-6 shadow-sm md:p-8">
             <form className="space-y-6" onSubmit={(e) => { e.preventDefault(); handleSubmit(); }}>
               <div className="space-y-2">
                 <NameInput
-                  className="w-full px-4 py-3 border border-slate-200 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition"
+                  className={inputClass}
                   placeholder="例: 田中 太郎"
                   value={name}
                   onChange={(v) => setName(v)}
@@ -152,7 +150,7 @@ export default function ContactPage() {
               <div className="space-y-2">
                 <label className="block text-sm font-bold text-slate-900">メールアドレス<span className="text-red-600">*</span></label>
                 <TextInput
-                  className="w-full px-4 py-3 border border-slate-200 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition"
+                  className={inputClass}
                   type="email"
                   placeholder="返信に使用するメールアドレス"
                   value={email}
@@ -163,11 +161,11 @@ export default function ContactPage() {
                   aria-describedby="email-help"
                 />
                 <p className="text-sm text-slate-600 flex items-start gap-2" id="email-help">
-                  <Info className="w-4 h-4 flex-shrink-0 mt-0.5 text-blue-500" />
+                  <Info className="w-4 h-4 flex-shrink-0 mt-0.5 text-brand-700" />
                   {emailTouched && !emailFormatValid(email) ? (
                     <span className="text-red-600">メールアドレスの形式が正しくありません。</span>
                   ) : emailChecking ? (
-                    <span className="text-blue-600">メールサーバーを確認中…</span>
+                    <span className="text-slate-600">メールサーバーを確認中…</span>
                   ) : emailExists === true ? (
                     <span className="text-emerald-600">受信可能なドメインが見つかりました。</span>
                   ) : emailExists === false ? (
@@ -181,7 +179,7 @@ export default function ContactPage() {
               <div className="space-y-2">
                 <label className="block text-sm font-bold text-slate-900">メールアドレス（確認）<span className="text-red-600">*</span></label>
                 <TextInput
-                  className="w-full px-4 py-3 border border-slate-200 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition"
+                  className={inputClass}
                   type="email"
                   placeholder="確認のため再入力してください"
                   value={confirmEmail}
@@ -199,7 +197,7 @@ export default function ContactPage() {
               <div className="space-y-2">
                 <label className="block text-sm font-bold text-slate-900">所属</label>
                 <TextInput
-                  className="w-full px-4 py-3 border border-slate-200 rounded-lg text-slate-900 placeholder-slate-500"
+                  className={inputClass}
                   placeholder="例: 青山学院大学 理工学部"
                   value={affiliation}
                   onChange={(v) => setAffiliation(v)}
@@ -209,7 +207,7 @@ export default function ContactPage() {
               <div className="space-y-2">
                 <label className="block text-sm font-bold text-slate-900">件名</label>
                 <TextInput
-                  className="w-full px-4 py-3 border border-slate-200 rounded-lg text-slate-900 placeholder-slate-500"
+                  className={inputClass}
                   placeholder="お問い合わせの件名"
                   value={subject}
                   onChange={(v) => setSubject(v)}
@@ -219,7 +217,7 @@ export default function ContactPage() {
               <div className="space-y-2">
                 <label className="block text-sm font-bold text-slate-900">本文</label>
                 <textarea
-                  className="w-full px-4 py-3 border border-slate-200 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 transition resize-none"
+                  className={`${inputClass} resize-none`}
                   placeholder="お問い合わせ内容をご記入ください"
                   rows={6}
                   value={message}
@@ -243,7 +241,7 @@ export default function ContactPage() {
               <div className="flex flex-col gap-3 pt-4">
                 <button
                   type="button"
-                  className="w-full inline-flex items-center justify-center gap-2 px-6 py-3 bg-gradient-to-r from-blue-600 to-cyan-600 text-white font-bold rounded-lg enabled:hover:from-blue-700 enabled:hover:to-cyan-700 transition-all enabled:hover:shadow-lg enabled:active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-brand px-6 py-3 font-bold text-slate-900 transition-colors enabled:hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                   onClick={handleSubmit}
                   disabled={isSubmitting || !isNameValid}
                   aria-busy={isSubmitting}
@@ -261,14 +259,21 @@ export default function ContactPage() {
             </form>
           </div>
 
-          <div className="bg-blue-50/50 border border-blue-200 rounded-2xl p-6 md:p-8 mt-6 mb-8">
-            <h2 className="text-xl font-bold text-slate-900 mb-4 flex items-center gap-3">
-              <Info className="w-6 h-6 text-blue-600" />
-              よくある質問
-            </h2>
-            <ul className="space-y-3 ml-4 text-slate-700 leading-relaxed list-disc pl-5">
-              <li>フォームが動作しない場合は aoyama.tech.exe@gmail.com までご連絡ください。</li>
-              <li>返信まで数日かかる場合があります。件名に要点を明記してください。</li>
+          <div className="border-l-4 border-brand bg-white p-6">
+            <h2 className="mb-4 text-xl font-bold text-slate-900">注意事項</h2>
+            <ul className="list-disc space-y-3 pl-5 leading-relaxed text-slate-700">
+              <li>返信まで数日かかる場合があります。</li>
+              <li>件名には、お問い合わせの要点を明記してください。</li>
+              <li>
+                フォームが動作しない場合は、
+                <a
+                  href={`mailto:${CONTACT_EMAIL}`}
+                  className="rounded font-bold text-brand-700 underline hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
+                >
+                  {CONTACT_EMAIL}
+                </a>
+                までご連絡ください。
+              </li>
             </ul>
           </div>
         </div>
