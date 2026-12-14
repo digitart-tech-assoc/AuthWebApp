@@ -70,15 +70,7 @@
 | **Info** | `text-sky-800` | `bg-sky-50` | `border-sky-200` |
 
 #### ⑤ 公式サイトのブランドカラー
-[2.7 公式サイトにそろえる画面](#27-公式サイトにそろえる画面) に限り使用する。値は `globals.css` の `@theme` に定義する。
-
-| クラス | 値 | 用途 |
-| :--- | :--- | :--- |
-| `bg-brand` / `border-brand` | `#8cc63f` | ボタン背景、装飾の線 |
-| `bg-brand-hover` | `#7ab135` | ボタンのホバー |
-| `text-brand-700` / `ring-brand-700` | `#567c23` | 白背景上の文字・アイコン・フォーカスリング |
-
-`brand` と白のコントラスト比は約 2.1:1 のため、白背景上の文字色や、白文字のボタン背景には使わない。`bg-brand` の上の文字は `text-slate-900`（約 8.7:1）、白背景上の文字は `text-brand-700`（約 4.9:1）とする。
+`brand`・`brand-hover`・`brand-strong`・`brand-deep`・`brand-logo`・`brand-50`〜`brand-950`。[2.7 公式サイトにそろえる画面](#27-公式サイトにそろえる画面) に限り使用する。値は `globals.css` の `@theme` に、公式サイトと同じものを定義する。
 
 ---
 
@@ -146,14 +138,20 @@
 
 ### 2.7 公式サイトにそろえる画面
 
-公式サイト（digitart.jp）から直接遷移してくる画面は、公式サイトの続きに見えるよう、次の項目だけ本ガイドの標準と異なる指定を使う。対象は `/contact` のみ。ここにない項目は標準に従う。
+公式サイト（digitart.jp）から直接遷移してくる画面は、公式サイトの 1 ページに見えるようにする。対象は `/contact` のみ。
 
-| 項目 | クラス |
+この画面では本ガイドより、公式サイトのリポジトリ [Digitart_HP](https://github.com/digitart-tech-assoc/Digitart_HP) の規約（`docs/architecture.md` の「共通部品」）と実装を優先する。任意値・コントラスト比・タップ領域の高さなど、本ガイドと異なる指定も公式サイトに合わせる。
+
+| 項目 | 指定 |
 | :--- | :--- |
-| アクセントカラー | 2.1 ⑤ のブランドカラー（`blue` 系は使わない） |
-| ページ大見出し (h1) | `text-3xl sm:text-4xl md:text-5xl font-black tracking-tight` |
-| 主要ボタン | `rounded-full bg-brand text-slate-900 hover:bg-brand-hover` |
-| ヘッダー・フッターの幅 | `max-w-6xl` |
+| 部品 | 公式サイトの `Header`・`Footer`・`Button`・`Card`・`Eyebrow`・`Logo` を `frontend/src/app/contact/_components/` に写したものを使う。クラスを個別に書き足して見た目を変えない |
+| 主要ボタン | `buttonClassName({ variant: "primary" })`（緑の背景・白文字） |
+| 緑 | 2.1 ⑤ のブランドカラーを使う。`emerald-*`・`green-*`・`blue-*` は使わない |
+| 緑の文字 | 白・淡い背景の上では `brand-700` 以上。写した部品の中の色（`Eyebrow`、選択中のメニューなど）は公式サイトのままにする |
+| フォント | `font-site`（欧文 Geist・和文 Noto Sans JP） |
+| アニメーション | 見出しは `motion-safe:animate-rise`。ドロワーは `globals.css` の `.nav-drawer` |
+
+公式サイトとは別リポジトリのため、自動では同期しない。公式サイトのヘッダー・フッター・共通部品・ブランドカラーが変わったときは、写しも更新する。
 
 ---
 
