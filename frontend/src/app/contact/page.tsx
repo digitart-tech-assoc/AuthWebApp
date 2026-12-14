@@ -52,7 +52,6 @@ export default function ContactPage() {
                 </Link>
                 にまとまっています。
               </li>
-              <li>パスワードや学生証の画像は送らないでください。</li>
               <li>
                 フォームが動作しない場合は
                 <a href="mailto:aoyama.tech.exe@gmail.com" className={`${linkClass} mx-1 break-all text-slate-900`}>
