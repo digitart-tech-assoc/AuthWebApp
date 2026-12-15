@@ -15,17 +15,6 @@ export default function ContactPage() {
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-7 px-6 pt-12 pb-18">
       <div className="flex flex-col gap-2.5">
-        <nav aria-label="パンくずリスト">
-          <ol className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
-            <li>
-              <a href="https://www.digitart.jp" className={linkClass}>
-                公式サイト
-              </a>
-            </li>
-            <li aria-hidden="true">/</li>
-            <li aria-current="page">お問い合わせ</li>
-          </ol>
-        </nav>
         <h1 className="text-3xl leading-snug font-bold">お問い合わせ</h1>
         <p className="text-body text-slate-700">入会・活動・取材などのご連絡はこちらから。運営より折り返しご連絡します。</p>
       </div>
