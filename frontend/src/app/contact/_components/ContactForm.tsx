@@ -282,7 +282,7 @@ export default function ContactForm() {
               送信中…
             </>
           ) : (
-            "内容を送信する"
+            "送信する"
           )}
         </button>
       </div>
