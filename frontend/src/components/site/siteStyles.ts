@@ -14,3 +14,8 @@ const alertBase = "flex items-start gap-3 rounded-md border p-4 text-sm";
 export const alertError = `${alertBase} border-red-200 bg-red-50 font-semibold text-red-700`;
 export const alertVerified = `${alertBase} border-signal-line bg-signal-subtle font-semibold text-lime-800`;
 export const alertCaution = `${alertBase} border-amber-200 bg-amber-50 text-amber-800`;
+
+export const panel = "min-w-0 rounded-lg border border-slate-200 bg-white p-6 sm:p-8";
+export const panelTitle = "text-lg leading-normal font-bold";
+/** パネル下部のボタン列。狭い画面では主ボタン（最後の要素）を上にして縦に積む */
+export const formActions = "flex flex-col-reverse justify-between gap-3 border-t border-slate-200 pt-5.5 sm:flex-row";

@@ -1,12 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import { CircleAlert, CircleCheck } from "lucide-react";
 import StudentNumberInput from "@/components/forms/StudentNumberInput";
 import NameInput from "@/components/forms/NameInput";
 import FuriganaInput from "@/components/forms/FuriganaInput";
 import DepartmentSelect from "@/components/forms/DepartmentSelect";
 import GenderSelect from "@/components/forms/GenderSelect";
 import PhoneInput, { normalizePhoneNumber } from "@/components/forms/PhoneInput";
+import { alertError, alertVerified, btnPrimary, btnSecondary, formActions } from "@/components/site/siteStyles";
 import { displayMessage } from "@/lib/errorMessages";
 import { validateFullName, getDepartmentsFromStudentId, validateFurigana } from "@/lib/validation";
 import type { StudentProfile } from "@/types/join";
@@ -33,7 +35,7 @@ export default function StudentProfileForm({ initialData, onSubmit, onBack, subm
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
 
   const validate = (data = formData): boolean => {
     const newErrors: Record<string, string> = {};
@@ -76,61 +78,67 @@ export default function StudentProfileForm({ initialData, onSubmit, onBack, subm
       setLoading(true);
       setMessage(null);
       await onSubmit(normalizedFormData);
-      setMessage("保存しました");
+      setMessage({ kind: "success", text: "保存しました" });
     } catch (err) {
-      setMessage(displayMessage(err, "保存に失敗しました。時間をおいて再度お試しください。"));
+      setMessage({ kind: "error", text: displayMessage(err, "保存に失敗しました。時間をおいて再度お試しください。") });
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <>
-      <form onSubmit={handleSubmit} style={{ marginTop: 16 }}>
-        <StudentNumberInput
-          value={formData.student_number}
-          onChange={(value) => {
-            const newData = { ...formData, student_number: value };
-            const autoDepts = getDepartmentsFromStudentId(value);
-            if (autoDepts) {
-              newData.department = autoDepts.length === 1 ? autoDepts[0] : newData.department;
-            }
-            setFormData(newData);
-          }}
-          error={errors.student_number}
-        />
+    <form onSubmit={handleSubmit} className="flex flex-col gap-5.5" noValidate>
+      <StudentNumberInput
+        value={formData.student_number}
+        onChange={(value) => {
+          const newData = { ...formData, student_number: value };
+          const autoDepts = getDepartmentsFromStudentId(value);
+          if (autoDepts) {
+            newData.department = autoDepts.length === 1 ? autoDepts[0] : newData.department;
+          }
+          setFormData(newData);
+        }}
+        error={errors.student_number}
+      />
 
+      <div className="grid items-start gap-5.5 sm:grid-cols-2">
         <NameInput value={formData.name} onChange={(v) => setFormData({ ...formData, name: v })} error={errors.name} />
-
         <FuriganaInput value={formData.furigana} onChange={(v) => setFormData({ ...formData, furigana: v })} error={errors.furigana} />
+      </div>
 
-        <DepartmentSelect
-          value={formData.department}
-          onChange={(v) => setFormData({ ...formData, department: v })}
-          options={getDepartmentsFromStudentId(formData.student_number) || undefined}
-          error={errors.department}
-        />
+      <DepartmentSelect
+        value={formData.department}
+        onChange={(v) => setFormData({ ...formData, department: v })}
+        options={getDepartmentsFromStudentId(formData.student_number) || undefined}
+        error={errors.department}
+      />
 
+      <div className="grid items-start gap-5.5 sm:grid-cols-2">
         <GenderSelect value={formData.gender} onChange={(v) => setFormData({ ...formData, gender: v })} />
-
         <PhoneInput value={formData.phone} onChange={(v) => setFormData({ ...formData, phone: v })} error={errors.phone} />
+      </div>
 
-        <div style={{ display: "flex", gap: 12, justifyContent: "space-between", marginTop: 12 }}>
-          <div />
-          <div style={{ display: "flex", gap: 12 }}>
-            {onBack && (
-              <button type="button" onClick={onBack} className="inline-flex h-10 items-center justify-center rounded-lg px-4 text-sm font-semibold shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 border border-slate-300 bg-white text-slate-700 enabled:hover:bg-slate-50" disabled={loading}>
-                ← 戻る
-              </button>
-            )}
-            <button type="submit" className="inline-flex h-10 items-center justify-center rounded-lg px-4 text-sm font-semibold shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 bg-blue-600 text-white enabled:hover:bg-blue-700" disabled={loading}>
-              {loading ? "保存中..." : submitLabel}
-            </button>
-          </div>
+      {message && (
+        <div role={message.kind === "error" ? "alert" : "status"} className={message.kind === "error" ? alertError : alertVerified}>
+          {message.kind === "error" ? (
+            <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          ) : (
+            <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          )}
+          {message.text}
         </div>
-      </form>
+      )}
 
-      {message && <div style={{ marginTop: 12, color: message.includes("失敗") ? "#b91c1c" : "#065f46" }}>{message}</div>}
-    </>
+      <div className={formActions}>
+        {onBack && (
+          <button type="button" onClick={onBack} className={btnSecondary} disabled={loading}>
+            ← 戻る
+          </button>
+        )}
+        <button type="submit" className={`${btnPrimary} sm:ml-auto`} disabled={loading}>
+          {loading ? "保存中..." : submitLabel}
+        </button>
+      </div>
+    </form>
   );
 }

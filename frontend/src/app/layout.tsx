@@ -18,7 +18,7 @@ const geistMono = Geist_Mono({
 });
 
 /** 刷新済みの画面のパス。旧ヘッダーを出さない */
-const REFRESHED_PATHS = ["/contact", "/join/form/aoyama-student"] as const;
+const REFRESHED_PATHS = ["/contact", "/join/form/aoyama-student", "/join/member"] as const;
 
 export const metadata: Metadata = {
   title: "Digitart サークル認証システム",

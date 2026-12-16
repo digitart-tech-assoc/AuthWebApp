@@ -1,5 +1,12 @@
 "use client";
 
+import { FieldBadge, choiceClass } from "./FormField";
+
+const GENDER_OPTIONS = [
+  { value: "male", label: "男性" },
+  { value: "female", label: "女性" },
+] as const;
+
 interface GenderSelectProps {
   value: string | null;
   onChange: (value: string | null) => void;
@@ -12,36 +19,26 @@ export default function GenderSelect({
   disabled = false,
 }: GenderSelectProps) {
   return (
-    <div style={{ marginBottom: "16px" }}>
-      <label style={{ display: "block", marginBottom: "8px", fontWeight: "600" }}>
+    <fieldset disabled={disabled} className="flex flex-col gap-2 disabled:opacity-50">
+      <legend className="mb-2 flex items-center gap-2 text-sm font-semibold">
         性別
-      </label>
-      <div style={{ display: "flex", gap: "16px" }}>
-        {["male", "female"].map((option) => (
-          <label
-            key={option}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "4px",
-              opacity: disabled ? 0.6 : 1,
-              cursor: disabled ? "not-allowed" : "pointer",
-            }}
-          >
+        <FieldBadge kind="optional" />
+      </legend>
+      <div className="flex gap-6">
+        {GENDER_OPTIONS.map((option) => (
+          <label key={option.value} className="flex min-h-11 cursor-pointer items-center gap-2.5 text-body">
             <input
               type="radio"
               name="gender"
-              value={option}
-              checked={value === option}
+              className={choiceClass}
+              value={option.value}
+              checked={value === option.value}
               onChange={(e) => onChange(e.target.value)}
-              disabled={disabled}
             />
-            <span>
-              {option === "male" ? "男性" : "女性"}
-            </span>
+            {option.label}
           </label>
         ))}
       </div>
-    </div>
+    </fieldset>
   );
 }

@@ -7,7 +7,6 @@ interface StudentNumberInputProps {
   onChange: (value: string) => void;
   error?: string;
   disabled?: boolean;
-  className?: string;
   placeholder?: string;
   label?: string;
 }
@@ -17,7 +16,6 @@ export default function StudentNumberInput({
   onChange,
   error,
   disabled = false,
-  className,
   placeholder,
   label,
 }: StudentNumberInputProps) {
@@ -25,7 +23,6 @@ export default function StudentNumberInput({
     <TextInput
       id="student_number"
       label={label ?? "学生番号"}
-      className={className}
       placeholder={placeholder ?? "15A23456"}
       value={value}
       onChange={(input) => onChange(input.toUpperCase())}

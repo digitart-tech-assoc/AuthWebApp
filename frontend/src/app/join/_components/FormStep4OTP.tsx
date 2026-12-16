@@ -1,9 +1,10 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { CircleAlert } from "lucide-react";
 import { sendOTP, verifyOTP, submitStudentProfile } from "@/actions/studentRegistration";
 import OTPInput from "@/components/OTPInput";
-import { alertError, btnPrimary, btnSecondary, card, cardTitle, fieldLabel } from "./joinStyles";
+import { alertError, btnPrimary, btnSecondary, formActions, panel, panelTitle } from "@/components/site/siteStyles";
 import UniversityMailNotice from "./UniversityMailNotice";
 import type { StudentProfileInput } from "@/types/join";
 
@@ -87,80 +88,59 @@ export default function FormStep4OTP({
   };
 
   return (
-    <div className={card}>
-      <h2 className={cardTitle}>メール認証（OTP）</h2>
+    <div className={`${panel} flex flex-col gap-5.5`}>
+      <h2 className={panelTitle}>メール認証（OTP）</h2>
 
-      <div className="mt-4">
-        {!otpSent ? (
-          <div>
-            <p className="mb-4 text-sm leading-relaxed text-slate-500">
-              登録した青山学院大学のメールアドレスに確認コードを送信します。
-            </p>
+      {error && (
+        <div role="alert" className={alertError}>
+          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          {error}
+        </div>
+      )}
 
-            <button type="button" onClick={handleSendOTP} disabled={loading} className={btnPrimary}>
-              {loading ? "送信中..." : "確認コードを送信"}
-            </button>
+      {!otpSent ? (
+        <p className="text-body text-slate-700">登録した青山学院大学のメールアドレスに確認コードを送信します。</p>
+      ) : (
+        <>
+          <div className="flex flex-col gap-1">
+            <p className="text-body font-semibold break-all">確認コードを {emailAoyama} に送信しました</p>
+            <p className="text-sm text-slate-700">有効期限: {expiresIn ? `${Math.floor(expiresIn / 60)} 分` : "10 分"}</p>
           </div>
-        ) : (
-          <div>
-            <p className="mb-2 text-sm font-semibold text-slate-900">
-              確認コードを {emailAoyama} に送信しました
-            </p>
-            <p className="mb-4 text-xs text-slate-500">
-              有効期限: {expiresIn ? `${Math.floor(expiresIn / 60)} 分` : "10 分"}
-            </p>
 
-            <div className="my-3">
-              <UniversityMailNotice />
-            </div>
+          <UniversityMailNotice />
 
-            <div className="mb-4">
-              <label className={fieldLabel}>
-                確認コード (6桁)
-              </label>
-              <OTPInput
-                value={otpCode}
-                onChange={setOtpCode}
-                disabled={submitting}
-              />
-            </div>
-
-            <div className="flex justify-between gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setOtpCode("");
-                  setOtpSent(false);
-                }}
-                disabled={submitting || resendCountdown > 0}
-                className={btnSecondary}
-              >
-                {resendCountdown > 0 ? `再送信 (${resendCountdown}s)` : "コードを再送信"}
-              </button>
-
-              <button
-                type="button"
-                onClick={handleVerifyOTP}
-                disabled={submitting || otpCode.length !== 6}
-                className={btnPrimary}
-              >
-                {submitting ? "検証中..." : "認証 →"}
-              </button>
-            </div>
+          <div role="group" aria-labelledby="otp-label" className="flex flex-col gap-3">
+            <p id="otp-label" className="text-sm font-semibold">確認コード (6桁)</p>
+            <OTPInput value={otpCode} onChange={setOtpCode} disabled={submitting} />
           </div>
-        )}
 
-        {error && (
-          <div className={`${alertError} mt-4`}>
-            {error}
-          </div>
-        )}
-      </div>
+          <button
+            type="button"
+            onClick={() => {
+              setOtpCode("");
+              setOtpSent(false);
+            }}
+            disabled={submitting || resendCountdown > 0}
+            className={`${btnSecondary} self-center`}
+          >
+            {resendCountdown > 0 ? `再送信 (${resendCountdown}s)` : "コードを再送信"}
+          </button>
+        </>
+      )}
 
-      <div className="mt-6 border-t border-slate-200 pt-4">
+      <div className={formActions}>
         <button type="button" onClick={onBack} disabled={submitting} className={btnSecondary}>
           ← 戻る
         </button>
+        {otpSent ? (
+          <button type="button" onClick={handleVerifyOTP} disabled={submitting || otpCode.length !== 6} className={btnPrimary}>
+            {submitting ? "検証中..." : "認証 →"}
+          </button>
+        ) : (
+          <button type="button" onClick={handleSendOTP} disabled={loading} className={btnPrimary}>
+            {loading ? "送信中..." : "確認コードを送信"}
+          </button>
+        )}
       </div>
     </div>
   );
