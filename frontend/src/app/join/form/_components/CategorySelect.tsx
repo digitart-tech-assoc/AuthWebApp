@@ -15,7 +15,7 @@ const CATEGORIES = [
     who: "青山学院大学の学部・大学院・専門職大学院に在籍している方",
     Icon: Mail,
     how: "大学のメール（@aoyama.ac.jp）で本人確認",
-    action: "在学生として仮入会する",
+    action: "仮入会する",
   },
   {
     href: "/join/form/prospective-student",
@@ -24,7 +24,7 @@ const CATEGORIES = [
     who: "青山学院大学への入学が決まっていて、まだ入学をしていない方",
     Icon: Mail,
     how: "個人のメールアドレスで本人確認（条件あり）",
-    action: "入学予定者として仮入会する",
+    action: "仮入会する",
   },
   {
     href: "/join/form/other",
