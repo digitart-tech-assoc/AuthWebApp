@@ -242,6 +242,6 @@
 | :--- | :--- |
 | `components/site/siteStyles.ts` | ボタン・リンク・アラートのクラス |
 | `components/site/DiscordMark.tsx` | Discord のロゴ。参加・連携の案内に、`siteStyles.ts` の `btnDiscord`（`#5865F2`）と合わせて使う |
-| `app/join/_components/EntryPanel.tsx` | 入会手続きの行き先を選ぶパネル。パネル全体がリンクで、ホバーは枠の色と下線だけを変える |
+| `app/join/_components/EntryRow.tsx` | 入会手続きの行き先を選ぶ一覧の 1 行（対象者・見出し・説明・ボタン）。主ボタンにするのは一覧に 1 つだけ |
 | `components/site/StepLabel.tsx` | 手続きのステップ表示（`STEP 01 / 02 · 基本情報の入力`） |
 | `components/forms/FormField.tsx` | 入力欄の枠（ラベル・必須/任意/自動入力・補足・エラー）と入力欄のクラス `inputClass` |
