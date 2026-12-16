@@ -1,97 +1,86 @@
+// 役割: 仮入会の区分選択 (/join/form)
+
+import type { Metadata } from "next";
 import Link from "next/link";
-import { School, UserCheck, MoreHorizontal, Info, ChevronRight, ArrowLeft } from "lucide-react";
+import SiteShell from "@/components/site/SiteShell";
+import { btnSecondary, textLink } from "@/components/site/siteStyles";
+import EntryPanel from "../_components/EntryPanel";
 
-export default async function JoinFormSelectionPage({ searchParams }: { searchParams?: { mode?: string } | Promise<{ mode?: string }> }) {
-  const resolved = searchParams ? await searchParams : undefined;
-  const mode = resolved?.mode ?? null;
-  return (
-    <main className="bg-slate-50 text-slate-900 font-sans min-h-screen">
-      {/* メインコンテンツ */}
-      <section className="py-16 px-6">
-        <div className="max-w-5xl mx-auto">
-          {/* 説明文 */}
-          <div className="bg-blue-50/50 border border-blue-100 rounded-2xl p-6 md:p-8 mb-6 space-y-3">
-            <p className="text-slate-700 leading-relaxed">
-              ご不明点やバグ報告がございましたら、<Link href="/contact" className="font-bold text-emerald-600 hover:text-emerald-700 underline">お問い合わせページ</Link>をご利用ください。
-            </p>
-            <p className="text-sm text-slate-600 flex items-start gap-2">
-              <Info className="w-5 h-5 text-blue-500 flex-shrink-0 mt-0.5" />
-              お問い合わせフォームが動作しない場合は、aoyama.tech.exe@gmail.com までご連絡ください。
-            </p>
-          </div>
+export const metadata: Metadata = {
+  title: "仮入会の区分選択 | Digitart サークル認証システム",
+};
 
-          {mode ? (
-            <div className="mb-8">
-              <div className="inline-flex items-center gap-3 px-4 py-2 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-100 font-semibold">
-                {mode === 'temporary' ? '仮入会モードで表示しています（メール認証）' : mode === 'full' ? '本入会モードで表示しています（詳細フォーム）' : ''}
-              </div>
-            </div>
-          ) : null}
+const ENTRIES = [
+  {
+    href: "/join/form/aoyama-student",
+    title: "在学生",
+    badge: "青山学院大学",
+    description: "青山学院大学に現在在学中の方向けです。学内メールで承認を行います。",
+    action: "フォームへ進む",
+  },
+  {
+    href: "/join/form/prospective-student",
+    title: "入学見込み",
+    badge: "入学予定者",
+    description: "青山学院大学への入学が決定されている方向けです。メール認証で仮入会できます（期限付き招待）。",
+    action: "フォームへ進む",
+  },
+  {
+    href: "/join/form/other",
+    title: "その他",
+    badge: "詳細確認",
+    description: "上記以外の方向けです。詳細をご確認のうえ、お問い合わせください。",
+    action: "詳細を確認する",
+  },
+] as const;
 
-          {/* カードグリッド */}
-          <div className="grid gap-6 md:grid-cols-3">
-            {/* 在学生 */}
-            <Link href="/join/form/aoyama-student" className="group">
-              <div className="bg-white rounded-2xl border border-slate-100 p-8 h-full shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-300 hover:border-emerald-200">
-                <div className="flex items-start justify-between mb-4">
-                  <div className="flex-shrink-0 w-12 h-12 bg-gradient-to-br from-emerald-100 to-teal-100 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform">
-                    <School className="w-6 h-6 text-emerald-600" />
-                  </div>
-                  <ChevronRight className="w-5 h-5 text-slate-300 group-hover:text-emerald-400 transition-colors" />
-                </div>
-                <h3 className="text-xl font-bold text-slate-900 mb-2">在学生</h3>
-                <p className="text-sm text-slate-600 mb-6 leading-relaxed">
-                  青山学院大学に現在在学中の方向けです。学内メールで承認を行います。
-                </p>
-                <div className="inline-block px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">青山学院大学</div>
-              </div>
-            </Link>
-
-            {/* 入学見込み */}
-            <Link href="/join/form/prospective-student" className="group">
-              <div className="bg-white rounded-2xl border border-slate-100 p-8 h-full shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-300 hover:border-emerald-200">
-                <div className="flex items-start justify-between mb-4">
-                  <div className="flex-shrink-0 w-12 h-12 bg-gradient-to-br from-blue-100 to-cyan-100 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform">
-                    <UserCheck className="w-6 h-6 text-blue-600" />
-                  </div>
-                  <ChevronRight className="w-5 h-5 text-slate-300 group-hover:text-emerald-400 transition-colors" />
-                </div>
-                <h3 className="text-xl font-bold text-slate-900 mb-2">入学見込み</h3>
-                <p className="text-sm text-slate-600 mb-6 leading-relaxed">
-                  青山学院大学への入学が決定されている方向けです。メール認証で仮入会できます(期限付き招待)。
-                </p>
-                <div className="inline-block px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">入学予定者</div>
-              </div>
-            </Link>
-
-            {/* その他 */}
-            <Link href="/join/form/other" className="group">
-              <div className="bg-white rounded-2xl border border-slate-100 p-8 h-full shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-300 hover:border-emerald-200">
-                <div className="flex items-start justify-between mb-4">
-                  <div className="flex-shrink-0 w-12 h-12 bg-gradient-to-br from-slate-100 to-gray-100 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform">
-                    <MoreHorizontal className="w-6 h-6 text-slate-600" />
-                  </div>
-                  <ChevronRight className="w-5 h-5 text-slate-300 group-hover:text-emerald-400 transition-colors" />
-                </div>
-                <h3 className="text-xl font-bold text-slate-900 mb-2">その他</h3>
-                <p className="text-sm text-slate-600 mb-6 leading-relaxed">
-                  上記以外の方向け。詳細をご確認のうえ、お問い合わせください。
-                </p>
-                <div className="inline-block px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200">詳細確認</div>
-              </div>
-            </Link>
-          </div>
-
-          {/* 戻るボタン */}
-          <div className="mt-12 text-center">
-            <Link href="/join" className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-slate-100 border border-slate-300 text-slate-900 font-semibold hover:bg-slate-50 hover:border-slate-400 transition-all">
-              <ArrowLeft className="w-4 h-4" />
-              入会・案内ページに戻る
-            </Link>
-          </div>
-        </div>
-      </section>
-    </main>
-  );
+function modeLabel(mode: string | undefined): string | null {
+  if (mode === "temporary") return "仮入会モードで表示しています（メール認証）";
+  if (mode === "full") return "本入会モードで表示しています（詳細フォーム）";
+  return null;
 }
 
+export default async function JoinFormSelectionPage({ searchParams }: { searchParams: Promise<{ mode?: string }> }) {
+  const label = modeLabel((await searchParams).mode);
+
+  // 配下の未刷新の画面に影響しないよう、layout ではなくこのページで共通の枠を表示する
+  return (
+    <SiteShell current="join">
+      <main className="mx-auto flex w-full max-w-6xl flex-col gap-7 px-6 pt-12 pb-18">
+        <div className="flex flex-col items-start gap-2.5">
+          <h1 className="text-3xl leading-snug font-bold">仮入会の区分選択</h1>
+          <p className="text-body text-slate-700">当てはまる区分を選んでください。区分ごとに、仮入会の方法をご案内します。</p>
+          {label && (
+            <span className="rounded-sm border border-slate-400 bg-white px-2 py-0.5 text-xs font-semibold text-slate-700">{label}</span>
+          )}
+        </div>
+
+        <ul className="grid gap-6 md:grid-cols-3">
+          {ENTRIES.map((entry) => (
+            <li key={entry.href}>
+              <EntryPanel {...entry} />
+            </li>
+          ))}
+        </ul>
+
+        <section className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-white p-6">
+          <h2 className="text-sm font-bold">ご質問・ご連絡</h2>
+          <p className="text-sm leading-relaxed text-slate-700">
+            ご不明点やバグ報告がございましたら、
+            <Link href="/contact" className={`${textLink} mx-1 text-slate-900`}>
+              お問い合わせページ
+            </Link>
+            をご利用ください。
+          </p>
+          <p className="text-sm leading-relaxed break-words text-slate-700">
+            お問い合わせフォームが動作しない場合は、aoyama.tech.exe@gmail.com までご連絡ください。
+          </p>
+        </section>
+
+        <Link href="/join" className={`${btnSecondary} sm:self-start`}>
+          ← 入会・案内ページに戻る
+        </Link>
+      </main>
+    </SiteShell>
+  );
+}
