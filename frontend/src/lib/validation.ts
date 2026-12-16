@@ -326,11 +326,9 @@ export function getDepartmentsFromStudentId(studentId: string): string[] | null 
 // 全角・半角と大文字・小文字の違いを無視して比べる
 const normalizeForSearch = (value: string) => value.normalize("NFKC").toLowerCase();
 
-// ひらがなとカタカナ、「がっか」と「がくか」の違いを無視して読みを比べる
+// ひらがなとカタカナの違いも無視して読みを比べる
 const normalizeReading = (value: string) =>
-  normalizeForSearch(value)
-    .replace(/[ァ-ヶ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60))
-    .replace(/がっ/g, "がく");
+  normalizeForSearch(value).replace(/[ァ-ヶ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60));
 
 /** 学部学科の読みを、学部名・学科名などの単位ごとに返す */
 export function getDepartmentReadings(department: string): string[] {
@@ -340,27 +338,108 @@ export function getDepartmentReadings(department: string): string[] {
     .map((part) => normalizeReading(DEPARTMENT_READINGS[part] ?? part));
 }
 
+// かな 1 文字のローマ字。行ごとに「あいうえお」の順で並べる
+const ROMAJI_ROWS: [kana: string, consonant: string, vowels?: string][] = [
+  ["あいうえお", ""],
+  ["かきくけこ", "k"],
+  ["がぎぐげご", "g"],
+  ["さしすせそ", "s"],
+  ["ざじずぜぞ", "z"],
+  ["たちつてと", "t"],
+  ["だぢづでど", "d"],
+  ["なにぬねの", "n"],
+  ["はひふへほ", "h"],
+  ["ばびぶべぼ", "b"],
+  ["ぱぴぷぺぽ", "p"],
+  ["まみむめも", "m"],
+  ["やゆよ", "y", "auo"],
+  ["らりるれろ", "r"],
+  ["わを", "w", "ao"],
+];
+
+// 上の表の規則に当てはまらない綴り
+const ROMAJI_EXTRAS: Record<string, string[]> = {
+  し: ["shi"],
+  ち: ["chi"],
+  つ: ["tsu"],
+  じ: ["ji"],
+  ふ: ["fu"],
+  ん: ["nn", "n"],
+  ー: ["-"],
+  てぃ: ["thi", "ti"],
+  でぃ: ["dhi", "di"],
+  ふぁ: ["fa"],
+  ふぃ: ["fi"],
+  ふぇ: ["fe"],
+  ふぉ: ["fo"],
+  しぇ: ["she", "sye"],
+  じぇ: ["je", "zye"],
+  ちぇ: ["che", "tye"],
+};
+
+const ROMAJI = new Map<string, string[]>(Object.entries(ROMAJI_EXTRAS));
+const addRomaji = (kana: string, ...spellings: string[]) =>
+  ROMAJI.set(kana, [...(ROMAJI.get(kana) ?? []), ...spellings]);
+
+for (const [kana, consonant, vowels = "aiueo"] of ROMAJI_ROWS) {
+  [...kana].forEach((ch, index) => addRomaji(ch, consonant + vowels[index]));
+  // 「きゃ」などの拗音。い段のかなに小さい「ゃゅょ」が付く
+  if (consonant !== "" && vowels === "aiueo") {
+    ["ゃa", "ゅu", "ょo"].forEach(([small, vowel]) => addRomaji(kana[1] + small, `${consonant}y${vowel}`));
+  }
+}
+["ゃa", "ゅu", "ょo"].forEach(([small, vowel]) => {
+  addRomaji(`し${small}`, `sh${vowel}`);
+  addRomaji(`ち${small}`, `ch${vowel}`);
+  addRomaji(`じ${small}`, `j${vowel}`, `jy${vowel}`);
+});
+["ぁa", "ぃi", "ぅu", "ぇe", "ぉo", "ゃya", "ゅyu", "ょyo", "っtu", "っtsu"].forEach((entry) => {
+  addRomaji(entry[0], `x${entry.slice(1)}`, `l${entry.slice(1)}`);
+});
+
+/**
+ * 入力した文字が読みの先頭に一致するかを返す。かなとローマ字が混ざっていてもよい。
+ * 日本語入力の変換途中（「じょうh」など）でも使うため、ローマ字は綴りの途中でも一致とみなす。
+ */
+function matchesReading(input: string, reading: string): boolean {
+  if (input === "") return true;
+  if (reading === "") return false;
+  if (input[0] === reading[0] && matchesReading(input.slice(1), reading.slice(1))) return true;
+  // 「っ」は次の子音を重ねて表す（「がっか」→ gakka）
+  if (reading[0] === "っ" && /[a-z]/.test(input[0])) {
+    const rest = input.slice(1);
+    if ((rest === "" || rest[0] === input[0]) && matchesReading(rest || input, reading.slice(1))) return true;
+  }
+  return [2, 1].some((length) =>
+    (ROMAJI.get(reading.slice(0, length)) ?? []).some((spelling) =>
+      input.length < spelling.length
+        ? spelling.startsWith(input)
+        : input.startsWith(spelling) && matchesReading(input.slice(spelling.length), reading.slice(length)),
+    ),
+  );
+}
+
 /**
  * 入力した文字で学部学科を絞り込む。空白で区切った語すべてに一致するものだけを返す
  * （例: 「理工 情報」→ 理工学部 情報テクノロジー学科 など）。空のときはすべて返す。
  *
- * 語は、名前の一部に含まれるか、学部名・学科名などの読みの先頭に一致すればよい
- * （例: 「じょうほう」→ 情報テクノロジー学科。社会情報学部は読みの途中なので含めない）。
+ * 語は、名前の一部に含まれるか、学部名・学科名などの読み（かな・ローマ字）の先頭に一致すればよい
+ * （例: 「じょうほう」「ｊｏｕｈｏｕ」→ 情報テクノロジー学科。社会情報学部は読みの途中なので含めない）。
  */
 export function filterDepartments(query: string, departments: readonly string[] = ALL_DEPARTMENTS): string[] {
   const words = normalizeForSearch(query)
     .split(/\s+/)
     .filter(Boolean)
-    // ローマ字入力の途中（「りk」など）で候補が消えないよう、読みでは末尾の英字を除いて比べる
-    .map((word) => ({ name: word, reading: normalizeReading(word).replace(/([ぁ-ゖー])[a-z]+$/, "$1") }));
+    .map((word) => ({ name: word, reading: normalizeReading(word) }));
   return departments.filter((department) => {
     const name = normalizeForSearch(department);
-    const readings = getDepartmentReadings(department);
+    const parts = getDepartmentReadings(department);
+    // 「りこうがくぶじょうほう」のように続けて入力しても一致させる。「がっか」は「がくか」でも一致させる
+    const readings = parts
+      .map((_, index) => parts.slice(index).join(""))
+      .flatMap((reading) => [reading, reading.replace(/がっ/g, "がく")]);
     return words.every(
-      (word) =>
-        name.includes(word.name) ||
-        // 「りこうがくぶじょうほう」のように続けて入力しても一致させる
-        readings.some((_, index) => readings.slice(index).join("").startsWith(word.reading)),
+      (word) => name.includes(word.name) || readings.some((reading) => matchesReading(word.reading, reading)),
     );
   });
 }

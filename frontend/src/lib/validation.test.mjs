@@ -42,10 +42,55 @@ test("読みではカタカナと、「がっか」「がくか」の違いを�
   assert.deepEqual(filterDepartments("シガッカ"), expected);
 });
 
-test("ローマ字入力の途中でも候補を保つ", () => {
-  assert.deepEqual(filterDepartments("じょうほｕ"), filterDepartments("じょうほ"));
-  assert.deepEqual(filterDepartments("りｋ"), filterDepartments("り"));
-  assert.notEqual(filterDepartments("り").length, 0);
+test("ローマ字（全角・半角）を読みの先頭と比べて絞り込む", () => {
+  const expected = ["理工学部 情報テクノロジー学科"];
+  assert.deepEqual(filterDepartments("ｊｏｕｈｏｕ"), expected);
+  assert.deepEqual(filterDepartments("ＪＯＵＨＯＵ"), expected);
+  assert.deepEqual(filterDepartments("jouhou"), expected);
+  assert.deepEqual(filterDepartments("ｒｉｋｏｕ　ｊｏｕｈｏｕ"), expected);
+  assert.deepEqual(filterDepartments("ｒｉｋｏｕ"), filterDepartments("りこう"));
+});
+
+test("ローマ字の綴りの違いを無視する", () => {
+  for (const query of ["shakaijouhou", "syakaizyouhou", "shakaijyouhou"]) {
+    assert.deepEqual(filterDepartments(query), filterDepartments("しゃかいじょうほう"), query);
+  }
+  for (const query of ["shigakka", "sigakka", "shigakuka"]) {
+    assert.deepEqual(filterDepartments(query), ["文学部 史学科"], query);
+  }
+  for (const query of ["ma-kethingu", "ma-ketexingu"]) {
+    assert.deepEqual(filterDepartments(query), ["経営学部 マーケティング学科"], query);
+  }
+  for (const query of ["shinrigakka", "sinnrigakka"]) {
+    assert.deepEqual(filterDepartments(query), ["教育人間科学部 心理学科"], query);
+  }
+});
+
+test("日本語入力の変換途中（かなと全角英字の混在）でも絞り込む", () => {
+  const typing = ["ｊ", "じ", "じょ", "じょう", "じょうｈ", "じょうほ", "じょうほう"];
+  for (const query of typing) {
+    assert.ok(filterDepartments(query).includes("理工学部 情報テクノロジー学科"), query);
+  }
+  for (const query of ["ｓ", "ｓｈ", "し", "しｇ", "しが", "しがｋ", "しがっｋ", "しがっか"]) {
+    assert.ok(filterDepartments(query).includes("文学部 史学科"), query);
+  }
+  // 続きが読みに合わないものは除く
+  assert.deepEqual(filterDepartments("じょうｋ"), []);
+});
+
+test("読みのどの位置でも、次の文字をローマ字で打ち始められる", () => {
+  const letters = [..."abcdefghijklmnopqrstuvwxyz-.,"];
+  for (const department of ALL_DEPARTMENTS) {
+    for (const reading of getDepartmentReadings(department)) {
+      for (let length = 0; length < reading.length; length += 1) {
+        const typed = reading.slice(0, length);
+        assert.ok(
+          letters.some((letter) => filterDepartments(typed + letter, [department]).length === 1),
+          `${reading} の ${length + 1} 文字目`,
+        );
+      }
+    }
+  }
 });
 
 test("すべての学部学科に読みがある", () => {
