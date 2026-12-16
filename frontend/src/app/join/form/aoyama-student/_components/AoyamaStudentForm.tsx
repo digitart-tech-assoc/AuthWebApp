@@ -5,6 +5,7 @@ import { useState } from "react";
 import { CircleAlert, Lock } from "lucide-react";
 import OTPModal from "@/app/join/_components/OTPModal";
 import FormField, { describedBy, inputClass } from "@/components/forms/FormField";
+import PrivacyConsentNotice from "@/components/site/PrivacyConsentNotice";
 import { alertError, btnPrimary, btnSecondary } from "@/components/site/siteStyles";
 import { validateFullName } from "@/lib/validation";
 
@@ -142,6 +143,8 @@ export default function AoyamaStudentForm() {
             )}
           </output>
         </FormField>
+
+        <PrivacyConsentNotice />
 
         <div className="flex flex-col-reverse justify-between gap-3 border-t border-slate-200 pt-5.5 sm:flex-row">
           <Link href="/join/form" className={btnSecondary}>

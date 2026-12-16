@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { CircleAlert } from "lucide-react";
 import { sendOTP, verifyOTP, submitStudentProfile } from "@/actions/studentRegistration";
 import OTPInput from "@/components/OTPInput";
+import PrivacyConsentNotice from "@/components/site/PrivacyConsentNotice";
 import { alertError, btnPrimary, btnSecondary, formActions, panel, panelTitle } from "@/components/site/siteStyles";
 import UniversityMailNotice from "./UniversityMailNotice";
 import type { StudentProfileInput } from "@/types/join";
@@ -127,6 +128,8 @@ export default function FormStep4OTP({
           </button>
         </>
       )}
+
+      <PrivacyConsentNotice />
 
       <div className={formActions}>
         <button type="button" onClick={onBack} disabled={submitting} className={btnSecondary}>

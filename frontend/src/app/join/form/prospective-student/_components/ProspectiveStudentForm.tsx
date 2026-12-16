@@ -6,6 +6,7 @@ import { CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
 import OTPModal from "@/app/join/_components/OTPModal";
 import DepartmentCombobox from "@/components/forms/DepartmentCombobox";
 import FormField, { describedBy, inputClass } from "@/components/forms/FormField";
+import PrivacyConsentNotice from "@/components/site/PrivacyConsentNotice";
 import { alertError, btnPrimary, btnSecondary, formActions, panel } from "@/components/site/siteStyles";
 import { validateFullName } from "@/lib/validation";
 
@@ -247,6 +248,8 @@ export default function ProspectiveStudentForm({ open }: ProspectiveStudentFormP
             />
           </FormField>
         </fieldset>
+
+        <PrivacyConsentNotice />
 
         <div className={formActions}>
           <Link href="/join/form" className={btnSecondary}>

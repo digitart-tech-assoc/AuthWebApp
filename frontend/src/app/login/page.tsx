@@ -1,3 +1,5 @@
+import PrivacyConsentNotice from "@/components/site/PrivacyConsentNotice";
+
 type LoginPageProps = {
 	searchParams?:
 		| { callbackUrl?: string; error?: string }
@@ -25,7 +27,8 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 					{errorMessage}
 				</div>
 			)}
-			<p className="mb-6 text-sm text-slate-600">Discord アカウントでログインしてください。</p>
+			<p className="mb-4 text-sm text-slate-600">Discord アカウントでログインしてください。</p>
+			<PrivacyConsentNotice action="ログイン" className="mb-6" />
 			<a
 				href={`/auth/login/discord?callbackUrl=${encodeURIComponent(callbackUrl)}`}
 				className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[#5865F2] px-5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#4752C4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5865F2] focus-visible:ring-offset-2 no-underline"

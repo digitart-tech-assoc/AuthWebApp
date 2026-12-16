@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import PrivacyConsentNotice from "@/components/site/PrivacyConsentNotice";
 import { btnPrimary, btnSecondary, formActions, panel, panelTitle } from "@/components/site/siteStyles";
 import SurveyQuestion from "./SurveyQuestion";
 
@@ -149,6 +150,8 @@ export default function FormStep3Survey({ onBack, onComplete }: Props) {
         onOtherChange={(value) => setAnswers({ ...answers, motivations_other: value })}
         otherMissing={motivationsOtherMissing}
       />
+
+      <PrivacyConsentNotice />
 
       <div className={formActions}>
         <button type="button" onClick={onBack} className={btnSecondary}>← 戻る</button>
