@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
 import OTPModal from "@/app/join/_components/OTPModal";
+import DepartmentCombobox from "@/components/forms/DepartmentCombobox";
 import FormField, { describedBy, inputClass } from "@/components/forms/FormField";
 import { alertError, btnPrimary, btnSecondary, formActions, panel } from "@/components/site/siteStyles";
 import { validateFullName } from "@/lib/validation";
@@ -38,6 +39,8 @@ export default function ProspectiveStudentForm({ open }: ProspectiveStudentFormP
   const [yearTouched, setYearTouched] = useState(false);
   const [name, setName] = useState("");
   const [nameTouched, setNameTouched] = useState(false);
+  const [department, setDepartment] = useState("");
+  const [departmentTouched, setDepartmentTouched] = useState(false);
   const [email, setEmail] = useState("");
   const [emailTouched, setEmailTouched] = useState(false);
   const [emailChecking, setEmailChecking] = useState(false);
@@ -98,6 +101,11 @@ export default function ProspectiveStudentForm({ open }: ProspectiveStudentFormP
     if (!isYearValid) {
       setYearTouched(true);
       setFormError("入学予定年度を半角数字で入力してください。");
+      return;
+    }
+    if (!department) {
+      setDepartmentTouched(true);
+      setFormError("学部学科を選択してください。");
       return;
     }
     setShowOtp(true);
@@ -185,6 +193,14 @@ export default function ProspectiveStudentForm({ open }: ProspectiveStudentFormP
             </FormField>
           </div>
 
+          <DepartmentCombobox
+            id="prospective-department"
+            value={department}
+            onChange={setDepartment}
+            onBlur={() => setDepartmentTouched(true)}
+            error={departmentTouched && !department ? "学部学科を候補から選んでください" : undefined}
+          />
+
           <FormField id="prospective-email" label="メールアドレス" required hint={emailHint} error={emailError}>
             <input
               id="prospective-email"
@@ -236,7 +252,7 @@ export default function ProspectiveStudentForm({ open }: ProspectiveStudentFormP
           <Link href="/join/form" className={btnSecondary}>
             区分選択に戻る
           </Link>
-          <button type="submit" className={btnPrimary} disabled={!open || !isNameValid || !email || !confirmEmail || !isYearValid}>
+          <button type="submit" className={btnPrimary} disabled={!open || !isNameValid || !email || !confirmEmail || !isYearValid || !department}>
             認証コードを送信
           </button>
         </div>
@@ -247,7 +263,7 @@ export default function ProspectiveStudentForm({ open }: ProspectiveStudentFormP
           email={email}
           name={name}
           formType="prospective-student"
-          metadata={{ year: Number(year) }}
+          metadata={{ year: Number(year), department }}
           autoSend
           onClose={() => setShowOtp(false)}
         />

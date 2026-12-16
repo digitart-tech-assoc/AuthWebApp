@@ -226,3 +226,18 @@ export function getDepartmentsFromStudentId(studentId: string): string[] | null 
 
   return deduped;
 }
+
+// 全角・半角と大文字・小文字の違いを無視して比べる
+const normalizeForSearch = (value: string) => value.normalize("NFKC").toLowerCase();
+
+/**
+ * 入力した文字で学部学科を絞り込む。空白で区切った語をすべて含むものだけを返す
+ * （例: 「理工 情報」→ 理工学部 情報テクノロジー学科 など）。空のときはすべて返す。
+ */
+export function filterDepartments(query: string, departments: readonly string[] = ALL_DEPARTMENTS): string[] {
+  const words = normalizeForSearch(query).split(/\s+/).filter(Boolean);
+  return departments.filter((department) => {
+    const target = normalizeForSearch(department);
+    return words.every((word) => target.includes(word));
+  });
+}
