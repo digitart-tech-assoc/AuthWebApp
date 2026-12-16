@@ -1,7 +1,7 @@
 // 役割: Supabase OAuth コールバック処理 (/auth/callback)
 
 import { createSupabaseRouteClient } from "@/lib/supabaseRoute";
-import { getBaseUrl } from "@/lib/url";
+import { getBaseUrl, resolveSameSiteUrl } from "@/lib/url";
 import { hasMemberPrivilege } from "@/lib/permissions";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
@@ -41,8 +41,9 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const code = searchParams.get("code");
     const requestedNext = searchParams.get("next") ?? "/roles";
-    const next = requestedNext.startsWith("/") ? requestedNext : "/roles";
     const base = getBaseUrl(request);
+    // 外部サイトを指す next には転送せず、既定の遷移先に戻す
+    const next = resolveSameSiteUrl(requestedNext, base) ? requestedNext : "/roles";
 
     if (code) {
         const { supabase, applyCookies } = createSupabaseRouteClient(request);

@@ -21,7 +21,7 @@
 ### クエリパラメータ
 | パラメータ | 型 | 必須 | 説明 |
 |-----------|-----|------|------|
-| `callbackUrl` | string | × | 認証成功後の遷移先。デフォルト `/roles` |
+| `callbackUrl` | string | × | 認証成功後の遷移先。デフォルト `/roles`。自サイト内のパスのみ有効で、外部サイトを指す値はデフォルトに置き換える |
 | `error` | string | × | エラーコード。`auth_callback_error`, `discord_email_required` など |
 
 ### エラーメッセージ
