@@ -110,7 +110,9 @@ export default function FormStep4OTP({
               有効期限: {expiresIn ? `${Math.floor(expiresIn / 60)} 分` : "10 分"}
             </p>
 
-            <UniversityMailNotice />
+            <div className="my-3">
+              <UniversityMailNotice />
+            </div>
 
             <div className="mb-4">
               <label className={fieldLabel}>
