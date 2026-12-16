@@ -1,8 +1,8 @@
-// 役割: お問い合わせフォームの入力欄（ラベル・必須/任意の表示・補足・エラー）
+// 役割: 刷新済み画面の入力欄の枠（ラベル・必須/任意の表示・補足・エラー。ui-design-policy.md 参照）
 
 import { CircleAlert } from "lucide-react";
 
-type ContactFieldProps = {
+type FormFieldProps = {
   id: string;
   label: string;
   required?: boolean;
@@ -21,7 +21,7 @@ export function describedBy(id: string) {
 export const inputClass =
   "block w-full rounded-md border border-slate-400 bg-white px-3 text-body text-heading placeholder:text-slate-500 transition-colors duration-150 focus:outline-3 focus:outline-offset-2 focus:outline-signal aria-invalid:border-2 aria-invalid:border-red-700 aria-invalid:bg-red-50 disabled:cursor-not-allowed disabled:bg-slate-100";
 
-export default function ContactField({ id, label, required = false, hint, error, className, children }: ContactFieldProps) {
+export default function FormField({ id, label, required = false, hint, error, className, children }: FormFieldProps) {
   return (
     <div className={`flex flex-col gap-2 ${className ?? ""}`}>
       <label htmlFor={id} className="flex items-center gap-2 text-sm font-semibold">
