@@ -18,13 +18,9 @@ export default function JoinFormSelectionPage() {
     <SiteShell current="join">
       <main className="mx-auto flex w-full max-w-6xl flex-col gap-7 px-6 pt-12 pb-18">
         <div className="flex flex-col gap-2.5">
-          <p className="flex items-center gap-2 font-mono text-xs font-medium text-slate-600">
-            <span className="size-2 shrink-0 bg-signal" aria-hidden="true" />
-            仮入会 · 区分の選択
-          </p>
-          <h1 className="text-3xl leading-snug font-bold">あなたに当てはまる区分を選んでください</h1>
+          <h1 className="text-3xl leading-snug font-bold">仮入会</h1>
           <p className="max-w-3xl text-body text-slate-700">
-            区分によって、本人確認に使うメールアドレスが変わります。迷ったときは、いまの在籍状況（{yearMonth.format(new Date())}時点）で選んでください。
+            当てはまる区分を選んで下さい。区分ごとに仮入会の方法をご案内します。
           </p>
         </div>
 
@@ -37,8 +33,8 @@ export default function JoinFormSelectionPage() {
             <section className="flex flex-col gap-3 border-b border-slate-200 p-6">
               <h2 className="text-sm font-bold">仮入会でできること</h2>
               <ul className="list-disc space-y-1 pl-4.5 text-sm leading-relaxed text-slate-700">
-                <li>Discord サーバーに参加し、活動の様子を見られます</li>
                 <li>入会費の支払い前でも、体験として活動に参加できます</li>
+                <li>Discord サーバーに参加し、活動の様子を見られます</li>
               </ul>
             </section>
             <section className="flex flex-col gap-2.5 p-6">
