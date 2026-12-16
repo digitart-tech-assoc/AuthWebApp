@@ -11,6 +11,7 @@
 | `/` | ルート（OAuth転送 / トップ） | 全員 | [index.md](./index.md) |
 | `/login` | ログイン（Discord 認証） | 未ログイン | [login/index.md](./login/index.md) |
 | `/contact` | お問い合わせフォーム | 全員 | [contact/index.md](./contact/index.md) |
+| `/privacy` | プライバシーポリシー | 全員 | [privacy/index.md](./privacy/index.md) |
 | `/non-member` | 対象外案内 | 入会対象外者 | [non-member/index.md](./non-member/index.md) |
 | `/profile` | プロフィール確認・編集 | 認証済みメンバー | [profile/index.md](./profile/index.md) |
 | `/roles` | ロール確認・マニフェスト管理 | メンバー / 管理者 | [roles/index.md](./roles/index.md)<br>・[一般メンバー表示](./roles/member-view.md)<br>・[管理者表示](./roles/admin-view.md) |
@@ -31,6 +32,7 @@
 ├─ / : コード付きアクセス時は /auth/callback へ転送する入口
 ├─ /login : Discord ログイン開始画面。認証失敗時の案内も表示
 ├─ /contact : 問い合わせフォーム。Discord チャンネルへの通知連携
+├─ /privacy : プライバシーポリシー。個人情報の取扱いを掲載（認証不要）
 ├─ /non-member : 入会対象外向け案内ページ。問い合わせや仮入会へ誘導
 ├─ /profile : メンバー向けプロフィール編集ページ。未認証時はログインへ
 ├─ /roles : ロール管理ページ。member は自分の権限、admin は編集画面
