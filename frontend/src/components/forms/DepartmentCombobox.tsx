@@ -85,7 +85,7 @@ export default function DepartmentCombobox({ id, value, onChange, onBlur, error 
       id={id}
       label="学部学科"
       required
-      hint="入力すると候補を絞り込めます（例：理工 情報）。候補にない場合は、そのまま入力できます。"
+      hint="入力すると候補を絞り込めます（例：理工 情報、りこう）。候補にない場合は、そのまま入力できます。"
       error={error}
     >
       <div className="relative">
