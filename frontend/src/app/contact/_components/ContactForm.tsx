@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
 import { submitContact } from "@/actions/contact";
 import { validateFullName } from "@/lib/validation";
-import ContactField, { describedBy, inputClass } from "./ContactField";
+import FormField, { describedBy, inputClass } from "@/components/forms/FormField";
 
 const emailFormatValid = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
@@ -165,7 +165,7 @@ export default function ContactForm() {
       )}
 
       <div className="grid gap-5.5 sm:grid-cols-2">
-        <ContactField id="contact-name" label="氏名" required error={nameTouched ? nameError(name) : undefined}>
+        <FormField id="contact-name" label="氏名" required error={nameTouched ? nameError(name) : undefined}>
           <input
             id="contact-name"
             className={`${inputClass} h-11`}
@@ -179,9 +179,9 @@ export default function ContactForm() {
             aria-invalid={nameTouched && !isNameValid}
             aria-describedby={nameTouched && !isNameValid ? describedBy("contact-name") : undefined}
           />
-        </ContactField>
+        </FormField>
 
-        <ContactField id="contact-affiliation" label="所属">
+        <FormField id="contact-affiliation" label="所属">
           <input
             id="contact-affiliation"
             className={`${inputClass} h-11`}
@@ -190,9 +190,9 @@ export default function ContactForm() {
             value={affiliation}
             onChange={(e) => setAffiliation(e.target.value)}
           />
-        </ContactField>
+        </FormField>
 
-        <ContactField
+        <FormField
           id="contact-email"
           label="メールアドレス"
           required
@@ -224,9 +224,9 @@ export default function ContactForm() {
             aria-invalid={emailFormatError}
             aria-describedby={describedBy("contact-email")}
           />
-        </ContactField>
+        </FormField>
 
-        <ContactField
+        <FormField
           id="contact-email-confirm"
           label="メールアドレス（確認）"
           required
@@ -245,10 +245,10 @@ export default function ContactForm() {
             aria-invalid={confirmTouched && (confirmEmail !== email || !emailFormatValid(confirmEmail))}
             aria-describedby={confirmMismatch ? describedBy("contact-email-confirm") : undefined}
           />
-        </ContactField>
+        </FormField>
       </div>
 
-      <ContactField id="contact-subject" label="件名">
+      <FormField id="contact-subject" label="件名">
         <input
           id="contact-subject"
           className={`${inputClass} h-11`}
@@ -256,9 +256,9 @@ export default function ContactForm() {
           value={subject}
           onChange={(e) => setSubject(e.target.value)}
         />
-      </ContactField>
+      </FormField>
 
-      <ContactField id="contact-message" label="本文">
+      <FormField id="contact-message" label="本文">
         <textarea
           id="contact-message"
           className={`${inputClass} resize-y py-2.5`}
@@ -267,7 +267,7 @@ export default function ContactForm() {
           value={message}
           onChange={(e) => setMessage(e.target.value)}
         />
-      </ContactField>
+      </FormField>
 
       <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-5.5">
         <button

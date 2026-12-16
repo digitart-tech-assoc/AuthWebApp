@@ -80,6 +80,7 @@ export default function OTPInput({ length = 6, onComplete, autoFocus = true, val
         <input
           key={i}
           ref={(el) => { inputs.current[i] = el; }}
+          aria-label={`認証コード ${i + 1}桁目`}
           inputMode="numeric"
           pattern="[0-9]*"
           maxLength={1}
@@ -88,7 +89,7 @@ export default function OTPInput({ length = 6, onComplete, autoFocus = true, val
           onKeyDown={(e) => handleKeyDown(e, i)}
           onPaste={(e) => handlePaste(e, i)}
           disabled={disabled}
-          className="h-14 min-w-0 max-w-12 flex-1 rounded-lg border border-slate-300 bg-white text-center text-2xl font-bold text-slate-900 transition-colors focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+          className="h-14 min-w-0 max-w-12 flex-1 rounded-md border border-slate-400 bg-white text-center font-mono text-2xl font-bold text-heading transition-colors duration-150 focus:outline-3 focus:outline-offset-2 focus:outline-signal disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
         />
       ))}
     </div>
