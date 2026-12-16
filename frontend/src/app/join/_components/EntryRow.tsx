@@ -26,7 +26,7 @@ export default function EntryRow({ href, audience, title, description, action, p
         <h2 className="text-lg leading-normal font-bold">{title}</h2>
         <p className="text-sm leading-relaxed text-slate-700">{description}</p>
       </div>
-      <Link href={href} className={`${primary ? btnPrimary : btnSecondary} shrink-0`}>
+      <Link href={href} className={`${primary ? btnPrimary : btnSecondary} shrink-0 sm:w-56`}>
         {action}
         <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
       </Link>
