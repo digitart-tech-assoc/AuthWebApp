@@ -10,8 +10,6 @@ export const metadata: Metadata = {
   title: "仮入会の区分選択 | Digitart サークル認証システム",
 };
 
-const yearMonth = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "long" });
-
 export default function JoinFormSelectionPage() {
   // 配下の未刷新の画面に影響しないよう、layout ではなくこのページで共通の枠を表示する
   return (
