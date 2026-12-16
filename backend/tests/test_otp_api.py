@@ -88,12 +88,12 @@ async def test_join_otp_limit_uses_thread_and_returns_429(monkeypatch):
 @pytest.mark.parametrize(
 	("form_type", "metadata"),
 	[
-		("prospective-student", {"year": 2026}),
+		("prospective-student", {"year": 2026, "department": "テスト学部 テスト学科"}),
 		("aoyama-student", {"student_id": "1A234567"}),
 	],
 )
 async def test_join_request_passes_form_metadata_to_repository(monkeypatch, form_type, metadata):
-	"""フォーム固有の項目（入学予定年度・学生番号）が join_requests.metadata に保存される"""
+	"""フォーム固有の項目（入学予定年度・学部学科・学生番号）が join_requests.metadata に保存される"""
 	saved = {}
 
 	def fake_create_join_request(**kwargs):
