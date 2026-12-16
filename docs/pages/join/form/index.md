@@ -15,6 +15,22 @@
 - レスポンシブデザイン
 - SEO 対応
 
+## 画面構成
+
+UI 刷新済みの画面です（[UI 設計方針](../../../frontend/ui-design-policy.md)）。ルートの旧ヘッダーは表示せず、`page.tsx` が共通の枠（`components/site/SiteShell.tsx`）を表示します。
+
+| 領域 | 内容 |
+|-----|------|
+| ヘッダー・フッター | 刷新済み画面の共通部品。現在地は「入会手続き」 |
+| ページ見出し | 「仮入会の区分選択」、説明文、`mode` に応じたバッジ |
+| 区分の一覧（`join/_components/EntryPanel.tsx`） | 在学生・入学見込み・その他のパネル。パネル全体がリンク |
+| ご質問・ご連絡 | お問い合わせページ（`/contact`）と、フォームが動作しない場合の連絡先 |
+| 戻るボタン | `/join` に戻る |
+
+画面幅 `md`（768px）以上では区分のパネルを横に 3 つ並べ、それ未満では縦に積む。
+
+画面写真は [入会手続きガイド](../../../manuals/join-guide.md#3-仮入会の手順) を参照。
+
 ## 必要項目・操作
 
 ### 入会区分
@@ -49,13 +65,11 @@
 
 ## 備考
 
-- `?mode` Query パラメータは UI フィードバック用（実装予定の表示切り替え）
+- `?mode` Query パラメータは表示用のバッジにだけ使う（`temporary`: 仮入会モード、`full`: 本入会モード。それ以外の値では表示しない）
 - 不明点はお問い合わせページへ案内
 - バグ報告も推奨（フィードバック窓口）
 
 ## 実装メモ
 
-- `searchParams` の `Promise<...>` 型対応：`await Promise.resolve(searchParams)`
-- アイコン：`School` (在学生)、`UserCheck` (入学見込み)、`MoreHorizontal` (その他)
-- ホバーアニメーション：スケール + 影 + ボーダーカラー変更
-- 戻るボタン：`ArrowLeft` アイコン使用
+- `searchParams` は `Promise` のため `await` して使う
+- 配下に未刷新の画面が残っているため、共通の枠は `layout.tsx` ではなく `page.tsx` で表示し、旧ヘッダーはルート `layout.tsx` の `REFRESHED_EXACT_PATHS` で隠す
