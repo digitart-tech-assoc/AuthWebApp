@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ALL_DEPARTMENTS } from "@/lib/validation";
+import FormField, { describedBy, inputClass } from "./FormField";
 
 // 学部学科名と衝突しない「その他（手入力）」用の値
 const OTHER_VALUE = "__other__";
@@ -26,24 +27,11 @@ export default function DepartmentSelect({
   // 選択肢にない既存の値（手入力された値など）は「その他（手入力）」として復元する
   const isOther = otherSelected || (value !== "" && !list.includes(value));
 
-  const fieldStyle: React.CSSProperties = {
-    width: "100%",
-    padding: "8px 12px",
-    border: error ? "2px solid #dc2626" : "1px solid #cbd5e1",
-    borderRadius: "6px",
-    fontSize: "14px",
-    boxSizing: "border-box",
-    opacity: disabled ? 0.6 : 1,
-  };
-
   return (
-    <div style={{ marginBottom: "16px" }}>
-      <label htmlFor="department" style={{ display: "block", marginBottom: "4px", fontWeight: "600" }}>
-        学部学科
-        <span style={{ color: "#dc2626" }}>*</span>
-      </label>
+    <FormField id="department" label="学部学科" required error={error}>
       <select
         id="department"
+        className={`${inputClass} h-11 enabled:cursor-pointer`}
         value={isOther ? OTHER_VALUE : value}
         onChange={(e) => {
           if (e.target.value === OTHER_VALUE) {
@@ -55,7 +43,8 @@ export default function DepartmentSelect({
           }
         }}
         disabled={disabled}
-        style={{ ...fieldStyle, cursor: disabled ? "not-allowed" : "pointer" }}
+        aria-invalid={error !== undefined && !isOther}
+        aria-describedby={error !== undefined ? describedBy("department") : undefined}
       >
         <option value="">選択してください</option>
         {list.map((dept) => (
@@ -69,20 +58,17 @@ export default function DepartmentSelect({
         <input
           id="department-other"
           type="text"
+          className={`${inputClass} h-11`}
           aria-label="学部学科（手入力）"
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder="例: 〇〇学部〇〇学科"
           maxLength={100}
           disabled={disabled}
-          style={{ ...fieldStyle, marginTop: "8px" }}
+          aria-invalid={error !== undefined}
+          aria-describedby={error !== undefined ? describedBy("department") : undefined}
         />
       )}
-      {error && (
-        <p style={{ color: "#dc2626", fontSize: "12px", marginTop: "4px" }}>
-          {error}
-        </p>
-      )}
-    </div>
+    </FormField>
   );
 }

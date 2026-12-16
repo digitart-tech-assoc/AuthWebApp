@@ -109,7 +109,6 @@ export default function ProspectiveStudentFormPage() {
               {/* 氏名 */}
               <div className="space-y-2">
                 <NameInput
-                  className="w-full px-4 py-3 border border-slate-200 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition"
                   placeholder="例: 山田 花子"
                   value={name}
                   onChange={(v) => setName(v)}
@@ -122,7 +121,6 @@ export default function ProspectiveStudentFormPage() {
                   メールアドレス<span className="text-red-600">*</span>
                 </label>
                 <TextInput
-                  className="w-full px-4 py-3 border border-slate-200 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition"
                   type="email"
                   placeholder="example@mail.com"
                   value={email}
@@ -166,7 +164,6 @@ export default function ProspectiveStudentFormPage() {
                   メールアドレス（確認）<span className="text-red-600">*</span>
                 </label>
                 <TextInput
-                  className="w-full px-4 py-3 border border-slate-200 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition"
                   type="email"
                   placeholder="example@mail.com"
                   value={confirmEmail}
@@ -200,7 +197,6 @@ export default function ProspectiveStudentFormPage() {
                   入学予定年度<span className="text-red-600">*</span>
                 </label>
                 <TextInput
-                  className="w-full px-4 py-3 border border-slate-200 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition"
                   placeholder="例: 2027"
                   value={year}
                   onChange={(v) => setYear(v)}

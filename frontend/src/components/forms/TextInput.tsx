@@ -1,66 +1,37 @@
 "use client";
 
-"use client";
+import FormField, { describedBy, inputClass } from "./FormField";
 
-import React from "react";
-
-type TextInputProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, "onChange"> & {
-  id?: string;
-  label?: string;
-  placeholder?: string;
+type TextInputProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, "onChange" | "className"> & {
   value: string;
   onChange: (value: string) => void;
-  error?: string;
-  required?: boolean;
   type?: "text" | "tel" | "email";
-};
+} & (
+    | { id: string; label: string; error?: string }
+    // ラベルとエラーを呼び出し側で出す場合
+    | { id?: string; label?: undefined; error?: undefined }
+  );
 
-export default function TextInput({
-  id,
-  label,
-  placeholder,
-  value,
-  onChange,
-  error,
-  required = false,
-  type = "text",
-  disabled = false,
-  className,
-  ...rest
-}: TextInputProps) {
+export default function TextInput({ id, label, error, value, onChange, required = false, type = "text", ...rest }: TextInputProps) {
+  const input = (
+    <input
+      id={id}
+      type={type}
+      className={`${inputClass} h-11`}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      aria-invalid={error !== undefined}
+      aria-describedby={error !== undefined && id ? describedBy(id) : undefined}
+      aria-required={required}
+      {...rest}
+    />
+  );
+
+  if (label === undefined || id === undefined) return input;
+
   return (
-    <div style={{ marginBottom: "16px" }}>
-      {label && (
-        <label htmlFor={id} style={{ display: "block", marginBottom: "4px", fontWeight: "600" }}>
-          {label}
-          {required && <span style={{ color: "#dc2626" }}>*</span>}
-        </label>
-      )}
-      <input
-        id={id}
-        className={className}
-        type={type}
-        placeholder={placeholder}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        disabled={disabled}
-        {...rest}
-        style={{
-          width: "100%",
-          padding: "8px 12px",
-          border: error ? "2px solid #dc2626" : "1px solid #cbd5e1",
-          borderRadius: "6px",
-          fontSize: "14px",
-          boxSizing: "border-box",
-          opacity: disabled ? 0.6 : 1,
-          cursor: disabled ? "not-allowed" : "pointer",
-        }}
-      />
-      {error && (
-        <p style={{ color: "#dc2626", fontSize: "12px", marginTop: "4px" }}>
-          {error}
-        </p>
-      )}
-    </div>
+    <FormField id={id} label={label} required={required} error={error}>
+      {input}
+    </FormField>
   );
 }

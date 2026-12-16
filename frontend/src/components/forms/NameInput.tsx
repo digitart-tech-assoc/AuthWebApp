@@ -10,7 +10,6 @@ interface NameInputProps {
   onBlur?: React.FocusEventHandler<HTMLInputElement>;
   error?: string;
   disabled?: boolean;
-  className?: string;
   placeholder?: string;
   label?: string;
 }
@@ -21,7 +20,6 @@ export default function NameInput({
   onBlur,
   error,
   disabled = false,
-  className,
   placeholder,
   label,
 }: NameInputProps) {
@@ -42,7 +40,6 @@ export default function NameInput({
     <TextInput
       id="name"
       label={label ?? "氏名"}
-      className={className}
       placeholder={placeholder ?? "山田 太郎"}
       value={value}
       onChange={handleChange}
