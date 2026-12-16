@@ -2,9 +2,10 @@
 
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ShieldCheck } from "lucide-react";
 import SiteShell from "@/components/site/SiteShell";
 import { btnSecondary, textLink } from "@/components/site/siteStyles";
-import EntryPanel from "../_components/EntryPanel";
+import EntryRow from "../_components/EntryRow";
 
 export const metadata: Metadata = {
   title: "仮入会の区分選択 | Digitart サークル認証システム",
@@ -13,22 +14,23 @@ export const metadata: Metadata = {
 const ENTRIES = [
   {
     href: "/join/form/aoyama-student",
+    audience: "在学中の方",
     title: "在学生",
-    badge: "青山学院大学",
     description: "青山学院大学に現在在学中の方向けです。学内メールで承認を行います。",
-    action: "フォームへ進む",
+    action: "在学生として進む",
+    primary: true,
   },
   {
     href: "/join/form/prospective-student",
+    audience: "入学予定の方",
     title: "入学見込み",
-    badge: "入学予定者",
     description: "青山学院大学への入学が決定されている方向けです。メール認証で仮入会できます（期限付き招待）。",
-    action: "フォームへ進む",
+    action: "入学見込みとして進む",
   },
   {
     href: "/join/form/other",
+    audience: "それ以外の方",
     title: "その他",
-    badge: "詳細確認",
     description: "上記以外の方向けです。詳細をご確認のうえ、お問い合わせください。",
     action: "詳細を確認する",
   },
@@ -55,27 +57,46 @@ export default async function JoinFormSelectionPage({ searchParams }: { searchPa
           )}
         </div>
 
-        <ul className="grid gap-6 md:grid-cols-3">
-          {ENTRIES.map((entry) => (
-            <li key={entry.href}>
-              <EntryPanel {...entry} />
-            </li>
-          ))}
-        </ul>
+        <div className="grid items-start gap-6 lg:grid-cols-3">
+          <ul className="min-w-0 divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white lg:col-span-2">
+            {ENTRIES.map((entry) => (
+              <EntryRow key={entry.href} {...entry} />
+            ))}
+          </ul>
 
-        <section className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-white p-6">
-          <h2 className="text-sm font-bold">ご質問・ご連絡</h2>
-          <p className="text-sm leading-relaxed text-slate-700">
-            ご不明点やバグ報告がございましたら、
-            <Link href="/contact" className={`${textLink} mx-1 text-slate-900`}>
-              お問い合わせページ
-            </Link>
-            をご利用ください。
-          </p>
-          <p className="text-sm leading-relaxed break-words text-slate-700">
-            お問い合わせフォームが動作しない場合は、aoyama.tech.exe@gmail.com までご連絡ください。
-          </p>
-        </section>
+          <aside className="flex min-w-0 flex-col rounded-lg border border-slate-200 bg-white" aria-label="ご案内">
+            <section className="flex flex-col gap-2.5 border-b border-slate-200 p-6">
+              <h2 className="flex items-center gap-2 text-sm font-bold">
+                <ShieldCheck className="size-4 shrink-0 text-lime-800" aria-hidden="true" />
+                このサイトについて
+              </h2>
+              <p className="text-sm leading-relaxed text-slate-700">
+                ここは Digitart の会員認証システムです。正しいアドレスは <span className="font-mono font-medium">auth.digitart.jp</span> だけです。
+              </p>
+              <ul className="list-disc space-y-1 pl-4.5 text-sm leading-relaxed text-slate-700">
+                <li>Discord や大学のパスワードを入力していただくことはありません</li>
+                <li>入会費をこのサイトで支払うことはありません</li>
+              </ul>
+            </section>
+            <section className="flex flex-col gap-2 p-6">
+              <h2 className="text-sm font-bold">ご質問・ご連絡</h2>
+              <p className="text-sm leading-relaxed text-slate-700">
+                ご不明点やバグ報告は
+                <Link href="/contact" className={`${textLink} mx-1 text-slate-900`}>
+                  お問い合わせページ
+                </Link>
+                をご利用ください。
+              </p>
+              <p className="text-sm leading-relaxed text-slate-700">
+                フォームが動作しない場合は
+                <a href="mailto:aoyama.tech.exe@gmail.com" className={`${textLink} mx-1 break-all text-slate-900`}>
+                  aoyama.tech.exe@gmail.com
+                </a>
+                までご連絡ください。
+              </p>
+            </section>
+          </aside>
+        </div>
 
         <Link href="/join" className={`${btnSecondary} sm:self-start`}>
           ← 入会・案内ページに戻る

@@ -3,7 +3,7 @@
 const focusRing = "focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-signal";
 
 const btnBase = `inline-flex h-11 items-center justify-center gap-2 rounded-md px-5 text-sm font-semibold transition-colors duration-150 ${focusRing} disabled:cursor-not-allowed disabled:opacity-50`;
-export const btnPrimary = `${btnBase} bg-slate-900 text-white enabled:hover:bg-slate-800`;
+export const btnPrimary = `${btnBase} bg-slate-900 text-white not-disabled:hover:bg-slate-800`;
 export const btnSecondary = `${btnBase} border border-slate-400 bg-white text-slate-900 not-disabled:hover:bg-slate-50`;
 // Discord への連携・参加にだけ使う（方針で青を残す唯一の用途）
 export const btnDiscord = `${btnBase} bg-[#5865F2] text-white not-disabled:hover:bg-[#4752C4]`;
