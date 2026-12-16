@@ -18,7 +18,7 @@ const geistMono = Geist_Mono({
 });
 
 /** 刷新済みの画面のパス。旧ヘッダーを出さない */
-const REFRESHED_PATHS = ["/contact", "/join/form/aoyama-student", "/join/member"] as const;
+const REFRESHED_PATHS = ["/contact", "/join/form/aoyama-student", "/join/form/prospective-student", "/join/member"] as const;
 
 /** 刷新済みの画面のうち、配下に未刷新の画面が残っているパス。このパスだけ旧ヘッダーを出さない */
 const REFRESHED_EXACT_PATHS = ["/join", "/join/form"] as const;

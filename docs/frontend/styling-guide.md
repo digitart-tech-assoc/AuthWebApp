@@ -245,3 +245,4 @@
 | `app/join/_components/EntryRow.tsx` | 入会手続きの行き先を選ぶ一覧の 1 行（対象者・見出し・説明・ボタン）。主ボタンにするのは一覧に 1 つだけ |
 | `components/site/StepLabel.tsx` | 手続きのステップ表示（`STEP 01 / 02 · 基本情報の入力`） |
 | `components/forms/FormField.tsx` | 入力欄の枠（ラベル・必須/任意/自動入力・補足・エラー）と入力欄のクラス `inputClass`。バッジ（`FieldBadge`）・エラー（`FieldError`）・ラジオボタンとチェックボックスのクラス（`choiceClass`）は単体でも使える |
+| `components/forms/DepartmentCombobox.tsx` | 入力した文字で候補を絞り込む学部学科の入力欄。学生番号から絞り込めるフォームでは `DepartmentSelect.tsx` を使う |
