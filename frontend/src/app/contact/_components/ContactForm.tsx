@@ -5,6 +5,7 @@ import { CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
 import { submitContact } from "@/actions/contact";
 import { validateFullName } from "@/lib/validation";
 import FormField, { describedBy, inputClass } from "@/components/forms/FormField";
+import PrivacyConsentNotice from "@/components/site/PrivacyConsentNotice";
 
 const emailFormatValid = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
@@ -268,6 +269,8 @@ export default function ContactForm() {
           onChange={(e) => setMessage(e.target.value)}
         />
       </FormField>
+
+      <PrivacyConsentNotice />
 
       <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-5.5">
         <button

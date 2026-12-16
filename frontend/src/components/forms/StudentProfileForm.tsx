@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { CircleAlert, CircleCheck } from "lucide-react";
 import StudentNumberInput from "@/components/forms/StudentNumberInput";
 import NameInput from "@/components/forms/NameInput";
@@ -20,9 +20,10 @@ interface Props {
   onSubmit: (data: StudentProfile) => Promise<void> | void;
   onBack?: () => void;
   submitLabel?: string;
+  beforeActions?: ReactNode;
 }
 
-export default function StudentProfileForm({ initialData, onSubmit, onBack, submitLabel = "保存" }: Props) {
+export default function StudentProfileForm({ initialData, onSubmit, onBack, submitLabel = "保存", beforeActions }: Props) {
   const [formData, setFormData] = useState<StudentProfile>({
     student_number: initialData?.student_number ?? "",
     name: initialData?.name ?? "",
@@ -128,6 +129,8 @@ export default function StudentProfileForm({ initialData, onSubmit, onBack, subm
           {message.text}
         </div>
       )}
+
+      {beforeActions}
 
       <div className={formActions}>
         {onBack && (
