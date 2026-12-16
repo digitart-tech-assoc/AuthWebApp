@@ -1,104 +1,97 @@
-import Link from "next/link";
-import { Check, Plus, Mail, ChevronRight } from "lucide-react";
+// 役割: 入会案内トップ (/join)
+
+import type { Metadata } from "next";
+import { ShieldCheck } from "lucide-react";
+import SiteShell from "@/components/site/SiteShell";
+import EntryRow from "./_components/EntryRow";
+
+export const metadata: Metadata = {
+  title: "入会手続き | Digitart サークル認証システム",
+};
+
+const FLOW = [
+  { title: "仮入会", description: "メール認証で仮登録" },
+  { title: "入会費の支払い", description: "幹部会が支払いを確認" },
+  { title: "本入会", description: "Discord ログインと詳細フォーム" },
+  { title: "会員ロール付与", description: "Discord に自動で反映" },
+] as const;
+
+const ENTRIES = [
+  {
+    href: "/join/form?mode=temporary",
+    audience: "はじめての方",
+    title: "仮入会（メール認証）",
+    description: "青山学院大学の在学生・入学予定の方が対象です。大学メールまたは個人メールで本人確認をします。",
+    action: "仮入会をはじめる",
+    primary: true,
+  },
+  {
+    href: "/join/member",
+    audience: "入会費を支払った方",
+    title: "本入会（詳細フォーム）",
+    description:
+      "仮入会と入会費の支払いが済んでいる方が対象です。Discord アカウント、学生番号、青山学院のメールアドレスを用意してください。",
+    action: "本入会へ進む",
+  },
+  {
+    href: "/contact",
+    audience: "どなたでも",
+    title: "お問い合わせ",
+    description: "入会の条件や手続きで分からないことがあれば、幹部会が回答します。",
+    action: "問い合わせる",
+  },
+] as const;
 
 export default function JoinGuidePage() {
-	return (
-		<main className="bg-slate-50 text-slate-900 font-sans min-h-screen">
+  // 配下の未刷新の画面に影響しないよう、layout ではなくこのページで共通の枠を表示する
+  return (
+    <SiteShell current="join">
+      <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 pt-12 pb-18">
+        <div className="flex flex-col gap-2.5">
+          <h1 className="text-3xl leading-snug font-bold">入会手続き</h1>
+          <p className="max-w-3xl text-body text-slate-700">
+            Digitart テクノロジー愛好会への入会は、次の順番で進みます。いまどの段階にいるかを確かめてから、該当する手続きを選んでください。
+          </p>
+        </div>
 
-			{/* メインコンテンツ */}
-			<section className="py-16 px-6">
-				<div className="max-w-5xl mx-auto space-y-12">
+        {/* 項目の間の線は、背景色を 1px のすき間から見せて引く */}
+        <ol
+          aria-label="入会までの流れ"
+          className="grid gap-px overflow-hidden rounded-lg border border-slate-200 bg-slate-200 sm:grid-cols-2 lg:grid-cols-4"
+        >
+          {FLOW.map(({ title, description }, index) => (
+            <li key={title} className="flex flex-col gap-1.5 bg-white px-6 py-5">
+              <span className="font-mono text-xs text-slate-600" aria-hidden="true">
+                {String(index + 1).padStart(2, "0")}
+              </span>
+              <span className="text-body font-bold">{title}</span>
+              <span className="text-sm leading-relaxed text-slate-600">{description}</span>
+            </li>
+          ))}
+        </ol>
 
+        <div className="grid items-start gap-6 lg:grid-cols-3">
+          <ul className="min-w-0 divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white lg:col-span-2">
+            {ENTRIES.map((entry) => (
+              <EntryRow key={entry.href} {...entry} />
+            ))}
+          </ul>
 
-					{/* カードグリッド */}
-					<div className="grid gap-6 md:grid-cols-3">
-						{/* 仮入会 */}
-						<Link href="/join/form?mode=temporary" className="group">
-							<div className="bg-white rounded-2xl border border-slate-100 p-8 h-full shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-300 hover:border-emerald-200">
-								<div className="flex items-start justify-between mb-4">
-										<div className="flex-shrink-0 w-12 h-12 bg-gradient-to-br from-emerald-100 to-teal-100 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform">
-											<Plus className="w-6 h-6 text-emerald-600" />
-										</div>
-									<ChevronRight className="w-5 h-5 text-slate-300 group-hover:text-emerald-400 transition-colors" />
-								</div>
-								<h3 className="text-xl font-bold text-slate-900 mb-2">仮入会（メール認証）</h3>
-								<p className="text-sm text-slate-600 mb-6 leading-relaxed">
-									メール認証で仮登録できます。まずはこちらを選んでください。
-								</p>
-								<div className="inline-block px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">仮入会</div>
-							</div>
-						</Link>
-
-						{/* 本入会 */}
-						<Link href="/join/member" className="group">
-							<div className="bg-white rounded-2xl border border-slate-100 p-8 h-full shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-300 hover:border-emerald-200">
-								<div className="flex items-start justify-between mb-4">
-										<div className="flex-shrink-0 w-12 h-12 bg-gradient-to-br from-emerald-100 to-teal-100 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform">
-											<Check className="w-6 h-6 text-emerald-600" />
-										</div>
-									<ChevronRight className="w-5 h-5 text-slate-300 group-hover:text-emerald-400 transition-colors" />
-								</div>
-								<h3 className="text-xl font-bold text-slate-900 mb-2">本入会（詳細フォーム）</h3>
-								<p className="text-sm text-slate-600 mb-6 leading-relaxed">
-									本登録用の詳細フォームです。必要書類や情報を準備してお進みください。
-								</p>
-								<div className="inline-block px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200">本入会</div>
-							</div>
-						</Link>
-
-						{/* ロール管理
-						<Link href="/roles" className="group">
-							<div className="bg-white rounded-2xl border border-slate-100 p-8 h-full shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-300 hover:border-emerald-200">
-								<div className="flex items-start justify-between mb-4">
-                                        <div className="flex-shrink-0 w-12 h-12 bg-gradient-to-br from-emerald-100 to-teal-100 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform">
-                                        	<Users className="w-6 h-6 text-emerald-600" />
-                                        </div>
-									<ChevronRight className="w-5 h-5 text-slate-300 group-hover:text-emerald-400 transition-colors" />
-								</div>
-								<h3 className="text-xl font-bold text-slate-900 mb-2">ロール管理</h3>
-								<p className="text-sm text-slate-600 mb-6 leading-relaxed">
-									member / OBOG 権限保持者はこちらからロール管理ページへアクセスしてください。
-								</p>
-								<div className="inline-block px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">会員向け</div>
-							</div>
-						</Link> */}
-
-						{/* お問い合わせ */}
-						<Link href="/contact" className="group">
-							<div className="bg-white rounded-2xl border border-slate-100 p-8 h-full shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-300 hover:border-emerald-200">
-								<div className="flex items-start justify-between mb-4">
-                                        <div className="flex-shrink-0 w-12 h-12 bg-gradient-to-br from-emerald-100 to-teal-100 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform">
-                                        	<Mail className="w-6 h-6 text-emerald-600" />
-                                        </div>
-									<ChevronRight className="w-5 h-5 text-slate-300 group-hover:text-emerald-400 transition-colors" />
-								</div>
-								<h3 className="text-xl font-bold text-slate-900 mb-2">お問い合わせ</h3>
-								<p className="text-sm text-slate-600 mb-6 leading-relaxed">
-									ご質問やご不明な点がありましたら、こちらのフォームからお気軽にお問い合わせください。
-								</p>
-								<div className="inline-block px-3 py-1 rounded-full text-xs font-semibold bg-purple-50 text-purple-700 border border-purple-200">全員対象</div>
-							</div>
-						</Link>
-					</div>
-
-					{/* 非会員向けセクション
-					<div className="bg-gradient-to-r from-slate-100 to-slate-50 rounded-2xl border border-slate-200 p-8 md:p-12">
-						<div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-8">
-							<div className="space-y-3">
-								<h2 className="text-2xl font-bold text-slate-900">対象外の方へ</h2>
-								<p className="text-slate-600 leading-relaxed">
-									当サークルの入会対象外となられた方は、こちらをご確認ください。<br className="hidden md:block" />
-									その他ご分からな点がありましたら、お問い合わせフォームよりご連絡ください。
-								</p>
-							</div>
-                                <Link href="/non-member" className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-white border border-slate-300 text-slate-900 font-semibold hover:bg-slate-50 hover:border-slate-400 transition-all whitespace-nowrap">
-                                	詳しく見る
-                                	<ChevronRight className="w-4 h-4" />
-                                </Link>
-						</div>
-					</div> */}
-				</div>
-			</section>
-		</main>
-	);
+          <aside className="flex min-w-0 flex-col gap-3 rounded-lg border border-slate-200 bg-white p-6" aria-labelledby="about-site">
+            <h2 id="about-site" className="flex items-center gap-2 text-sm font-bold">
+              <ShieldCheck className="size-4 shrink-0 text-lime-800" aria-hidden="true" />
+              このサイトについて
+            </h2>
+            <p className="text-sm leading-relaxed text-slate-700">
+              ここは Digitart の会員認証システムです。正しいアドレスは <span className="font-mono font-medium">auth.digitart.jp</span> だけです。
+            </p>
+            <ul className="list-disc space-y-1 pl-4.5 text-sm leading-relaxed text-slate-700">
+              <li>Discord や大学のパスワードを入力していただくことはありません</li>
+              <li>入会費をこのサイトで支払うことはありません</li>
+            </ul>
+          </aside>
+        </div>
+      </main>
+    </SiteShell>
+  );
 }
