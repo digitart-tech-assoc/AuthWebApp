@@ -4,9 +4,11 @@ import React, { useState, useEffect, useRef } from "react";
 import OTPInput from "@/components/OTPInput";
 import { displayMessage } from "@/lib/errorMessages";
 import { requestOtp, verifyOtp } from "@/lib/join";
-import { CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
+import Link from "next/link";
+import { CircleAlert, CircleCheck, LoaderCircle, TriangleAlert } from "lucide-react";
 import StepLabel from "@/components/site/StepLabel";
-import { alertError, alertVerified, btnPrimary, btnSecondary, textLink } from "@/components/site/siteStyles";
+import { alertCaution, alertError, alertVerified, btnPrimary, btnSecondary, textLink } from "@/components/site/siteStyles";
+import InvitePanel from "./InvitePanel";
 import UniversityMailNotice from "./UniversityMailNotice";
 
 const infoText = "text-sm leading-relaxed text-slate-700";
@@ -29,9 +31,9 @@ export default function OTPModal({ email, name, formType, metadata, onClose, aut
   const [error, setError] = useState<string | null>(null);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [resendSeconds, setResendSeconds] = useState<number>(0);
-  const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const autoSendRef = useRef(false);
   const modalRef = useRef<HTMLDivElement | null>(null);
+  const verified = status === "verified";
   const isBusy = status === "sending" || status === "verifying";
 
   async function sendOtp() {
@@ -92,18 +94,6 @@ export default function OTPModal({ email, name, formType, metadata, onClose, aut
     };
   }, [onClose]);
 
-  // copy feedback
-  const handleCopy = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopyStatus("コピーしました");
-      setTimeout(() => setCopyStatus(null), 2000);
-    } catch {
-      setCopyStatus("コピーに失敗しました");
-      setTimeout(() => setCopyStatus(null), 2000);
-    }
-  };
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
       <div
@@ -115,9 +105,9 @@ export default function OTPModal({ email, name, formType, metadata, onClose, aut
         aria-label="メール認証ダイアログ"
       >
         <div className="flex flex-col gap-2 border-b border-slate-200 pb-5">
-          <StepLabel current={2} total={2} label="メール認証" />
-          <h2 className="text-lg font-bold">メール認証コードの送信</h2>
-          <p className="text-sm break-all text-slate-700">送信先: {email}</p>
+          <StepLabel current={2} total={2} label={verified ? "完了" : "メール認証"} />
+          <h2 className="text-lg font-bold">{verified ? "メール認証が完了しました" : "メール認証コードの送信"}</h2>
+          {!verified && <p className="text-sm break-all text-slate-700">送信先: {email}</p>}
         </div>
 
         <div className="flex flex-col gap-4 pt-5">
@@ -153,23 +143,25 @@ export default function OTPModal({ email, name, formType, metadata, onClose, aut
 
           {status === "verifying" && <p role="status" className={progressText}><LoaderCircle className={spinner} aria-hidden="true" /> 確認中…</p>}
 
-          {status === "verified" && (
+          {verified && (
             <>
               <div role="status" className={alertVerified}>
                 <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                認証に成功しました。
+                <span className="min-w-0 break-all">{email} を確認しました。</span>
               </div>
               {inviteUrl ? (
-                <div className="flex flex-col gap-2">
-                  <p className="text-sm font-semibold">Discord招待</p>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <a href={inviteUrl} target="_blank" rel="noreferrer" className={`${textLink} min-w-0 text-sm break-all`}>{inviteUrl}</a>
-                    <button type="button" onClick={() => void handleCopy(inviteUrl)} className={btnSecondary}>コピー</button>
-                    <span role="status" className="text-sm text-slate-700">{copyStatus}</span>
-                  </div>
-                </div>
+                <InvitePanel inviteUrl={inviteUrl} />
               ) : (
-                <p className={infoText}>招待リンクはまもなく届きます。</p>
+                <div className={alertCaution}>
+                  <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <p>
+                    Discord の招待リンクを発行できませんでした。お手数ですが、
+                    <Link href="/contact" target="_blank" rel="noreferrer" className={`${textLink} mx-1`}>
+                      お問い合わせフォーム
+                    </Link>
+                    からご連絡ください。
+                  </p>
+                </div>
               )}
               <div className={actions}>
                 <button type="button" onClick={onClose} className={btnSecondary}>閉じる</button>
