@@ -9,6 +9,7 @@ interface EntryRowProps {
   /** 見出しの上に出す対象者（例: 在学中の方） */
   audience: string;
   title: string;
+  /** 改行（\n）はそのまま表示する */
   description: string;
   action: string;
   /** いちばん利用の多い行き先。主ボタンで表示する（一覧に 1 つだけ） */
@@ -24,7 +25,7 @@ export default function EntryRow({ href, audience, title, description, action, p
           {audience}
         </p>
         <h2 className="text-lg leading-normal font-bold">{title}</h2>
-        <p className="text-sm leading-relaxed text-slate-700">{description}</p>
+        <p className="text-sm leading-relaxed whitespace-pre-line text-slate-700">{description}</p>
       </div>
       <Link href={href} className={`${primary ? btnPrimary : btnSecondary} shrink-0 sm:w-56`}>
         {action}
