@@ -234,7 +234,7 @@
 | フォーカス | `focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-signal` |
 | 動き | `transition-colors duration-150` のみ（送信中のスピナーは例外） |
 
-刷新済み画面ではルートの旧ヘッダーを `HideOnPath` で隠し、各画面の `layout.tsx` で `components/site/SiteShell.tsx`（ヘッダー・フッター・書体）を表示します。新しく刷新した画面は、ルート `layout.tsx` の `REFRESHED_PATHS` に追加します。
+刷新済み画面ではルートの旧ヘッダーを `HideOnPath` で隠し、各画面の `layout.tsx` で `components/site/SiteShell.tsx`（ヘッダー・フッター・書体）を表示します。新しく刷新した画面は、ルート `layout.tsx` の `REFRESHED_PATHS` に追加します。配下に未刷新の画面が残っているパス（現在は `/join/form`）は、代わりに `REFRESHED_EXACT_PATHS` に追加し、`layout.tsx` ではなくそのページで `SiteShell` を表示します。
 
 共通部品は次のとおりです。
 

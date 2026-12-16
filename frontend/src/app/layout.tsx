@@ -20,6 +20,9 @@ const geistMono = Geist_Mono({
 /** 刷新済みの画面のパス。旧ヘッダーを出さない */
 const REFRESHED_PATHS = ["/contact", "/join/form/aoyama-student", "/join/member"] as const;
 
+/** 刷新済みの画面のうち、配下に未刷新の画面が残っているパス。このパスだけ旧ヘッダーを出さない */
+const REFRESHED_EXACT_PATHS = ["/join/form"] as const;
+
 export const metadata: Metadata = {
   title: "Digitart サークル認証システム",
   description: "Digitartサークルのメンバー認証とロール管理を行うシステム",
@@ -59,7 +62,7 @@ export default async function RootLayout({
     >
       <body className="min-h-full flex flex-col">
         {/* 刷新済みの画面は各 layout が新しいヘッダーを出すため、旧ヘッダーを出さない（ui-design-policy.md 参照） */}
-        <HideOnPath paths={REFRESHED_PATHS}>
+        <HideOnPath paths={REFRESHED_PATHS} exactPaths={REFRESHED_EXACT_PATHS}>
           <header className="w-full border-b border-black/10 bg-white/80 backdrop-blur">
             <div className="mx-auto flex w-full max-w-5xl items-center justify-between px-4 py-3">
               <Link href="/" className="text-sm font-semibold tracking-wide">
