@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, AlertCircle } from "lucide-react";
+import Link from "next/link";
+import { CircleAlert, LoaderCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
   checkEligibility,
@@ -14,13 +15,18 @@ import type {
   StudentProfileInput,
   SurveyAnswers,
 } from "@/types/join";
+import StepLabel from "@/components/site/StepLabel";
+import { alertError, panel, textLink } from "@/components/site/siteStyles";
 import FormStep1Eligibility from "../_components/FormStep1Eligibility";
 import FormStep2Input from "../_components/FormStep2Input";
 import FormStep3Survey from "../_components/FormStep3Survey";
 import FormStep4OTP from "../_components/FormStep4OTP";
 import FormStep5Complete from "../_components/FormStep5Complete";
+import StepList from "../_components/StepList";
 
 type FormStep = 1 | 2 | 3 | 4 | 5;
+
+const STEPS = ["入会資格確認", "個人情報入力", "アンケート", "メール認証", "登録完了"] as const;
 
 const SURVEY_SAVE_ERROR_MESSAGE = "アンケートの保存に失敗しました。時間をおいて再度お試しください。";
 
@@ -138,87 +144,70 @@ export default function JoinMemberPage() {
   const handleStep4Back = () => setCurrentStep(3);
   const handleStep4Complete = () => { setCurrentStep(5); setError(null); };
 
-  if (loading) {
-    return (
-      <main className="bg-slate-50 text-slate-900 font-sans min-h-screen">
-        <section className="bg-gradient-to-br from-slate-50 via-white to-emerald-50 pt-20 pb-16 px-6">
-          <div className="max-w-4xl mx-auto">
-            <h1 className="text-4xl md:text-5xl font-extrabold tracking-tight mb-4">本入会フォーム</h1>
-            <p className="text-lg text-slate-600">読み込み中...</p>
-          </div>
-        </section>
-      </main>
-    );
-  }
-
   return (
-    <main className="bg-slate-50 text-slate-900 font-sans min-h-screen">
-      {/* ヒーロー部分 */}
-      <section className="bg-gradient-to-br from-slate-50 via-white to-emerald-50 pt-20 pb-16 px-6">
-        <div className="max-w-4xl mx-auto">
-          <div className="flex items-center justify-between gap-4 mb-6">
-            <div>
-              <h1 className="text-4xl md:text-5xl font-extrabold tracking-tight mb-2">本入会フォーム</h1>
-              <p className="text-lg text-slate-600">ステップ <span className="font-bold text-emerald-600">{currentStep}</span> / 5</p>
+    <main className="mx-auto flex w-full max-w-6xl flex-col gap-7 px-6 pt-12 pb-18">
+      <div className="flex flex-col gap-2.5">
+        <StepLabel current={currentStep} total={STEPS.length} label={STEPS[currentStep - 1]} />
+        <h1 className="text-3xl leading-snug font-bold">本入会フォーム</h1>
+        <p className="text-body text-slate-700">入会費をお支払いいただいた方の、本会員登録のフォームです。</p>
+      </div>
+
+      <div className="grid items-start gap-6 lg:grid-cols-3">
+        <div className="flex min-w-0 flex-col gap-5.5 lg:col-span-2">
+          {loading ? (
+            <div role="status" className={`${panel} flex items-center gap-2.5 text-body text-slate-700`}>
+              <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+              読み込み中...
             </div>
-            {/* プログレスバー */}
-            <div className="hidden md:block">
-              <div className="flex gap-2">
-                {[1, 2, 3, 4, 5].map((step) => (
-                  <div
-                    key={step}
-                    className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm transition-all ${
-                      step < currentStep
-                        ? "bg-emerald-600 text-white"
-                        : step === currentStep
-                        ? "bg-emerald-100 text-emerald-700 ring-2 ring-emerald-500"
-                        : "bg-slate-200 text-slate-600"
-                    }`}
-                  >
-                      {step < currentStep ? (
-                      <Check className="w-6 h-6" />
-                    ) : (
-                      step
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
+          ) : (
+            <>
+              {currentStep === 1 && eligibility && (
+                <FormStep1Eligibility eligibility={eligibility} onContinue={handleStep1Continue} />
+              )}
 
-      {/* メインコンテンツ */}
-      <section className="py-12 md:py-16 px-6">
-        <div className="max-w-4xl mx-auto">
-          {currentStep === 1 && (
-            <FormStep1Eligibility eligibility={eligibility} onContinue={handleStep1Continue} />
+              {currentStep === 2 && (
+                <FormStep2Input initialData={formData} hasExistingProfile={!!existingProfile} onContinue={handleStep2Continue} onBack={handleStep2Back} />
+              )}
+
+              {currentStep === 3 && (
+                <FormStep3Survey onComplete={handleStep3Complete} onBack={handleStep3Back} />
+              )}
+
+              {currentStep === 4 && (
+                <FormStep4OTP studentNumber={formData.student_number} name={formData.name} onComplete={handleStep4Complete} onBack={handleStep4Back} formData={formData} />
+              )}
+
+              {currentStep === 5 && (
+                <FormStep5Complete studentNumber={formData.student_number} name={formData.name} />
+              )}
+            </>
           )}
 
-          {currentStep === 2 && (
-            <FormStep2Input initialData={formData} hasExistingProfile={!!existingProfile} onContinue={handleStep2Continue} onBack={handleStep2Back} />
-          )}
-
-          {currentStep === 3 && (
-            <FormStep3Survey onComplete={handleStep3Complete} onBack={handleStep3Back} />
-          )}
-
-          {currentStep === 4 && (
-            <FormStep4OTP studentNumber={formData.student_number} name={formData.name} onComplete={handleStep4Complete} onBack={handleStep4Back} formData={formData} />
-          )}
-
-          {currentStep === 5 && (
-            <FormStep5Complete studentNumber={formData.student_number} name={formData.name} />
-          )}
-
-          {error && currentStep > 1 && (
-            <div className="mt-8 bg-red-50 border border-red-200 rounded-lg p-6 flex gap-3">
-              <AlertCircle className="w-6 h-6 text-red-600 flex-shrink-0" />
-              <p className="text-red-700 font-medium">{error}</p>
+          {error && (
+            <div role="alert" className={alertError}>
+              <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              {error}
             </div>
           )}
         </div>
-      </section>
+
+        <aside className="flex flex-col rounded-lg border border-slate-200 bg-white" aria-label="本入会について">
+          <section className="flex flex-col gap-3 border-b border-slate-200 p-6">
+            <h2 className="text-sm font-bold">手続きの流れ</h2>
+            <StepList steps={STEPS} current={currentStep} />
+          </section>
+          <section className="flex flex-col gap-2 p-6">
+            <h2 className="text-sm font-bold">ご質問・ご連絡</h2>
+            <p className="text-sm leading-relaxed text-slate-700">
+              {/* 入力中のフォームの内容を失わないよう、別タブで開く */}
+              <Link href="/contact" target="_blank" rel="noreferrer" className={`${textLink} mr-1 text-slate-900`}>
+                お問い合わせフォーム
+              </Link>
+              からお送りください。
+            </p>
+          </section>
+        </aside>
+      </div>
     </main>
   );
 }

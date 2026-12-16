@@ -1,18 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { btnPrimary, btnSecondary, card, cardTitle, fieldError } from "./joinStyles";
+import { btnPrimary, btnSecondary, formActions, panel, panelTitle } from "@/components/site/siteStyles";
+import SurveyQuestion from "./SurveyQuestion";
 
 import type { SurveyAnswers } from "@/types/join";
-
-const sectionClass = "mb-5";
-const qTitle = "mb-1.5 text-base font-semibold text-slate-900";
-const qDesc = "mb-2.5 text-sm text-slate-500";
-const optionList = "mb-2 flex flex-col gap-2 pl-3.5";
-const optionLabel = "flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 py-2 transition-colors hover:bg-slate-50";
-const optionText = "shrink-0 text-sm text-slate-900";
-const optionOtherInline =
-  "ml-2 min-w-40 rounded-lg border border-slate-300 px-2 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20";
 
 interface Props {
   onBack: () => void;
@@ -94,183 +86,75 @@ export default function FormStep3Survey({ onBack, onComplete }: Props) {
   };
 
   return (
-    <div className={card}>
-      <h2 className={cardTitle}>アンケート</h2>
+    <div className={`${panel} flex flex-col gap-7`}>
+      <h2 className={panelTitle}>アンケート</h2>
 
-      <div className="mt-3">
-        {/* 1. Digitartの認知経路 */}
-        <section className={sectionClass}>
-          <h3 className={qTitle}>1. Digitartの認知経路</h3>
-          <p className={qDesc}>Digitartをどのようにして知りましたか？(複数選択可)</p>
-          <div className={optionList}>
-            {OPTIONS_A.map((opt) => (
-              <label key={opt} className={optionLabel}>
-                <input
-                  type="checkbox"
-                  checked={answers.digitart_channels.includes(opt)}
-                  onChange={() => toggleMulti("digitart_channels", opt)}
-                />
-                <span className={optionText}>{opt}</span>
-                {opt === "その他" && (
-                  <>
-                    <input
-                      placeholder="その他を記入"
-                      value={answers.digitart_channels_other}
-                      onChange={(e) => setAnswers({ ...answers, digitart_channels_other: e.target.value })}
-                      className={optionOtherInline}
-                      aria-invalid={digitartOtherMissing}
-                    />
-                    {digitartOtherMissing && (
-                      <p className={`${fieldError} mt-1.5`}>「その他」を入力してください</p>
-                    )}
-                  </>
-                )}
-              </label>
-            ))}
-          </div>
-        </section>
+      <SurveyQuestion
+        type="checkbox"
+        name="digitart_channels"
+        title="1. Digitartの認知経路"
+        description="Digitartをどのようにして知りましたか？(複数選択可)"
+        options={OPTIONS_A}
+        isSelected={(opt) => answers.digitart_channels.includes(opt)}
+        onSelect={(opt) => toggleMulti("digitart_channels", opt)}
+        other={answers.digitart_channels_other}
+        onOtherChange={(value) => setAnswers({ ...answers, digitart_channels_other: value })}
+        otherMissing={digitartOtherMissing}
+      />
+      <SurveyQuestion
+        type="checkbox"
+        name="circle_search_channels"
+        title="2. サークルの認知経路"
+        description="サークルを探す際になにを使いましたか？(複数選択可)"
+        options={OPTIONS_A}
+        isSelected={(opt) => answers.circle_search_channels.includes(opt)}
+        onSelect={(opt) => toggleMulti("circle_search_channels", opt)}
+        other={answers.circle_search_other}
+        onOtherChange={(value) => setAnswers({ ...answers, circle_search_other: value })}
+        otherMissing={circleOtherMissing}
+      />
+      <SurveyQuestion
+        type="radio"
+        name="discord_invite_source"
+        title="3. Discordへの参加経路"
+        description="Discordサーバーの招待はどこでもらいましたか？"
+        options={OPTIONS_DISCORD}
+        isSelected={(opt) => answers.discord_invite_source === opt}
+        onSelect={(opt) => setAnswers({ ...answers, discord_invite_source: opt })}
+        other={answers.discord_invite_other}
+        onOtherChange={(value) => setAnswers({ ...answers, discord_invite_other: value })}
+        otherMissing={discordOtherMissing}
+      />
+      <SurveyQuestion
+        type="checkbox"
+        name="interested_fields"
+        title="4. 希望する活動分野"
+        description="主に興味のある活動分野はなんですか？(複数選択可)"
+        options={OPTIONS_FIELDS}
+        isSelected={(opt) => answers.interested_fields.includes(opt)}
+        onSelect={(opt) => toggleMulti("interested_fields", opt)}
+        other={answers.interested_fields_other}
+        onOtherChange={(value) => setAnswers({ ...answers, interested_fields_other: value })}
+        otherMissing={fieldsOtherMissing}
+      />
+      <SurveyQuestion
+        type="checkbox"
+        name="motivations"
+        title="5. 活動目的"
+        description="当サークルに参加する主な目的は何ですか？(複数選択可)"
+        options={OPTIONS_MOTIVATION}
+        isSelected={(opt) => answers.motivations.includes(opt)}
+        onSelect={(opt) => toggleMulti("motivations", opt)}
+        other={answers.motivations_other}
+        onOtherChange={(value) => setAnswers({ ...answers, motivations_other: value })}
+        otherMissing={motivationsOtherMissing}
+      />
 
-        {/* 2. サークルの認知経路 */}
-        <section className={sectionClass}>
-          <h3 className={qTitle}>2. サークルの認知経路</h3>
-          <p className={qDesc}>サークルを探す際になにを使いましたか？(複数選択可)</p>
-          <div className={optionList}>
-            {OPTIONS_A.map((opt) => (
-              <label key={opt + "2"} className={optionLabel}>
-                <input
-                  type="checkbox"
-                  checked={answers.circle_search_channels.includes(opt)}
-                  onChange={() => toggleMulti("circle_search_channels", opt)}
-                />
-                <span className={optionText}>{opt}</span>
-                {opt === "その他" && (
-                  <>
-                    <input
-                      placeholder="その他を記入"
-                      value={answers.circle_search_other}
-                      onChange={(e) => setAnswers({ ...answers, circle_search_other: e.target.value })}
-                      className={optionOtherInline}
-                      aria-invalid={circleOtherMissing}
-                    />
-                    {circleOtherMissing && (
-                      <p className={`${fieldError} mt-1.5`}>「その他」を入力してください</p>
-                    )}
-                  </>
-                )}
-              </label>
-            ))}
-          </div>
-        </section>
-
-        {/* 3. Discordへの参加経路 */}
-        <section className={sectionClass}>
-          <h3 className={qTitle}>3. Discordへの参加経路</h3>
-          <p className={qDesc}>Discordサーバーの招待はどこでもらいましたか？</p>
-          <div className={optionList}>
-            {OPTIONS_DISCORD.map((opt) => (
-              <label key={opt} className={optionLabel}>
-                <input
-                  type="radio"
-                  name="discord_source"
-                  checked={answers.discord_invite_source === opt}
-                  onChange={() => setAnswers({ ...answers, discord_invite_source: opt })}
-                />
-                <span className={optionText}>{opt}</span>
-                {opt === "その他" && (
-                  <>
-                    <input
-                      placeholder="その他を記入"
-                      value={answers.discord_invite_other}
-                      onChange={(e) => setAnswers({ ...answers, discord_invite_other: e.target.value })}
-                      className={optionOtherInline}
-                      aria-invalid={discordOtherMissing}
-                    />
-                    {discordOtherMissing && (
-                      <p className={`${fieldError} mt-1.5`}>「その他」を入力してください</p>
-                    )}
-                  </>
-                )}
-              </label>
-            ))}
-          </div>
-        </section>
-
-        {/* 4. 希望する活動分野 */}
-        <section className={sectionClass}>
-          <h3 className={qTitle}>4. 希望する活動分野</h3>
-          <p className={qDesc}>主に興味のある活動分野はなんですか？(複数選択可)</p>
-          <div className={optionList}>
-            {OPTIONS_FIELDS.map((opt) => (
-              <label key={opt} className={optionLabel}>
-                <input
-                  type="checkbox"
-                  checked={answers.interested_fields.includes(opt)}
-                  onChange={() => toggleMulti("interested_fields", opt)}
-                />
-                <span className={optionText}>{opt}</span>
-                {opt === "その他" && (
-                  <>
-                    <input
-                      placeholder="その他を記入"
-                      value={answers.interested_fields_other}
-                      onChange={(e) => setAnswers({ ...answers, interested_fields_other: e.target.value })}
-                      className={optionOtherInline}
-                      aria-invalid={fieldsOtherMissing}
-                    />
-                    {fieldsOtherMissing && (
-                      <p className={`${fieldError} mt-1.5`}>「その他」を入力してください</p>
-                    )}
-                  </>
-                )}
-              </label>
-            ))}
-          </div>
-        </section>
-
-        {/* 5. 活動目的 */}
-        <section className={sectionClass}>
-          <h3 className={qTitle}>5. 活動目的</h3>
-          <p className={qDesc}>当サークルに参加する主な目的は何ですか？(複数選択可)</p>
-          <div className={optionList}>
-            {OPTIONS_MOTIVATION.map((opt) => (
-              <label key={opt} className={optionLabel}>
-                <input
-                  type="checkbox"
-                  checked={answers.motivations.includes(opt)}
-                  onChange={() => toggleMulti("motivations", opt)}
-                />
-                <span className={optionText}>{opt}</span>
-                {opt === "その他" && (
-                  <>
-                    <input
-                      placeholder="その他を記入"
-                      value={answers.motivations_other}
-                      onChange={(e) => setAnswers({ ...answers, motivations_other: e.target.value })}
-                      className={optionOtherInline}
-                      aria-invalid={motivationsOtherMissing}
-                    />
-                    {motivationsOtherMissing && (
-                      <p className={`${fieldError} mt-1.5`}>「その他」を入力してください</p>
-                    )}
-                  </>
-                )}
-              </label>
-            ))}
-          </div>
-        </section>
-
-        <div className="mt-5 flex justify-between gap-3 border-t border-slate-200 pt-3">
-          <button type="button" onClick={onBack} className={btnSecondary}>← 戻る</button>
-
-          <button
-            type="button"
-            onClick={handleNext}
-            className={btnPrimary}
-            disabled={hasOtherErrors}
-          >
-            次へ
-          </button>
-        </div>
+      <div className={formActions}>
+        <button type="button" onClick={onBack} className={btnSecondary}>← 戻る</button>
+        <button type="button" onClick={handleNext} className={btnPrimary} disabled={hasOtherErrors}>
+          次へ
+        </button>
       </div>
     </div>
   );
