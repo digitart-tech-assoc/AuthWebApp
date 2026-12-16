@@ -129,7 +129,7 @@ export default function FormStep4OTP({
         </>
       )}
 
-      <PrivacyConsentNotice />
+      <PrivacyConsentNotice action={otpSent ? "認証" : "確認コードを送信"} />
 
       <div className={formActions}>
         <button type="button" onClick={onBack} disabled={submitting} className={btnSecondary}>

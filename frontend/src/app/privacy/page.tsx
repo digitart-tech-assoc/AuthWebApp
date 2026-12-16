@@ -77,7 +77,7 @@ export default function PrivacyPage() {
               </li>
               <li>
                 <strong className="font-semibold text-heading">Discord 連携および会員管理を通じて取得する情報</strong>
-                ：Discord ユーザー ID、Discord ユーザー名・表示名・アバター画像、会員種別、ロールの割当情報、部費の支払い確認状況および関連する備考、権限・ロール変更の監査ログ（操作者および対象者の識別子、変更前後の内容、日時）
+                ：Discord ユーザー ID、Discord に登録されたメールアドレス、Discord ユーザー名・表示名・アバター画像、会員種別、ロールの割当情報、部費の支払い確認状況および関連する備考、権限・ロール変更の監査ログ（操作者および対象者の識別子、変更前後の内容、日時）
               </li>
               <li>
                 <strong className="font-semibold text-heading">本サービスの利用に伴い自動的に取得する情報</strong>

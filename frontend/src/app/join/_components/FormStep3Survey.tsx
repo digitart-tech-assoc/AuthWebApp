@@ -151,7 +151,7 @@ export default function FormStep3Survey({ onBack, onComplete }: Props) {
         otherMissing={motivationsOtherMissing}
       />
 
-      <PrivacyConsentNotice />
+      <PrivacyConsentNotice action="次へ進む" />
 
       <div className={formActions}>
         <button type="button" onClick={onBack} className={btnSecondary}>← 戻る</button>
