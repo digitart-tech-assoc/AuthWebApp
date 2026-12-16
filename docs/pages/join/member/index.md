@@ -18,6 +18,21 @@
 - エラーハンドリング
 - 適格性チェック（eligibility）
 
+## 画面構成
+
+UI 刷新済みの画面です（[UI 設計方針](../../../frontend/ui-design-policy.md)）。ルートの旧ヘッダーは表示せず、`member/layout.tsx` が共通の枠（`components/site/SiteShell.tsx`）を表示します。
+
+| 領域 | 内容 |
+|-----|------|
+| ヘッダー・フッター | 刷新済み画面の共通部品。現在地は「入会手続き」 |
+| ページ見出し | ステップ表示（`STEP 02 / 05 · 個人情報入力`）、見出し、説明文 |
+| 本体 | 現在のステップのパネル。アンケートの保存や初期化に失敗したときのエラーはパネルの下に表示する |
+| 補足欄 | 「手続きの流れ」（完了したステップと現在地。`_components/StepList.tsx`）と、お問い合わせフォーム（`/contact`）への案内。入力内容を失わないよう別タブで開く |
+
+画面幅 `lg`（1024px）以上では本体と補足欄を横に並べ、それ未満では縦に積む。
+
+画面写真は [入会手続きガイド](../../../manuals/join-guide.md#4-本入会の手順) を参照。
+
 ## 必要項目・操作
 
 ### 5 ステップ構成
@@ -169,5 +184,6 @@ interface StudentProfile {
 
 - `FormState` で各ステップの入力値・バリデーション状態を一元管理
 - ステップコンポーネント: `FormStep1Eligibility`, `FormStep2Input`, `FormStep3Survey`, `FormStep4OTP`, `FormStep5Complete`
+- アンケートの各設問は `_components/SurveyQuestion.tsx`（選択肢と「その他」の自由記入）を使う
 - 完了後は `/roles` への誘導ボタンを設置
 
