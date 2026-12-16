@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { CircleAlert } from "lucide-react";
+import { CircleAlert, Lock } from "lucide-react";
 import OTPModal from "@/app/join/_components/OTPModal";
 import FormField, { describedBy, inputClass } from "@/components/forms/FormField";
 import { alertError, btnPrimary, btnSecondary } from "@/components/site/siteStyles";
@@ -109,7 +109,7 @@ export default function AoyamaStudentForm() {
           id="join-student-number"
           label="学生番号"
           required
-          hint="正しい形式で入力すると、メールアドレスが自動で入ります。"
+          hint="正しい形式で入力すると、メールアドレスが自動で表示されます。"
           error={
             showStudentIdError ? "先頭が 1 / 2 / 3 / 4 / S で、全8文字の英数字で入力してください。" : undefined
           }
@@ -126,21 +126,21 @@ export default function AoyamaStudentForm() {
           />
         </FormField>
 
-        <FormField
-          id="join-email"
-          label="メールアドレス"
-          required
-          hint="学生番号から自動で入力されるため、編集できません。認証コードはこのアドレスに届きます。"
-        >
-          <input
+        <FormField id="join-email" label="メールアドレス" autoFilled hint="認証コードはこのアドレスに届きます。">
+          {/* 編集できる欄に見えないよう、入力欄ではなく計算結果の表示（output）にする */}
+          <output
             id="join-email"
-            type="email"
-            className={`${inputClass} h-11 read-only:bg-slate-100`}
-            placeholder="学生番号から自動補完"
-            value={autoCompletedEmail}
-            readOnly
+            htmlFor="join-student-number"
+            className="flex min-h-11 items-center gap-2.5 rounded-md bg-slate-100 px-3 py-2 text-body"
             aria-describedby={describedBy("join-email")}
-          />
+          >
+            <Lock className="size-4 shrink-0 text-slate-500" aria-hidden="true" />
+            {autoCompletedEmail ? (
+              <span className="min-w-0 break-all">{autoCompletedEmail}</span>
+            ) : (
+              <span className="text-slate-600">学生番号を入力すると表示されます</span>
+            )}
+          </output>
         </FormField>
 
         <div className="flex flex-col-reverse justify-between gap-3 border-t border-slate-200 pt-5.5 sm:flex-row">
