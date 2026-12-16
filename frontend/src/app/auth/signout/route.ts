@@ -1,7 +1,7 @@
 // 役割: サインアウト (/auth/signout)
 
 import { createSupabaseRouteClient } from "@/lib/supabaseRoute";
-import { getBaseUrl } from "@/lib/url";
+import { getBaseUrl, resolveSameSiteUrl } from "@/lib/url";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
@@ -12,5 +12,6 @@ export async function GET(request: NextRequest) {
 
     await supabase.auth.signOut();
     const base = getBaseUrl(request);
-    return applyCookies(NextResponse.redirect(`${base}${callbackUrl}`));
+    // 外部サイトを指す callbackUrl には転送せず、既定の遷移先に戻す
+    return applyCookies(NextResponse.redirect(resolveSameSiteUrl(callbackUrl, base) ?? `${base}/`));
 }
