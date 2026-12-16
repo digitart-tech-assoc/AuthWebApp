@@ -209,7 +209,7 @@
 
 ## 4. 刷新済み画面のトークン
 
-[ui-design-policy.md](./ui-design-policy.md) に沿って刷新した画面（現在は `/contact`）で使うトークンです。Tailwind の標準色・標準サイズで表せない値だけを `globals.css` の `@theme` に定義し、任意値（`[...]`）は使いません。刷新していない画面では使いません。
+[ui-design-policy.md](./ui-design-policy.md) に沿って刷新した画面（現在は `/contact` と `/join/form/aoyama-student`）で使うトークンです。Tailwind の標準色・標準サイズで表せない値だけを `globals.css` の `@theme` に定義し、任意値（`[...]`）は使いません。刷新していない画面では使いません。
 
 | トークン | クラス例 | 値 | 用途 |
 | :--- | :--- | :--- | :--- |
@@ -218,7 +218,7 @@
 | `--color-signal-line` | `border-signal-line` | `#c5e29a` | 「確認済み」の枠 |
 | `--color-heading` | `text-heading` | `#141414` | 見出し・入力値 |
 | `--text-body` | `text-body` | 15px / 行間 1.8 | 本文・入力値 |
-| `--font-site` | `font-site` | Geist ＋ Noto Sans JP | 刷新済み画面の書体（Noto Sans JP は各画面の `layout.tsx` で `next/font` から読み込む） |
+| `--font-site` | `font-site` | Geist ＋ Noto Sans JP | 刷新済み画面の書体（Noto Sans JP は `components/site/SiteShell.tsx` で `next/font` から読み込む） |
 
 標準クラスで表す値は次のとおりです。
 
@@ -227,10 +227,19 @@
 | ヘッダー・主ボタン（Ink） | `bg-slate-900`（`#0f172a`） |
 | 「確認済み」の文字 | `text-lime-800`（`#3f6212`） |
 | エラー・削除 | `text-red-700` / `border-red-700` / `bg-red-50` |
+| 注意 | `text-amber-800` / `border-amber-200` / `bg-amber-50`（方針の `#b45309` は文字が小さいと読みにくいため、一段濃い色にする） |
 | パネル | `rounded-lg border border-slate-200 bg-white`（影なし） |
 | ボタン・入力欄 | `h-11 rounded-md`（44px・角丸 6px） |
 | バッジ | `rounded-sm`（角丸 4px） |
 | フォーカス | `focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-signal` |
 | 動き | `transition-colors duration-150` のみ（送信中のスピナーは例外） |
 
-刷新済み画面ではルートの旧ヘッダーを `HideOnPath` で隠し、`components/site/` の `SiteHeader` / `SiteFooter` を各画面の `layout.tsx` で表示します。新しく刷新した画面は、ルート `layout.tsx` の `REFRESHED_PATHS` に追加します。
+刷新済み画面ではルートの旧ヘッダーを `HideOnPath` で隠し、各画面の `layout.tsx` で `components/site/SiteShell.tsx`（ヘッダー・フッター・書体）を表示します。新しく刷新した画面は、ルート `layout.tsx` の `REFRESHED_PATHS` に追加します。
+
+共通部品は次のとおりです。
+
+| 部品 | 用途 |
+| :--- | :--- |
+| `components/site/siteStyles.ts` | ボタン・リンク・アラートのクラス |
+| `components/site/StepLabel.tsx` | 手続きのステップ表示（`STEP 01 / 02 · 基本情報の入力`） |
+| `components/forms/FormField.tsx` | 入力欄の枠（ラベル・必須/任意・補足・エラー）と入力欄のクラス `inputClass` |
