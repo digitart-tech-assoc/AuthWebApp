@@ -244,3 +244,4 @@
 | `components/site/DiscordMark.tsx` | Discord のロゴ。参加・連携の案内に、`siteStyles.ts` の `btnDiscord`（`#5865F2`）と合わせて使う |
 | `components/site/StepLabel.tsx` | 手続きのステップ表示（`STEP 01 / 02 · 基本情報の入力`） |
 | `components/forms/FormField.tsx` | 入力欄の枠（ラベル・必須/任意/自動入力・補足・エラー）と入力欄のクラス `inputClass`。バッジ（`FieldBadge`）・エラー（`FieldError`）・ラジオボタンとチェックボックスのクラス（`choiceClass`）は単体でも使える |
+| `components/forms/DepartmentCombobox.tsx` | 入力した文字で候補を絞り込む学部学科の入力欄。学生番号から絞り込めるフォームでは `DepartmentSelect.tsx` を使う |

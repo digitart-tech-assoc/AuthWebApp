@@ -19,14 +19,15 @@
   "name": "青山 太郎",
   "form_type": "prospective-student",
   "metadata": {
-    "year": 2026
+    "year": 2026,
+    "department": "理工学部 情報テクノロジー学科"
   }
 }
 ```
 
 * `name`: 前後の空白を除いて 1〜100 文字。制御文字や書式文字（Unicode カテゴリ `C*`）は使用不可。メールの本文と宛先表示名には使用しない。
 * `metadata`: `join_requests` に専用カラムがないフォーム固有の項目を入れ、`join_requests.metadata`（JSONB）に保存する。省略時は `{}`。
-  * `prospective-student`: `year`（入学予定年度、整数）。**必須**。
+  * `prospective-student`: `year`（入学予定年度、整数）。**必須**。`department`（学部学科）。フォームでは必須だが、Backend では検証しない。
   * `aoyama-student`: `student_id`（学生番号）
 
 ### レスポンス (200 OK)
