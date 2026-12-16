@@ -209,7 +209,7 @@
 
 ## 4. 刷新済み画面のトークン
 
-[ui-design-policy.md](./ui-design-policy.md) に沿って刷新した画面（現在は `/contact`、`/join/form/aoyama-student`、`/join/member`）で使うトークンです。Tailwind の標準色・標準サイズで表せない値だけを `globals.css` の `@theme` に定義し、任意値（`[...]`）は使いません。刷新していない画面では使いません。
+[ui-design-policy.md](./ui-design-policy.md) に沿って刷新した画面（現在は `/contact`、`/join`、`/join/form`、`/join/form/aoyama-student`、`/join/member`）で使うトークンです。Tailwind の標準色・標準サイズで表せない値だけを `globals.css` の `@theme` に定義し、任意値（`[...]`）は使いません。刷新していない画面では使いません。
 
 | トークン | クラス例 | 値 | 用途 |
 | :--- | :--- | :--- | :--- |
@@ -234,7 +234,7 @@
 | フォーカス | `focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-signal` |
 | 動き | `transition-colors duration-150` のみ（送信中のスピナーは例外） |
 
-刷新済み画面ではルートの旧ヘッダーを `HideOnPath` で隠し、各画面の `layout.tsx` で `components/site/SiteShell.tsx`（ヘッダー・フッター・書体）を表示します。新しく刷新した画面は、ルート `layout.tsx` の `REFRESHED_PATHS` に追加します。配下に未刷新の画面が残っているパス（現在は `/join/form`）は、代わりに `REFRESHED_EXACT_PATHS` に追加し、`layout.tsx` ではなくそのページで `SiteShell` を表示します。
+刷新済み画面ではルートの旧ヘッダーを `HideOnPath` で隠し、各画面の `layout.tsx` で `components/site/SiteShell.tsx`（ヘッダー・フッター・書体）を表示します。新しく刷新した画面は、ルート `layout.tsx` の `REFRESHED_PATHS` に追加します。配下に未刷新の画面が残っているパス（現在は `/join` と `/join/form`）は、代わりに `REFRESHED_EXACT_PATHS` に追加し、`layout.tsx` ではなくそのページで `SiteShell` を表示します。
 
 共通部品は次のとおりです。
 
@@ -242,5 +242,6 @@
 | :--- | :--- |
 | `components/site/siteStyles.ts` | ボタン・リンク・アラート・パネル（`panel`）・ボタン列（`formActions`）のクラス |
 | `components/site/DiscordMark.tsx` | Discord のロゴ。参加・連携の案内に、`siteStyles.ts` の `btnDiscord`（`#5865F2`）と合わせて使う |
+| `app/join/_components/EntryRow.tsx` | 入会手続きの行き先を選ぶ一覧の 1 行（対象者・見出し・説明・ボタン）。主ボタンにするのは一覧に 1 つだけ |
 | `components/site/StepLabel.tsx` | 手続きのステップ表示（`STEP 01 / 02 · 基本情報の入力`） |
 | `components/forms/FormField.tsx` | 入力欄の枠（ラベル・必須/任意/自動入力・補足・エラー）と入力欄のクラス `inputClass`。バッジ（`FieldBadge`）・エラー（`FieldError`）・ラジオボタンとチェックボックスのクラス（`choiceClass`）は単体でも使える |
