@@ -50,6 +50,10 @@ export default function JoinMemberPage() {
     async function initialize() {
       try {
         const eligResult = await checkEligibility();
+        if (!eligResult) {
+          router.push("/login?callbackUrl=%2Fjoin%2Fmember");
+          return;
+        }
         setEligibility(eligResult);
 
         // Do not early-return on not-allowed; allow the eligibility component
@@ -83,11 +87,7 @@ export default function JoinMemberPage() {
         }
 
         // (profile fetching and step advancement handled above when allowed)
-      } catch (err) {
-        if (err instanceof Error && err.message === "Not authenticated") {
-          router.push("/login?callbackUrl=%2Fjoin%2Fmember");
-          return;
-        }
+      } catch {
         setError("予期しないエラーが発生しました。時間をおいて再度お試しください。");
         setLoading(false);
       }

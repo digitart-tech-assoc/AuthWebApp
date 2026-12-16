@@ -6,10 +6,11 @@ import { type ActionResult, type StatusMessages, messageForStatus } from "@/lib/
 
 import type { EligibilityCheckResult, StudentProfile } from "@/types/join";
 
-export async function checkEligibility(): Promise<EligibilityCheckResult> {
+/** 入会資格を確認する。未ログインのときは null を返す（送出したエラーの文言は本番環境では画面に渡らないため） */
+export async function checkEligibility(): Promise<EligibilityCheckResult | null> {
   const headerResult = await getBackendAuthorizationHeader();
   if (!headerResult) {
-    throw new Error("Not authenticated");
+    return null;
   }
 
   try {

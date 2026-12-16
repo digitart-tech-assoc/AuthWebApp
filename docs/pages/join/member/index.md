@@ -113,7 +113,7 @@ UI 刷新済みの画面です（[UI 設計方針](../../../frontend/ui-design-p
 ### 1. Server Action: checkEligibility
 **ファイル**: `/frontend/src/actions/studentRegistration.ts`
 
-バックエンド `POST /api/v1/student/validate-eligibility` を呼び出し、Discord 連携・仮入会・部費支払いの 3 条件を検証。
+バックエンド `POST /api/v1/student/validate-eligibility` を呼び出し、Discord 連携・仮入会・部費支払いの 3 条件を検証。未ログインのときは `null` を返し、ページが `/login` へ移動させる。
 
 ```typescript
 interface EligibilityCheckResult {
