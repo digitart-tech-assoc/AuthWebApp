@@ -53,9 +53,16 @@ UI 刷新済みの画面です（[UI 設計方針](../../../frontend/ui-design-p
 | 電話番号 | string | ○ | 連絡先 |
 
 #### Step 3: アンケート回答
-- サークル活動への興味・参加意思
-- スキルレベル
-- その他オプション設問
+| 設問 | 選び方 |
+|------|--------|
+| 1. Digitartの認知経路 | いくつでも |
+| 2. サークルの認知経路 | いくつでも |
+| 3. Discordへの参加経路 | 1つ選択 |
+| 4. 希望する活動分野 | いくつでも |
+| 5. 活動目的 | いくつでも |
+
+- 選択肢はチップ（枠付きのボタン）を 2 列で並べる。設問名の横に選び方のバッジを表示する
+- 「その他」の入力欄は「その他」を選んだときだけ開く。選んだのに未記入なら「次へ」を押せない。選択を外した後に残った記入は送らない
 - ボタン直上にプライバシーポリシー同意文面（`PrivacyConsentNotice`、`action="次へ進む"`、`/privacy` を別タブで開くリンク付き）を表示
 
 #### Step 4: OTP 認証
@@ -186,6 +193,6 @@ interface StudentProfile {
 
 - `FormState` で各ステップの入力値・バリデーション状態を一元管理
 - ステップコンポーネント: `FormStep1Eligibility`, `FormStep2Input`, `FormStep3Survey`, `FormStep4OTP`, `FormStep5Complete`
-- アンケートの各設問は `_components/SurveyQuestion.tsx`（選択肢と「その他」の自由記入）を使う
+- アンケートの各設問は `_components/SurveyQuestion.tsx`（チップ型の選択肢と、「その他」を選んだときだけ開く自由記入）を使う。選んだ・外したときの選択状態は `_components/surveySelection.ts` で決める（単一選択・複数選択・上限・他と同時に選べない選択肢）
 - 完了後は `/roles` への誘導ボタンを設置
 
