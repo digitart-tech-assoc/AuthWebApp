@@ -20,7 +20,20 @@
   "form_type": "prospective-student",
   "metadata": {
     "year": 2026,
-    "department": "理工学部 情報テクノロジー学科"
+    "department": "理工学部 情報テクノロジー学科",
+    "src": "flyer_a",
+    "survey": {
+      "version": "2027-v1",
+      "skipped": false,
+      "circle_search_channels": ["対面の新歓・ビラ・体験会", "その他"],
+      "circle_search_other": "学内の掲示",
+      "digitart_first_channel": "対面の新歓・ビラ・体験会",
+      "digitart_first_channel_other": null,
+      "join_reasons": ["未経験から始められそう"],
+      "join_reasons_other": null,
+      "interested_fields": null,
+      "interested_fields_other": null
+    }
   }
 }
 ```
@@ -29,6 +42,26 @@
 * `metadata`: `join_requests` に専用カラムがないフォーム固有の項目を入れ、`join_requests.metadata`（JSONB）に保存する。省略時は `{}`。
   * `prospective-student`: `year`（入学予定年度、整数）。**必須**。`department`（学部学科）。フォームでは必須だが、Backend では検証しない。
   * `aoyama-student`: `student_id`（学生番号）
+  * 両フォーム共通（任意）: `survey`（仮入会のアンケートの回答）、`src`（流入元。QR コードなどの URL の `?src=` の値）。下の「アンケートの回答と流入元」を参照。
+
+#### アンケートの回答と流入元（`metadata.survey` / `metadata.src`）
+
+Backend（`app/services/provisional_survey.py` の `sanitize_join_metadata`）で検証し、**不正な場合はその項目だけを捨てて申請は受け付ける**（エラーにはしない）。捨てたときは理由だけを warning ログに出し、回答の内容は出さない。
+
+* `src`: `^[a-z0-9_]{1,64}$` に一致する文字列。Frontend は URL の値を小文字にし、英数字と `_` 以外を除いてから送る（最初に開いたときの値を `sessionStorage` に保持する）。
+* `survey`: 次の 10 項目をすべて持つオブジェクト（過不足があれば捨てる）。
+
+  | 項目 | 型 | 内容 |
+  |---|---|---|
+  | `version` | string | `"2027-v1"` のみ。選択肢の文言を変えるときは版を上げる |
+  | `skipped` | boolean | 「回答せずに進む」を押したとき `true`。このときほかの項目はすべて `null` |
+  | `circle_search_channels` | string[] \| null | Q1 サークル探しに使ったもの（複数選択） |
+  | `digitart_first_channel` | string \| null | Q2 Digitart を最初に知ったきっかけ（単一選択） |
+  | `join_reasons` | string[] \| null | Q3 仮入会の決め手（2 つまで） |
+  | `interested_fields` | string[] \| null | Q4 興味のある分野（「まだ決めていない」はほかと同時に選べない） |
+  | `circle_search_other` ほか `*_other` | string \| null | 「その他」の記入。その設問で「その他」を選んだときだけ。前後の空白を除いて 1〜200 文字、制御文字は不可 |
+
+  * 答えなかった設問は `null`。配列は空にせず、重複も不可。選択肢は Frontend の `app/join/_components/provisionalSurvey.ts` と同じ文言でなければならない。
 
 ### レスポンス (200 OK)
 ```json

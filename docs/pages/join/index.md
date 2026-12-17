@@ -57,6 +57,7 @@ UI 刷新済みの画面です（[UI 設計方針](../../frontend/ui-design-poli
 ## 備考
 
 - 本ページはナビゲーション専用（データ処理なし）
+- URL に `?src=...`（流入元。QR コードなど）が付いていたら、`join/_components/SrcCapture.tsx` が最初の値だけを `sessionStorage`（`digitart:join-src`）に保存する。値は小文字にし、英数字と `_` 以外を除いて 64 文字までにする。保存した値は仮入会の申請で `metadata.src` として送る（#309）
 
 ## 実装メモ
 
