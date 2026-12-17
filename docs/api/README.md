@@ -63,7 +63,7 @@ API リクエスト時は、`Authorization` ヘッダーに以下のいずれか
 | **会員管理・入会費清算** | `/api/v1/members` | 仮入会者一覧、入会費支払い照合・承認、正式メンバー追加 | [v1/members.md](./v1/members.md) |
 | **入会申請・OTP認証** | `/api/v1/join` | 入学見込み生等の仮入会申請、ワンタイムパスワード（OTP）検証 | [v1/join.md](./v1/join.md) |
 | **在学生登録・学生認証** | `/api/v1/student` | 本入会適格性チェック、大学メール認証、学生プロフィール管理 | [v1/student.md](./v1/student.md) |
-| **入会アンケート** | `/api/v1/survey` | 本入会フォームで入力されたアンケート回答データの保存 | [v1/survey.md](./v1/survey.md) |
+| **入会アンケート** | `/api/v1/survey` | 本入会フォームで入力されたアンケート回答データの保存と、仮入会の申請との照合 | [v1/survey.md](./v1/survey.md) |
 | **お問い合わせ** | `/api/v1/contact` | 問い合わせ受付、Discord チャンネルへの通知 | [v1/contact.md](./v1/contact.md) |
 | **開発用ツール** | `/api/v1/dev` | 開発環境での一時的ロール切替（本番環境では自動無効化） | [v1/dev.md](./v1/dev.md) |
 
@@ -108,6 +108,7 @@ API リクエスト時は、`Authorization` ヘッダーに以下のいずれか
 - `POST /api/v1/student/profile` (Authenticated): 学生プロフィール登録・更新 → [詳細](./v1/student.md#post-apiv1studentprofile)
 
 ### 3.6. 入会アンケート (`/api/v1/survey`)
+- `POST /api/v1/survey/match` (Authenticated・入会資格のある本人): 仮入会の申請との照合（補完の設問の要否） → [詳細](./v1/survey.md#post-apiv1surveymatch)
 - `POST /api/v1/survey/` (Authenticated): アンケート回答保存 → [詳細](./v1/survey.md#post-apiv1survey)
 
 ### 3.7. お問い合わせ (`/api/v1/contact`)
