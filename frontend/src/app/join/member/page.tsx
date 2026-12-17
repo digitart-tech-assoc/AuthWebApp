@@ -7,13 +7,13 @@ import { useRouter } from "next/navigation";
 import {
   checkEligibility,
   getStudentProfile,
+  matchProvisionalSurvey,
 } from "@/actions/studentRegistration";
 import { DisplayableError, displayMessage, messageForStatus } from "@/lib/errorMessages";
 import type {
   EligibilityCheckResult,
   StudentProfile,
   StudentProfileInput,
-  SurveyAnswers,
 } from "@/types/join";
 import StepLabel from "@/components/site/StepLabel";
 import { alertError, panel, textLink } from "@/components/site/siteStyles";
@@ -23,6 +23,12 @@ import FormStep3Survey from "../_components/FormStep3Survey";
 import FormStep4OTP from "../_components/FormStep4OTP";
 import FormStep5Complete from "../_components/FormStep5Complete";
 import StepList from "../_components/StepList";
+import {
+  MEMBER_SURVEY_VERSION,
+  buildMemberSurveyAnswers,
+  emptyMemberSurvey,
+  visibleChoiceKeys,
+} from "../_components/memberSurvey";
 
 type FormStep = 1 | 2 | 3 | 4 | 5;
 
@@ -43,6 +49,10 @@ export default function JoinMemberPage() {
     gender: null,
     phone: "",
   });
+  const [surveyDraft, setSurveyDraft] = useState(emptyMemberSurvey);
+  // 仮入会のアンケートとの照合の結果。key は照合に使った入力値で、入力が変わったら照合し直す
+  const [channelCheck, setChannelCheck] = useState<{ key: string; needs: boolean | null } | null>(null);
+  const [surveySubmitting, setSurveySubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -107,17 +117,38 @@ export default function JoinMemberPage() {
     setFormData(newFormData);
     setCurrentStep(3);
     setError(null);
+
+    const applicant = {
+      student_number: newFormData.student_number,
+      name: newFormData.name,
+      department: newFormData.department,
+    };
+    const key = JSON.stringify(applicant);
+    if (channelCheck?.key === key) return;
+    setChannelCheck({ key, needs: null });
+    matchProvisionalSurvey(applicant)
+      // 照合できなかったとき（通信の失敗を含む）は、補完の設問を表示する
+      .then((result) => (result.ok ? result.data.needs_channel_questions : true))
+      .catch(() => true)
+      .then((needs) => setChannelCheck((current) => (current?.key === key ? { key, needs } : current)));
   };
 
   const handleStep2Back = () => setCurrentStep(1);
   const handleStep3Back = () => setCurrentStep(2);
-  const persistSurvey = async (answers?: SurveyAnswers) => {
+  const persistSurvey = async () => {
     try {
       const res = await fetch('/api/survey', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify(answers || {}),
+        body: JSON.stringify({
+          version: MEMBER_SURVEY_VERSION,
+          // 仮入会との照合に使う（Backend で照合し直す）。回答と一緒には保存されない
+          student_number: formData.student_number,
+          name: formData.name,
+          department: formData.department,
+          answers: buildMemberSurveyAnswers(surveyDraft, visibleChoiceKeys(channelCheck?.needs ?? true)),
+        }),
       });
       if (!res.ok) {
         // Backend のエラー文言は表示せず、固定文言を使う
@@ -132,13 +163,16 @@ export default function JoinMemberPage() {
     }
   };
 
-  const handleStep3Complete = async (answers?: SurveyAnswers) => {
+  const handleStep3Complete = async () => {
     setError(null);
+    setSurveySubmitting(true);
     try {
-      await persistSurvey(answers);
+      await persistSurvey();
       setCurrentStep(4);
     } catch (err) {
       setError(displayMessage(err, SURVEY_SAVE_ERROR_MESSAGE));
+    } finally {
+      setSurveySubmitting(false);
     }
   };
   const handleStep4Back = () => setCurrentStep(3);
@@ -170,7 +204,14 @@ export default function JoinMemberPage() {
               )}
 
               {currentStep === 3 && (
-                <FormStep3Survey onComplete={handleStep3Complete} onBack={handleStep3Back} />
+                <FormStep3Survey
+                  draft={surveyDraft}
+                  onChange={setSurveyDraft}
+                  needsChannelQuestions={channelCheck?.needs ?? null}
+                  submitting={surveySubmitting}
+                  onComplete={handleStep3Complete}
+                  onBack={handleStep3Back}
+                />
               )}
 
               {currentStep === 4 && (

@@ -4,7 +4,7 @@ import { backendFetch } from "@/lib/backendFetch";
 import { getBackendAuthorizationHeader } from "@/lib/backendAuth";
 import { type ActionResult, type StatusMessages, messageForStatus } from "@/lib/errorMessages";
 
-import type { EligibilityCheckResult, StudentProfile } from "@/types/join";
+import type { EligibilityCheckResult, StudentProfile, SurveyApplicant, SurveyMatchResult } from "@/types/join";
 
 /** 入会資格を確認する。未ログインのときは null を返す（送出したエラーの文言は本番環境では画面に渡らないため） */
 export async function checkEligibility(): Promise<EligibilityCheckResult | null> {
@@ -92,6 +92,12 @@ const SUBMIT_PROFILE_ERROR_MESSAGES: StatusMessages = {
   default: "プロフィールの保存に失敗しました。時間をおいて再度お試しください。",
 };
 
+const SURVEY_MATCH_ERROR_MESSAGES: StatusMessages = {
+  401: NOT_AUTHENTICATED_MESSAGE,
+  403: NOT_ELIGIBLE_MESSAGE,
+  default: "アンケートの準備に失敗しました。",
+};
+
 async function postToBackend<T>(
   path: string,
   body: unknown,
@@ -151,5 +157,18 @@ export async function submitStudentProfile(
       phone: data.phone,
     },
     SUBMIT_PROFILE_ERROR_MESSAGES,
+  );
+}
+
+/** 本入会の申請者が仮入会のアンケートと照合できるか（補完の設問を表示するか）を確認する（#310） */
+export async function matchProvisionalSurvey(applicant: SurveyApplicant): Promise<ActionResult<SurveyMatchResult>> {
+  return postToBackend(
+    "/api/v1/survey/match",
+    {
+      student_number: applicant.student_number,
+      name: applicant.name,
+      department: applicant.department,
+    },
+    SURVEY_MATCH_ERROR_MESSAGES,
   );
 }

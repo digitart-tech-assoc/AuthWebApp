@@ -1,169 +1,131 @@
 "use client";
 
-import { useState } from "react";
+// 役割: 本入会フォームのステップ 3（任意のアンケート、版 2027-v1）。
+// 仮入会のアンケートと照合できなかった人にだけ、補完の設問（探索手段・最初に知ったきっかけ）を表示する（#310）
+
+import { useEffect, useRef } from "react";
+import { LoaderCircle } from "lucide-react";
+import { describedBy, FieldBadge, inputClass } from "@/components/forms/FormField";
 import PrivacyConsentNotice from "@/components/site/PrivacyConsentNotice";
 import { btnPrimary, btnSecondary, formActions, panel, panelTitle } from "@/components/site/siteStyles";
 import SurveyQuestion, { OTHER } from "./SurveyQuestion";
-import type { SelectionRule } from "./surveySelection";
+import {
+  FEEDBACK_MAX_LENGTH,
+  FEEDBACK_QUESTION,
+  MEMBER_QUESTIONS,
+  hasMissingOther,
+  visibleChoiceKeys,
+  type MemberChoiceKey,
+  type MemberSurveyDraft,
+} from "./memberSurvey";
+import { PROVISIONAL_QUESTIONS } from "./provisionalSurvey";
 
-import type { SurveyAnswers } from "@/types/join";
+const OTHER_MAX_LENGTH = 200;
+const FEEDBACK_ID = "member-survey-feedback";
 
 interface Props {
+  draft: MemberSurveyDraft;
+  onChange: (next: MemberSurveyDraft) => void;
+  /** 補完の設問を表示するか。照合の結果を待っている間は null */
+  needsChannelQuestions: boolean | null;
+  submitting: boolean;
   onBack: () => void;
-  onComplete: (answers?: SurveyAnswers) => void;
+  onComplete: () => void;
 }
 
-const OPTIONS_A = [
-  "新歓イベント(対面説明会)",
-  "公式SNS(X/Instagram)",
-  "公式ウェブサイト",
-  "非公式SNS/ウェブサイト",
-  "大学アプリ・掲示板",
-  "先輩・友人からの紹介",
-  "その他",
-];
+function questionFor(key: MemberChoiceKey) {
+  return key in MEMBER_QUESTIONS
+    ? MEMBER_QUESTIONS[key as keyof typeof MEMBER_QUESTIONS]
+    : PROVISIONAL_QUESTIONS[key as keyof typeof PROVISIONAL_QUESTIONS];
+}
 
-const OPTIONS_DISCORD = [
-  "新歓イベント(QRコード)",
-  "新歓イベント(SNSにDM)",
-  "公式SNSでのDM",
-  "仮入会フォーム(ウェブサイト)",
-  "その他",
-];
+/** 補完の設問の見出し。仮入会の設問の見出しは番号付きのため、ここで持つ */
+const SUPPLEMENTARY_TITLES: Partial<Record<MemberChoiceKey, string>> = {
+  circle_search_channels: "サークル探しに使ったもの",
+  digitart_first_channel: "Digitartを最初に知ったきっかけ",
+};
 
-const OPTIONS_FIELDS = [
-  "Web アプリ開発",
-  "ゲーム開発",
-  "AI/ML",
-  "グラフィックス/3Dモデリング",
-  "デザイン/イラスト",
-  "サウンド",
-  "特に決めていない",
-  "その他",
-];
+export default function FormStep3Survey({ draft, onChange, needsChannelQuestions, submitting, onBack, onComplete }: Props) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const loading = needsChannelQuestions === null;
+  const visible = visibleChoiceKeys(needsChannelQuestions ?? false);
+  const missingOther = hasMissingOther(draft, visible);
 
-const MULTIPLE: SelectionRule = { mode: "multiple" };
-const SINGLE: SelectionRule = { mode: "single" };
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+    headingRef.current?.focus();
+  }, []);
 
-const OPTIONS_MOTIVATION = [
-  "スキルアップ・学習",
-  "同じ興味を持つメンバーとの交流",
-  "プロジェクト・作品制作",
-  "将来のキャリアに活かしたい",
-  "趣味として楽しみたい",
-  "その他",
-];
-
-export default function FormStep3Survey({ onBack, onComplete }: Props) {
-  const [answers, setAnswers] = useState<SurveyAnswers>({
-    digitart_channels: [],
-    digitart_channels_other: "",
-    circle_search_channels: [],
-    circle_search_other: "",
-    discord_invite_other: "",
-    discord_invite_source: null,
-    interested_fields: [],
-    interested_fields_other: "",
-    motivations: [],
-    motivations_other: "",
-  });
-
-  const discordInvite = answers.discord_invite_source ? [answers.discord_invite_source] : [];
-
-  const otherMissing = (selected: readonly string[], other: string) => selected.includes(OTHER) && other.trim() === "";
-  const digitartOtherMissing = otherMissing(answers.digitart_channels, answers.digitart_channels_other);
-  const circleOtherMissing = otherMissing(answers.circle_search_channels, answers.circle_search_other);
-  const discordOtherMissing = otherMissing(discordInvite, answers.discord_invite_other);
-  const fieldsOtherMissing = otherMissing(answers.interested_fields, answers.interested_fields_other);
-  const motivationsOtherMissing = otherMissing(answers.motivations, answers.motivations_other);
-
-  const hasOtherErrors = digitartOtherMissing || circleOtherMissing || discordOtherMissing || fieldsOtherMissing || motivationsOtherMissing;
-
-  const handleNext = () => {
-    if (hasOtherErrors) return;
-    // 「その他」の入力欄は選んだときだけ表示する。選択を外した後に残った記入は送らない
-    const otherIfSelected = (selected: readonly string[], other: string) => (selected.includes(OTHER) ? other : "");
-    onComplete({
-      ...answers,
-      digitart_channels_other: otherIfSelected(answers.digitart_channels, answers.digitart_channels_other),
-      circle_search_other: otherIfSelected(answers.circle_search_channels, answers.circle_search_other),
-      discord_invite_other: otherIfSelected(discordInvite, answers.discord_invite_other),
-      interested_fields_other: otherIfSelected(answers.interested_fields, answers.interested_fields_other),
-      motivations_other: otherIfSelected(answers.motivations, answers.motivations_other),
-    });
-  };
+  const update = (key: MemberChoiceKey, value: Partial<MemberSurveyDraft["choices"][MemberChoiceKey]>) =>
+    onChange({ ...draft, choices: { ...draft.choices, [key]: { ...draft.choices[key], ...value } } });
 
   return (
     <div className={`${panel} flex flex-col gap-7`}>
-      <h2 className={panelTitle}>アンケート</h2>
+      <div className="flex flex-col gap-2">
+        <h2 ref={headingRef} tabIndex={-1} className={`${panelTitle} flex items-center gap-2 focus:outline-none`}>
+          アンケート
+          <FieldBadge kind="optional" />
+        </h2>
+        <p className="text-sm leading-relaxed text-slate-700">
+          活動や新歓の改善のために教えてください。答えたくない設問は飛ばして構いません。
+        </p>
+      </div>
 
-      <SurveyQuestion
-        name="digitart_channels"
-        title="1. Digitartの認知経路"
-        description="Digitartをどのようにして知りましたか？"
-        options={OPTIONS_A}
-        rule={MULTIPLE}
-        value={answers.digitart_channels}
-        onChange={(next) => setAnswers({ ...answers, digitart_channels: next })}
-        other={answers.digitart_channels_other}
-        onOtherChange={(value) => setAnswers({ ...answers, digitart_channels_other: value })}
-        otherMissing={digitartOtherMissing}
-      />
-      <SurveyQuestion
-        name="circle_search_channels"
-        title="2. サークルの認知経路"
-        description="サークルを探す際になにを使いましたか？"
-        options={OPTIONS_A}
-        rule={MULTIPLE}
-        value={answers.circle_search_channels}
-        onChange={(next) => setAnswers({ ...answers, circle_search_channels: next })}
-        other={answers.circle_search_other}
-        onOtherChange={(value) => setAnswers({ ...answers, circle_search_other: value })}
-        otherMissing={circleOtherMissing}
-      />
-      <SurveyQuestion
-        name="discord_invite_source"
-        title="3. Discordへの参加経路"
-        description="Discordサーバーの招待はどこでもらいましたか？"
-        options={OPTIONS_DISCORD}
-        rule={SINGLE}
-        value={discordInvite}
-        onChange={(next) => setAnswers({ ...answers, discord_invite_source: next[0] ?? null })}
-        other={answers.discord_invite_other}
-        onOtherChange={(value) => setAnswers({ ...answers, discord_invite_other: value })}
-        otherMissing={discordOtherMissing}
-      />
-      <SurveyQuestion
-        name="interested_fields"
-        title="4. 希望する活動分野"
-        description="主に興味のある活動分野はなんですか？"
-        options={OPTIONS_FIELDS}
-        rule={MULTIPLE}
-        value={answers.interested_fields}
-        onChange={(next) => setAnswers({ ...answers, interested_fields: next })}
-        other={answers.interested_fields_other}
-        onOtherChange={(value) => setAnswers({ ...answers, interested_fields_other: value })}
-        otherMissing={fieldsOtherMissing}
-      />
-      <SurveyQuestion
-        name="motivations"
-        title="5. 活動目的"
-        description="当サークルに参加する主な目的は何ですか？"
-        options={OPTIONS_MOTIVATION}
-        rule={MULTIPLE}
-        value={answers.motivations}
-        onChange={(next) => setAnswers({ ...answers, motivations: next })}
-        other={answers.motivations_other}
-        onOtherChange={(value) => setAnswers({ ...answers, motivations_other: value })}
-        otherMissing={motivationsOtherMissing}
-      />
+      {loading ? (
+        <div role="status" className="flex items-center gap-2.5 text-body text-slate-700">
+          <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+          読み込み中...
+        </div>
+      ) : (
+        <>
+          {visible.map((key, index) => {
+            const question = questionFor(key);
+            const { choices, other } = draft.choices[key];
+            return (
+              <SurveyQuestion
+                key={key}
+                name={key}
+                title={`${index + 1}. ${SUPPLEMENTARY_TITLES[key] ?? question.title}`}
+                description={question.description}
+                options={question.options}
+                rule={question.rule}
+                value={choices}
+                onChange={(next) => update(key, { choices: next })}
+                other={other}
+                onOtherChange={(value) => update(key, { other: value })}
+                otherMissing={choices.includes(OTHER) && other.trim() === ""}
+                otherMaxLength={OTHER_MAX_LENGTH}
+              />
+            );
+          })}
+
+          <div className="flex flex-col">
+            <label htmlFor={FEEDBACK_ID} className="flex flex-wrap items-center gap-2 text-body font-bold">
+              {`${visible.length + 1}. ${FEEDBACK_QUESTION.title}`}
+              <span className="rounded-sm border border-slate-400 px-1.5 text-xs font-medium text-slate-600">自由記述</span>
+            </label>
+            <p id={describedBy(FEEDBACK_ID)} className="mt-1 mb-3 text-sm text-slate-700">
+              {FEEDBACK_QUESTION.description}（{FEEDBACK_MAX_LENGTH} 文字以内）
+            </p>
+            <textarea
+              id={FEEDBACK_ID}
+              className={`${inputClass} resize-y py-2.5`}
+              rows={4}
+              maxLength={FEEDBACK_MAX_LENGTH}
+              aria-describedby={describedBy(FEEDBACK_ID)}
+              value={draft.feedback}
+              onChange={(e) => onChange({ ...draft, feedback: e.target.value })}
+            />
+          </div>
+        </>
+      )}
 
       <PrivacyConsentNotice action="次へ進む" />
 
       <div className={formActions}>
         <button type="button" onClick={onBack} className={btnSecondary}>← 戻る</button>
-        <button type="button" onClick={handleNext} className={btnPrimary} disabled={hasOtherErrors}>
-          次へ
+        <button type="button" onClick={onComplete} className={btnPrimary} disabled={loading || missingOther || submitting}>
+          {submitting ? "保存中..." : "次へ"}
         </button>
       </div>
     </div>

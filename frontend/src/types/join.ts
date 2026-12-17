@@ -1,16 +1,18 @@
 // 入会・アンケート・学生プロファイル関連の共通型定義
 
-export interface SurveyAnswers {
-  digitart_channels: string[];
-  digitart_channels_other: string;
-  circle_search_channels: string[];
-  circle_search_other: string;
-  discord_invite_other: string;
-  discord_invite_source: string | null;
-  interested_fields: string[];
-  interested_fields_other: string;
-  motivations: string[];
-  motivations_other: string;
+/** POST /api/v1/survey/match の応答（#310）。仮入会の回答内容や氏名は含まない */
+export interface SurveyMatchResult {
+  matched: boolean;
+  method: "email" | "name_department" | "none";
+  /** 補完の設問（探索手段・最初に知ったきっかけ）を表示するか */
+  needs_channel_questions: boolean;
+}
+
+/** 仮入会との照合に使う、本入会フォームで入力された値（Backend では保存しない） */
+export interface SurveyApplicant {
+  student_number: string;
+  name: string;
+  department: string;
 }
 
 export interface StudentProfile {
