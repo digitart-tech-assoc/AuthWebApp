@@ -361,13 +361,21 @@ CREATE TABLE member_survey_responses (
   motivations JSONB DEFAULT '[]'::jsonb,
   motivations_other TEXT,
   raw_payload JSONB,
+  -- 以下は 2027 年度版（#310、Alembic 0008）から
+  survey_version TEXT,               -- 設問の版（例: 2027-v1）。NULL は 2026 年度の回答
+  match_method TEXT CHECK (match_method IS NULL OR match_method IN ('email', 'name_department', 'none')), -- 仮入会の申請との照合の方法
+  answers JSONB,                     -- 設問キーごとの回答（版ごとの定義は docs/api/v1/survey.md）
   created_at TIMESTAMPTZ DEFAULT now(),
   updated_at TIMESTAMPTZ DEFAULT now()
 );
 
 CREATE INDEX idx_member_survey_student_number ON member_survey_responses(student_number);
 CREATE INDEX idx_member_survey_created_at ON member_survey_responses(created_at);
+CREATE INDEX idx_member_survey_version ON member_survey_responses(survey_version);
 ```
+
+- 2026 年度の回答は設問ごとの列（`digitart_channels` など）に入っている。2027 年度版からは `answers` に設問キーごとに入れ、設問ごとの列は既定値（空配列・NULL）のままにする。設問を変えるときは版を上げるだけで、列は追加しない。集計では必ず `survey_version` で絞る
+- 照合した仮入会の申請の id は `join_request_id` 列に入れる
 
 ### `pre_member_removal_log`
 仮入会（pre_member）ロールの有効期限切れ等に伴う自動解除・剥奪の監査ログ。
