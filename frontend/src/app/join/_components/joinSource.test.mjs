@@ -30,17 +30,25 @@ test("最大 64 文字にする", () => {
 
 test("最初に来たときの値を残し、後から来た値で上書きしない", () => {
   const storage = memoryStorage();
-  captureSrc("?src=aoyama_flyer", storage);
-  captureSrc("?src=sagami_booth", storage);
-  assert.equal(readSrc(storage), "aoyama_flyer");
+  captureSrc("?s=131", storage);
+  captureSrc("?s=241", storage);
+  assert.equal(readSrc(storage), "131");
 });
 
 test("src がない、または不正なら保存しない", () => {
   const storage = memoryStorage();
   captureSrc("", storage);
   captureSrc("?mode=temporary", storage);
-  captureSrc("?src=---", storage);
+  captureSrc("?s=---", storage);
   assert.equal(readSrc(storage), null);
+});
+
+test("パラメータ名は s。src などほかの名前は読まない", () => {
+  const storage = memoryStorage();
+  captureSrc("?src=131", storage);
+  assert.equal(readSrc(storage), null);
+  captureSrc("?mode=temporary&s=1F2", storage);
+  assert.equal(readSrc(storage), "1f2");
 });
 
 test("保存済みの値が崩れていれば null", () => {

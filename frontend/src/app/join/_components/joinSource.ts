@@ -1,6 +1,8 @@
-// 役割: 流入元パラメータ（?src=）を受け取り、仮入会の申請まで引き継ぐ（#309）
+// 役割: 流入元パラメータ（?s=）を受け取り、仮入会の申請まで引き継ぐ（#309）。申請では metadata.src として送る
 // 命名規則は docs で定義する（#311）。ここでは値を固定せず、形だけをそろえる
 
+/** URL のクエリパラメータ名。何を計測しているか分かりにくいよう、短い名前にする */
+export const SRC_PARAM = "s";
 export const SRC_STORAGE_KEY = "digitart:join-src";
 export const SRC_MAX_LENGTH = 64;
 
@@ -13,9 +15,9 @@ export function normalizeSrc(value: string | null | undefined): string | null {
 
 type SrcStorage = Pick<Storage, "getItem" | "setItem">;
 
-/** URL の ?src= を保存する。最初に来たときの値を残すため、保存済みなら上書きしない */
+/** URL の ?s= を保存する。最初に来たときの値を残すため、保存済みなら上書きしない */
 export function captureSrc(search: string, storage: SrcStorage): void {
-  const src = normalizeSrc(new URLSearchParams(search).get("src"));
+  const src = normalizeSrc(new URLSearchParams(search).get(SRC_PARAM));
   if (!src || storage.getItem(SRC_STORAGE_KEY)) return;
   storage.setItem(SRC_STORAGE_KEY, src);
 }
