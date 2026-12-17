@@ -25,6 +25,8 @@ interface SurveyQuestionProps {
   onOtherChange: (value: string) => void;
   /** 「その他」を選んだのに未記入 */
   otherMissing: boolean;
+  /** 「その他」の記入の上限文字数。省略時は制限しない */
+  otherMaxLength?: number;
 }
 
 export default function SurveyQuestion({
@@ -38,6 +40,7 @@ export default function SurveyQuestion({
   other,
   onOtherChange,
   otherMissing,
+  otherMaxLength,
 }: SurveyQuestionProps) {
   const otherId = `survey-${name}-other`;
   const inputType = rule.mode === "single" ? "radio" : "checkbox";
@@ -95,6 +98,7 @@ export default function SurveyQuestion({
             aria-label={`${title}（その他を記入）`}
             placeholder="その他の内容を記入"
             value={other}
+            maxLength={otherMaxLength}
             onChange={(e) => onOtherChange(e.target.value)}
             aria-invalid={otherMissing}
             aria-describedby={otherMissing ? describedBy(otherId) : undefined}

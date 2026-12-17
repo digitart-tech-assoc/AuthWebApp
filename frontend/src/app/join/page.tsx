@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { ShieldCheck } from "lucide-react";
 import SiteShell from "@/components/site/SiteShell";
 import EntryRow from "./_components/EntryRow";
+import SrcCapture from "./_components/SrcCapture";
 
 export const metadata: Metadata = {
   title: "入会手続き | Digitart サークル認証システム",
@@ -46,6 +47,7 @@ export default function JoinGuidePage() {
   // 配下の未刷新の画面に影響しないよう、layout ではなくこのページで共通の枠を表示する
   return (
     <SiteShell current="join">
+      <SrcCapture />
       <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 pt-12 pb-18">
         <div className="flex flex-col gap-2.5">
           <h1 className="text-3xl leading-snug font-bold">入会手続き</h1>

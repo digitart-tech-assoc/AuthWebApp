@@ -7,6 +7,7 @@ import { requestOtp, verifyOtp } from "@/lib/join";
 import Link from "next/link";
 import { CircleAlert, CircleCheck, LoaderCircle, TriangleAlert } from "lucide-react";
 import StepLabel from "@/components/site/StepLabel";
+import { PROVISIONAL_STEPS } from "@/app/join/form/_components/ProvisionalStep";
 import { alertCaution, alertError, alertVerified, btnPrimary, btnSecondary, textLink } from "@/components/site/siteStyles";
 import InvitePanel from "./InvitePanel";
 import UniversityMailNotice from "./UniversityMailNotice";
@@ -105,7 +106,7 @@ export default function OTPModal({ email, name, formType, metadata, onClose, aut
         aria-label="メール認証ダイアログ"
       >
         <div className="flex flex-col gap-2 border-b border-slate-200 pb-5">
-          <StepLabel current={2} total={2} label={verified ? "完了" : "メール認証"} />
+          <StepLabel current={PROVISIONAL_STEPS.length} total={PROVISIONAL_STEPS.length} label={verified ? "完了" : "メール認証"} />
           <h2 className="text-lg font-bold">{verified ? "メール認証が完了しました" : "メール認証コードの送信"}</h2>
           {!verified && <p className="text-sm break-all text-slate-700">送信先: {email}</p>}
         </div>

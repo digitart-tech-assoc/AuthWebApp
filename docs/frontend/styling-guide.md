@@ -246,4 +246,5 @@
 | `components/site/StepLabel.tsx` | 手続きのステップ表示（`STEP 01 / 02 · 基本情報の入力`） |
 | `components/forms/FormField.tsx` | 入力欄の枠（ラベル・必須/任意/自動入力・補足・エラー）と入力欄のクラス `inputClass`。バッジ（`FieldBadge`）・エラー（`FieldError`）・ラジオボタンとチェックボックスのクラス（`choiceClass`）は単体でも使える |
 | `app/join/_components/SurveyQuestion.tsx` | 入会アンケートの 1 問。選択肢を高さ 44px 以上のチップで 2 列に並べ、選んだものはインク色の枠と塗りの目印で示す。選び方（`rule`）は単一選択・複数選択・上限（`max`）・他と同時に選べない選択肢（`exclusive`）を指定できる。「その他」の入力欄は選んだときだけ開く |
+| `app/join/form/_components/ProvisionalSurveyStep.tsx` | 仮入会のアンケート（任意の 4 問）。在学生・入学予定者のフォームで共用する。ステップ表示は同じ階層の `ProvisionalStep.tsx`（`ProvisionalStepProvider` / `ProvisionalStepLabel`）で切り替える |
 | `components/forms/DepartmentCombobox.tsx` | 入力した文字で候補を絞り込む学部学科の入力欄。学生番号から絞り込めるフォームでは `DepartmentSelect.tsx` を使う |

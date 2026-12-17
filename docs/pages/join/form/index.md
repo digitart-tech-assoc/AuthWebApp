@@ -69,6 +69,7 @@ UI 刷新済みの画面です（[UI 設計方針](../../../frontend/ui-design-p
 ## 備考
 
 - `/join` からのリンクには `?mode=temporary` が付くが、このページでは使わない
+- URL に `?s=...`（流入元。QR コードなど）が付いていたら、`join/_components/SrcCapture.tsx` が最初の値だけ（`/join` で保存済みならそちら）を `sessionStorage`（`digitart:join-src`）に保存する。値は小文字にし、英数字と `_` 以外を除いて 64 文字までにする。保存した値は仮入会の申請で `metadata.src` として送る（#309）
 - 不明点はお問い合わせページへ案内
 - バグ報告も推奨（フィードバック窓口）
 

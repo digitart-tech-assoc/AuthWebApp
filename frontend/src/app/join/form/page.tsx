@@ -5,6 +5,7 @@ import Link from "next/link";
 import SiteShell from "@/components/site/SiteShell";
 import { textLink } from "@/components/site/siteStyles";
 import CategorySelect from "./_components/CategorySelect";
+import SrcCapture from "@/app/join/_components/SrcCapture";
 
 export const metadata: Metadata = {
   title: "仮入会の区分選択 | Digitart サークル認証システム",
@@ -14,6 +15,7 @@ export default function JoinFormSelectionPage() {
   // 配下の未刷新の画面に影響しないよう、layout ではなくこのページで共通の枠を表示する
   return (
     <SiteShell current="join">
+      <SrcCapture />
       <main className="mx-auto flex w-full max-w-6xl flex-col gap-7 px-6 pt-12 pb-18">
         <div className="flex flex-col gap-2.5">
           <h1 className="text-3xl leading-snug font-bold">仮入会</h1>
