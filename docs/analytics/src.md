@@ -1,8 +1,8 @@
 # 流入元パラメータ（`src`）の運用
 
-新歓のビラ・SNS 投稿・QR コードなどから入会ページに来た人の流入元を数えるため、URL に `?src=<コード>` を付けます。仕組みは [仮入会フォームの仕様](../pages/join/index.md#備考) と [API 仕様](../api/v1/join.md#アンケートの回答と流入元metadatasurvey--metadatasrc) を参照してください。
+新歓のビラ・SNS 投稿・QR コードなどから入会ページに来た人の流入元を数えるため、URL に `?s=<コード>` を付けます（パラメータ名も、何を計測しているか分かりにくいよう `s` にしています）。仕組みは [仮入会フォームの仕様](../pages/join/index.md#備考) と [API 仕様](../api/v1/join.md#アンケートの回答と流入元metadatasurvey--metadatasrc) を参照してください。
 
-- `/join` か `/join/form`（または各フォームのページ）に `?src=` を付けて来ると、**最初の値**がブラウザのタブ（`sessionStorage`）に保存され、仮入会の申請時に `join_requests.metadata.src` として送られます。
+- `/join` か `/join/form`（または各フォームのページ）に `?s=` を付けて来ると、**最初の値**がブラウザのタブ（`sessionStorage`）に保存され、仮入会の申請時に `join_requests.metadata.src` として送られます。
 - コードは URL に表示されるため、**見ただけでは意味が分からない数字**にします。意味は下の対応表で管理します。
 
 ---
@@ -62,8 +62,8 @@
 
 1. 上の表で、同じキャンパス・媒体の最後の通し番号を確認し、次の番号でコードを決める。
 2. 「発行済みコードの一覧」に 1 行追加する（PR で追加する）。
-3. URL を作る: `https://auth.digitart.jp/join?src=<コード>`
-   - 特定のフォームに直接案内する場合は `https://auth.digitart.jp/join/form/aoyama-student?src=<コード>` のようにしてもよい。
+3. URL を作る: `https://auth.digitart.jp/join?s=<コード>`
+   - 特定のフォームに直接案内する場合は `https://auth.digitart.jp/join/form/aoyama-student?s=<コード>` のようにしてもよい。
 4. QR コードを作る場合は、上の URL をそのまま QR コードにする。印刷前に、スマートフォンで読み取ってページが開くことを確認する。
 
 ## 注意点
