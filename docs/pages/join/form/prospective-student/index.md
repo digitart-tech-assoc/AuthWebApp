@@ -61,7 +61,7 @@ UI 刷新済みの画面です（[UI 設計方針](../../../../frontend/ui-desig
 
 - 全問任意。「回答せずに進む」は `skipped: true` として送る。「その他」を選んだ設問は記入（200 文字以内）するまで「回答して認証コードを送信」を押せない
 - 「← 戻る」で入力画面に戻っても、入力とアンケートの回答は残る。認証モーダルを閉じるとアンケートに戻る
-- 回答は `metadata.survey`、流入元（URL の `?src=`）は `metadata.src` として送る。形式は [API 仕様](../../../../api/v1/join.md#アンケートの回答と流入元metadatasurvey--metadatasrc) を参照
+- 回答は `metadata.survey`、流入元（URL の `?s=`）は `metadata.src` として送る。形式は [API 仕様](../../../../api/v1/join.md#アンケートの回答と流入元metadatasurvey--metadatasrc) を参照
 
 ### 学部学科の入力（`components/forms/DepartmentCombobox.tsx`）
 - 候補は本入会フォームと同じ一覧（`lib/validation.ts` の `ALL_DEPARTMENTS`）。学生番号がまだないため、入力した文字で絞り込む

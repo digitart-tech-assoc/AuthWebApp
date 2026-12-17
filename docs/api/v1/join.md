@@ -42,13 +42,13 @@
 * `metadata`: `join_requests` に専用カラムがないフォーム固有の項目を入れ、`join_requests.metadata`（JSONB）に保存する。省略時は `{}`。
   * `prospective-student`: `year`（入学予定年度、整数）。**必須**。`department`（学部学科）。フォームでは必須だが、Backend では検証しない。
   * `aoyama-student`: `student_id`（学生番号）
-  * 両フォーム共通（任意）: `survey`（仮入会のアンケートの回答）、`src`（流入元。QR コードなどの URL の `?src=` の値）。下の「アンケートの回答と流入元」を参照。
+  * 両フォーム共通（任意）: `survey`（仮入会のアンケートの回答）、`src`（流入元。QR コードなどの URL の `?s=` の値）。下の「アンケートの回答と流入元」を参照。
 
 #### アンケートの回答と流入元（`metadata.survey` / `metadata.src`）
 
 Backend（`app/services/provisional_survey.py` の `sanitize_join_metadata`）で検証し、**不正な場合はその項目だけを捨てて申請は受け付ける**（エラーにはしない）。捨てたときは理由だけを warning ログに出し、回答の内容は出さない。
 
-* `src`: `^[a-z0-9_]{1,64}$` に一致する文字列。Frontend は URL の値を小文字にし、英数字と `_` 以外を除いてから送る（最初に開いたときの値を `sessionStorage` に保持する）。
+* `src`: `^[a-z0-9_]{1,64}$` に一致する文字列。Frontend は URL の `?s=` の値を小文字にし、英数字と `_` 以外を除いてから送る（最初に開いたときの値を `sessionStorage` に保持する）。
 * `survey`: 次の 10 項目をすべて持つオブジェクト（過不足があれば捨てる）。
 
   | 項目 | 型 | 内容 |
