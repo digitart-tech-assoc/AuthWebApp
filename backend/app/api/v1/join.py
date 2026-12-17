@@ -24,6 +24,7 @@ from app.core.rate_limit import SlidingWindowRateLimiter, enforce_rate_limit, ge
 from app.db import repository
 from app.services.brevo_client import BrevoClient
 from app.services.discord_client import create_channel_invite
+from app.services.provisional_survey import sanitize_join_metadata
 from app.utils.otp import generate_otp_code, hash_otp_code
 
 logger = logging.getLogger(__name__)
@@ -113,6 +114,9 @@ async def request_otp(req: JoinRequestCreate, request: Request) -> JoinRequestRe
 		if not isinstance(year, int) or isinstance(year, bool):
 			raise HTTPException(status_code=400, detail="metadata.year is required for prospective-student")
 
+	# アンケートの回答（metadata.survey）と流入元（metadata.src）は、不正なら捨てて申請は通す（#309）
+	metadata = sanitize_join_metadata(req.metadata)
+
 	# メールアドレス形式チェック（Pydantic EmailStr で既に検証）
 
 	client_ip = get_client_ip(request)
@@ -126,7 +130,7 @@ async def request_otp(req: JoinRequestCreate, request: Request) -> JoinRequestRe
 			email=req.email,
 			name=req.name,
 			form_type=req.form_type,
-			metadata=req.metadata,
+			metadata=metadata,
 		)
 	except ValueError:
 		# 例外メッセージには申請者のメールアドレスが含まれるため、レスポンスには固定文言だけを返す
