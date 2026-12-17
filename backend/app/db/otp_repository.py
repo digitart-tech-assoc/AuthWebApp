@@ -10,7 +10,21 @@ from uuid import uuid4
 from app.core.config import OTP_EXPIRY_MINUTES, OTP_LOCK_TIMEOUT_MS, OTP_MAX_ATTEMPTS
 from app.core.exceptions import OTPTooManyAttemptsError, OTPVerificationBusyError
 from app.db.connection import _connect, _log_db_access, limit_lock_wait
+from app.services.join_metadata import PENDING_APPLICATION_KEY, merge_join_metadata
 from app.utils.otp import verify_otp_code
+
+
+def _join_request_dict(row: tuple) -> dict[str, Any]:
+	return {
+		"id": row[0],
+		"email": row[1],
+		"name": row[2],
+		"form_type": row[3],
+		"status": row[4],
+		"metadata": row[5],
+		"created_at": row[6].isoformat() if row[6] else None,
+		"updated_at": row[7].isoformat() if row[7] else None,
+	}
 
 
 def create_join_request(
@@ -27,6 +41,12 @@ def create_join_request(
 		form_type: "prospective-student" or "contact"
 		metadata: form-specific data (year, etc.)
 
+	同じメールアドレスの申請があるとき（#306）:
+	- 未認証（pending / failed）: 申請内容を合わせて更新する（新しい値を優先し、空なら古い値を残す）
+	- 認証済み（verified）: 申請内容は変えず、新しい内容を metadata.pending_application に置く。
+	  認証に成功したときだけ verify_otp が反映する（招待リンクの取り直しのための再申請を受け付ける）
+	- それ以外（completed 等）: ValueError
+
 	Returns:
 		{"id": "...", "email": "...", "status": "pending", ...}
 
@@ -40,16 +60,16 @@ def create_join_request(
 	with _connect() as conn:
 		with conn.cursor() as cur:
 			try:
-				# まず既存レコードを確認する
+				# まず既存レコードを確認する（同じメールアドレスの同時の申請・認証と競合しないよう行をロックする）
 				cur.execute(
-					"SELECT id, status, name, form_type, metadata, created_at, updated_at FROM join_requests WHERE email = %s",
+					"SELECT id, status, metadata FROM join_requests WHERE email = %s FOR UPDATE",
 					(email,)
 				)
 				existing = cur.fetchone()
 				if existing:
-					existing_id, existing_status = existing[0], existing[1]
-					# pending/failed の場合は既存レコードを更新して再利用する
+					existing_id, existing_status, existing_metadata = existing
 					if existing_status in ("pending", "failed"):
+						# 未認証なら申請内容を合わせて更新し、再利用する
 						cur.execute(
 							"""
 							UPDATE join_requests
@@ -57,24 +77,38 @@ def create_join_request(
 							WHERE id = %s
 							RETURNING id, email, name, form_type, status, metadata, created_at, updated_at
 							""",
-							(name, form_type, json.dumps(metadata or {}), existing_id),
+							(
+								name,
+								form_type,
+								json.dumps(merge_join_metadata(existing_metadata, metadata), ensure_ascii=False),
+								existing_id,
+							),
 						)
-						row = cur.fetchone()
-						if row is None:
-							raise RuntimeError("Failed to update existing join request")
-						conn.commit()
-						return {
-							"id": row[0],
-							"email": row[1],
-							"name": row[2],
-							"form_type": row[3],
-							"status": row[4],
-							"metadata": row[5],
-							"created_at": row[6].isoformat() if row[6] else None,
-							"updated_at": row[7].isoformat() if row[7] else None,
+					elif existing_status == "verified":
+						# 認証済みなら、認証に成功するまで申請内容は変えない（新しい内容は認証後に verify_otp が反映する）
+						pending_metadata = dict(existing_metadata or {})
+						pending_metadata[PENDING_APPLICATION_KEY] = {
+							"name": name,
+							"form_type": form_type,
+							"metadata": metadata or {},
 						}
-					# verified/completed 等は既存登録として扱いエラーを返す
-					raise ValueError(f"Email {email} already registered")
+						cur.execute(
+							"""
+							UPDATE join_requests
+							SET metadata = %s, updated_at = now()
+							WHERE id = %s
+							RETURNING id, email, name, form_type, status, metadata, created_at, updated_at
+							""",
+							(json.dumps(pending_metadata, ensure_ascii=False), existing_id),
+						)
+					else:
+						# completed 等は既存登録として扱いエラーを返す
+						raise ValueError(f"Email {email} already registered")
+					row = cur.fetchone()
+					if row is None:
+						raise RuntimeError("Failed to update existing join request")
+					conn.commit()
+					return _join_request_dict(row)
 
 				# 存在しなければ新規挿入
 				cur.execute(
@@ -89,16 +123,7 @@ def create_join_request(
 				if row is None:
 					raise RuntimeError("Failed to create join request")
 				conn.commit()
-				return {
-					"id": row[0],
-					"email": row[1],
-					"name": row[2],
-					"form_type": row[3],
-					"status": row[4],
-					"metadata": row[5],
-					"created_at": row[6].isoformat() if row[6] else None,
-					"updated_at": row[7].isoformat() if row[7] else None,
-				}
+				return _join_request_dict(row)
 			except Exception as e:
 				conn.rollback()
 				if "unique" in str(e).lower():
@@ -227,8 +252,46 @@ def verify_otp(join_request_id: str, code_plain: str) -> bool:
 				""",
 				(otp_id,),
 			)
+			# 同じトランザクションで申請を認証済みにする（#306）。
+			# 認証済みの申請への再申請なら、置いておいた新しい申請内容をここで反映する
+			_mark_join_request_verified(cur, join_request_id)
 			conn.commit()
 			return True
+
+
+def _mark_join_request_verified(cur: Any, join_request_id: str) -> None:
+	cur.execute("SELECT metadata FROM join_requests WHERE id = %s FOR UPDATE", (join_request_id,))
+	row = cur.fetchone()
+	if row is None:
+		return
+	metadata = row[0] if isinstance(row[0], dict) else {}
+	pending = metadata.get(PENDING_APPLICATION_KEY)
+	# completed（本入会まで済んだ等）は verified に戻さない
+	if isinstance(pending, dict):
+		cur.execute(
+			"""
+			UPDATE join_requests
+			SET name = %s, form_type = %s, metadata = %s,
+				status = CASE WHEN status = 'completed' THEN status ELSE 'verified' END,
+				updated_at = now()
+			WHERE id = %s
+			""",
+			(
+				pending.get("name"),
+				pending.get("form_type"),
+				json.dumps(merge_join_metadata(metadata, pending.get("metadata")), ensure_ascii=False),
+				join_request_id,
+			),
+		)
+	else:
+		cur.execute(
+			"""
+			UPDATE join_requests
+			SET status = CASE WHEN status = 'completed' THEN status ELSE 'verified' END, updated_at = now()
+			WHERE id = %s
+			""",
+			(join_request_id,),
+		)
 
 
 def get_join_request(join_request_id: str) -> dict[str, Any] | None:
@@ -246,16 +309,7 @@ def get_join_request(join_request_id: str) -> dict[str, Any] | None:
 			row = cur.fetchone()
 			if row is None:
 				return None
-			return {
-				"id": row[0],
-				"email": row[1],
-				"name": row[2],
-				"form_type": row[3],
-				"status": row[4],
-				"metadata": row[5],
-				"created_at": row[6].isoformat() if row[6] else None,
-				"updated_at": row[7].isoformat() if row[7] else None,
-			}
+			return _join_request_dict(row)
 
 
 def save_member_survey_response(
