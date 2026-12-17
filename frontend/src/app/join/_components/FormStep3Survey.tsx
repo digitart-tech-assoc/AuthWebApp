@@ -3,7 +3,8 @@
 import { useState } from "react";
 import PrivacyConsentNotice from "@/components/site/PrivacyConsentNotice";
 import { btnPrimary, btnSecondary, formActions, panel, panelTitle } from "@/components/site/siteStyles";
-import SurveyQuestion from "./SurveyQuestion";
+import SurveyQuestion, { OTHER } from "./SurveyQuestion";
+import type { SelectionRule } from "./surveySelection";
 
 import type { SurveyAnswers } from "@/types/join";
 
@@ -41,6 +42,9 @@ const OPTIONS_FIELDS = [
   "その他",
 ];
 
+const MULTIPLE: SelectionRule = { mode: "multiple" };
+const SINGLE: SelectionRule = { mode: "single" };
+
 const OPTIONS_MOTIVATION = [
   "スキルアップ・学習",
   "同じ興味を持つメンバーとの交流",
@@ -64,26 +68,29 @@ export default function FormStep3Survey({ onBack, onComplete }: Props) {
     motivations_other: "",
   });
 
-  const toggleMulti = (key: keyof SurveyAnswers, value: string) => {
-    setAnswers((prev) => {
-      const arr = (prev[key] as unknown as string[]) || [];
-      const exists = arr.includes(value);
-      const next = exists ? arr.filter((v) => v !== value) : [...arr, value];
-      return { ...prev, [key]: next } as SurveyAnswers;
-    });
-  };
+  const discordInvite = answers.discord_invite_source ? [answers.discord_invite_source] : [];
 
-  const digitartOtherMissing = answers.digitart_channels.includes("その他") && answers.digitart_channels_other.trim() === "";
-  const circleOtherMissing = answers.circle_search_channels.includes("その他") && answers.circle_search_other.trim() === "";
-  const discordOtherMissing = answers.discord_invite_source === "その他" && answers.discord_invite_other.trim() === "";
-  const fieldsOtherMissing = answers.interested_fields.includes("その他") && answers.interested_fields_other.trim() === "";
-  const motivationsOtherMissing = answers.motivations.includes("その他") && answers.motivations_other.trim() === "";
+  const otherMissing = (selected: readonly string[], other: string) => selected.includes(OTHER) && other.trim() === "";
+  const digitartOtherMissing = otherMissing(answers.digitart_channels, answers.digitart_channels_other);
+  const circleOtherMissing = otherMissing(answers.circle_search_channels, answers.circle_search_other);
+  const discordOtherMissing = otherMissing(discordInvite, answers.discord_invite_other);
+  const fieldsOtherMissing = otherMissing(answers.interested_fields, answers.interested_fields_other);
+  const motivationsOtherMissing = otherMissing(answers.motivations, answers.motivations_other);
 
   const hasOtherErrors = digitartOtherMissing || circleOtherMissing || discordOtherMissing || fieldsOtherMissing || motivationsOtherMissing;
 
   const handleNext = () => {
     if (hasOtherErrors) return;
-    onComplete(answers);
+    // 「その他」の入力欄は選んだときだけ表示する。選択を外した後に残った記入は送らない
+    const otherIfSelected = (selected: readonly string[], other: string) => (selected.includes(OTHER) ? other : "");
+    onComplete({
+      ...answers,
+      digitart_channels_other: otherIfSelected(answers.digitart_channels, answers.digitart_channels_other),
+      circle_search_other: otherIfSelected(answers.circle_search_channels, answers.circle_search_other),
+      discord_invite_other: otherIfSelected(discordInvite, answers.discord_invite_other),
+      interested_fields_other: otherIfSelected(answers.interested_fields, answers.interested_fields_other),
+      motivations_other: otherIfSelected(answers.motivations, answers.motivations_other),
+    });
   };
 
   return (
@@ -91,61 +98,61 @@ export default function FormStep3Survey({ onBack, onComplete }: Props) {
       <h2 className={panelTitle}>アンケート</h2>
 
       <SurveyQuestion
-        type="checkbox"
         name="digitart_channels"
         title="1. Digitartの認知経路"
-        description="Digitartをどのようにして知りましたか？(複数選択可)"
+        description="Digitartをどのようにして知りましたか？"
         options={OPTIONS_A}
-        isSelected={(opt) => answers.digitart_channels.includes(opt)}
-        onSelect={(opt) => toggleMulti("digitart_channels", opt)}
+        rule={MULTIPLE}
+        value={answers.digitart_channels}
+        onChange={(next) => setAnswers({ ...answers, digitart_channels: next })}
         other={answers.digitart_channels_other}
         onOtherChange={(value) => setAnswers({ ...answers, digitart_channels_other: value })}
         otherMissing={digitartOtherMissing}
       />
       <SurveyQuestion
-        type="checkbox"
         name="circle_search_channels"
         title="2. サークルの認知経路"
-        description="サークルを探す際になにを使いましたか？(複数選択可)"
+        description="サークルを探す際になにを使いましたか？"
         options={OPTIONS_A}
-        isSelected={(opt) => answers.circle_search_channels.includes(opt)}
-        onSelect={(opt) => toggleMulti("circle_search_channels", opt)}
+        rule={MULTIPLE}
+        value={answers.circle_search_channels}
+        onChange={(next) => setAnswers({ ...answers, circle_search_channels: next })}
         other={answers.circle_search_other}
         onOtherChange={(value) => setAnswers({ ...answers, circle_search_other: value })}
         otherMissing={circleOtherMissing}
       />
       <SurveyQuestion
-        type="radio"
         name="discord_invite_source"
         title="3. Discordへの参加経路"
         description="Discordサーバーの招待はどこでもらいましたか？"
         options={OPTIONS_DISCORD}
-        isSelected={(opt) => answers.discord_invite_source === opt}
-        onSelect={(opt) => setAnswers({ ...answers, discord_invite_source: opt })}
+        rule={SINGLE}
+        value={discordInvite}
+        onChange={(next) => setAnswers({ ...answers, discord_invite_source: next[0] ?? null })}
         other={answers.discord_invite_other}
         onOtherChange={(value) => setAnswers({ ...answers, discord_invite_other: value })}
         otherMissing={discordOtherMissing}
       />
       <SurveyQuestion
-        type="checkbox"
         name="interested_fields"
         title="4. 希望する活動分野"
-        description="主に興味のある活動分野はなんですか？(複数選択可)"
+        description="主に興味のある活動分野はなんですか？"
         options={OPTIONS_FIELDS}
-        isSelected={(opt) => answers.interested_fields.includes(opt)}
-        onSelect={(opt) => toggleMulti("interested_fields", opt)}
+        rule={MULTIPLE}
+        value={answers.interested_fields}
+        onChange={(next) => setAnswers({ ...answers, interested_fields: next })}
         other={answers.interested_fields_other}
         onOtherChange={(value) => setAnswers({ ...answers, interested_fields_other: value })}
         otherMissing={fieldsOtherMissing}
       />
       <SurveyQuestion
-        type="checkbox"
         name="motivations"
         title="5. 活動目的"
-        description="当サークルに参加する主な目的は何ですか？(複数選択可)"
+        description="当サークルに参加する主な目的は何ですか？"
         options={OPTIONS_MOTIVATION}
-        isSelected={(opt) => answers.motivations.includes(opt)}
-        onSelect={(opt) => toggleMulti("motivations", opt)}
+        rule={MULTIPLE}
+        value={answers.motivations}
+        onChange={(next) => setAnswers({ ...answers, motivations: next })}
         other={answers.motivations_other}
         onOtherChange={(value) => setAnswers({ ...answers, motivations_other: value })}
         otherMissing={motivationsOtherMissing}
