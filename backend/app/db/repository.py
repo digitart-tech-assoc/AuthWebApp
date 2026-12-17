@@ -78,6 +78,8 @@ from app.db.membership_repository import (
 from app.db.otp_repository import (
 	create_join_request,
 	create_otp_code,
+	find_join_request_by_email,
+	find_prospective_join_requests_by_department,
 	get_join_request,
 	save_member_survey_response,
 	verify_otp,
@@ -138,6 +140,8 @@ __all__ = [
 	"create_join_request",
 	"create_otp_code",
 	"verify_otp",
+	"find_join_request_by_email",
+	"find_prospective_join_requests_by_department",
 	"get_join_request",
 	"save_member_survey_response",
 	"create_otp_record",

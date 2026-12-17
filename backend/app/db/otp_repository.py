@@ -262,45 +262,78 @@ def save_member_survey_response(
 	profile_id: str | None,
 	student_number: str,
 	join_request_id: str | None,
-	payload: dict[str, Any],
+	*,
+	survey_version: str,
+	match_method: str,
+	answers: dict[str, Any],
 ) -> dict[str, Any]:
-	"""Save a member survey response into member_survey_responses.
+	"""本入会アンケートの回答を member_survey_responses に保存する（#310）。
 
+	回答は設問キーごとの JSONB（answers）に入れ、版（survey_version）で設問の定義を区別する。
+	2026 年度の設問ごとの列は使わず、既定値（空配列・NULL）のままにする。
 	Returns the newly created record metadata.
 	"""
-	_log_db_access("save_member_survey_response", {"profile_id": profile_id, "join_request_id": join_request_id})
+	_log_db_access(
+		"save_member_survey_response",
+		{"profile_id": profile_id, "join_request_id": join_request_id, "match_method": match_method},
+	)
 	with _connect() as conn:
 		with conn.cursor() as cur:
 			cur.execute(
 				"""
 				INSERT INTO member_survey_responses (
 					profile_id, student_number, join_request_id,
-					digitart_channels, digitart_channels_other,
-					circle_search_channels, circle_search_other,
-					discord_invite_source, discord_invite_other,
-					interested_fields, interested_fields_other,
-					motivations, motivations_other,
-					raw_payload, created_at, updated_at
-				) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now(), now())
+					survey_version, match_method, answers,
+					created_at, updated_at
+				) VALUES (%s, %s, %s, %s, %s, %s, now(), now())
 				RETURNING id, created_at
 				""",
 				(
 					profile_id,
 					student_number,
 					join_request_id,
-					json.dumps(payload.get("digitart_channels", []), ensure_ascii=False),
-					payload.get("digitart_channels_other"),
-					json.dumps(payload.get("circle_search_channels", []), ensure_ascii=False),
-					payload.get("circle_search_other"),
-					payload.get("discord_invite_source"),
-					payload.get("discord_invite_other"),
-					json.dumps(payload.get("interested_fields", []), ensure_ascii=False),
-					payload.get("interested_fields_other"),
-					json.dumps(payload.get("motivations", []), ensure_ascii=False),
-					payload.get("motivations_other"),
-					json.dumps(payload.get("raw_payload", payload), ensure_ascii=False),
+					survey_version,
+					match_method,
+					json.dumps(answers, ensure_ascii=False),
 				),
 			)
 			row = cur.fetchone()
 			conn.commit()
 			return {"id": row[0], "created_at": row[1].isoformat() if row[1] else None}
+
+
+def find_join_request_by_email(email: str) -> dict[str, Any] | None:
+	"""メールアドレス（大文字・小文字を区別しない）が一致する仮入会の申請の id と metadata を返す（#310 の照合用）"""
+	# メールアドレスは個人情報のためログに出さない
+	_log_db_access("find_join_request_by_email", {})
+	with _connect() as conn:
+		with conn.cursor() as cur:
+			cur.execute(
+				"""
+				SELECT id, metadata FROM join_requests
+				WHERE lower(email) = lower(%s)
+				ORDER BY created_at DESC
+				LIMIT 1
+				""",
+				(email,),
+			)
+			row = cur.fetchone()
+			if not row:
+				return None
+			return {"id": row[0], "metadata": row[1]}
+
+
+def find_prospective_join_requests_by_department(department: str) -> list[dict[str, Any]]:
+	"""学部学科が一致する入学予定者の仮入会の申請の id・氏名・metadata を返す（#310 の照合用。氏名の比較は呼び出し側で行う）"""
+	# 学部学科・氏名は個人に結びつくためログに出さない
+	_log_db_access("find_prospective_join_requests_by_department", {})
+	with _connect() as conn:
+		with conn.cursor() as cur:
+			cur.execute(
+				"""
+				SELECT id, name, metadata FROM join_requests
+				WHERE form_type = 'prospective-student' AND metadata->>'department' = %s
+				""",
+				(department,),
+			)
+			return [{"id": row[0], "name": row[1], "metadata": row[2]} for row in cur.fetchall()]

@@ -9,6 +9,7 @@ from app.api.v1 import join as join_api
 from app.api.v1 import student as student_api
 from app.api.v1 import survey as survey_api
 from app.db.student_repository import OTPVerificationResult, PromotionResult
+from app.services.member_survey import ANSWER_KEYS
 from tests.request_factory import TEST_AUDIT, make_request
 
 PRINCIPAL = {"discord_id": "test-discord-id"}
@@ -203,6 +204,25 @@ async def test_student_create_profile_offloads_db_access(monkeypatch, recorder, 
 
 # ==================== survey ====================
 
+def _survey_request():
+	return survey_api.SurveyRequest(
+		version="2027-v1",
+		student_number="10000000",
+		name="見本 太郎",
+		department="見本学部 見本学科",
+		answers=dict.fromkeys(ANSWER_KEYS),
+	)
+
+
+def _fake_survey_lookups(monkeypatch, recorder):
+	monkeypatch.setattr(survey_api.repository, "find_join_request_by_email", recorder.fake("find_join_request_by_email"))
+	monkeypatch.setattr(
+		survey_api.repository,
+		"find_prospective_join_requests_by_department",
+		recorder.fake("find_prospective_join_requests_by_department", []),
+	)
+
+
 @pytest.mark.asyncio
 async def test_survey_offloads_db_access(monkeypatch, recorder):
 	monkeypatch.setattr(
@@ -215,13 +235,19 @@ async def test_survey_offloads_db_access(monkeypatch, recorder):
 		"save_member_survey_response",
 		recorder.fake("save_member_survey_response", {"id": 1, "created_at": None}),
 	)
+	_fake_survey_lookups(monkeypatch, recorder)
 
-	response = await survey_api.submit_survey(survey_api.SurveyRequest(), principal=PRINCIPAL)
+	response = await survey_api.submit_survey(_survey_request(), principal=PRINCIPAL)
 
 	assert response.id == 1
 	recorder.assert_offloaded(
 		threading.get_ident(),
-		["get_student_profile", "save_member_survey_response"],
+		[
+			"find_join_request_by_email",
+			"find_prospective_join_requests_by_department",
+			"get_student_profile",
+			"save_member_survey_response",
+		],
 	)
 
 
@@ -233,12 +259,18 @@ async def test_survey_returns_500_when_save_fails(monkeypatch, recorder):
 		"save_member_survey_response",
 		recorder.fake("save_member_survey_response", error=RuntimeError("db error")),
 	)
+	_fake_survey_lookups(monkeypatch, recorder)
 
 	with pytest.raises(HTTPException) as error:
-		await survey_api.submit_survey(survey_api.SurveyRequest(), principal=PRINCIPAL)
+		await survey_api.submit_survey(_survey_request(), principal=PRINCIPAL)
 
 	assert error.value.status_code == 500
 	recorder.assert_offloaded(
 		threading.get_ident(),
-		["get_student_profile", "save_member_survey_response"],
+		[
+			"find_join_request_by_email",
+			"find_prospective_join_requests_by_department",
+			"get_student_profile",
+			"save_member_survey_response",
+		],
 	)
