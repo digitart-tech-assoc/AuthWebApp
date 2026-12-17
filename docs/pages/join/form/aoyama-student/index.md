@@ -57,7 +57,7 @@ UI 刷新済みの画面です（[UI 設計方針](../../../../frontend/ui-desig
 
 - 全問任意。「回答せずに進む」は `skipped: true` として送る。「その他」を選んだ設問は記入（200 文字以内）するまで「回答して認証コードを送信」を押せない
 - 「← 戻る」で入力画面に戻っても、入力とアンケートの回答は残る。認証モーダルを閉じるとアンケートに戻る
-- 回答は `metadata.survey`、流入元（URL の `?src=`）は `metadata.src` として送る。形式は [API 仕様](../../../../api/v1/join.md#アンケートの回答と流入元metadatasurvey--metadatasrc) を参照
+- 回答は `metadata.survey`、流入元（URL の `?s=`）は `metadata.src` として送る。形式は [API 仕様](../../../../api/v1/join.md#アンケートの回答と流入元metadatasurvey--metadatasrc) を参照
 
 ### 学生番号からのメール導出仕様 (`buildAoyamaEmail`)
 - 先頭文字変換: `1 → a`, `2 → b`, `3 → c`, `4 → d`, `S/s → s`

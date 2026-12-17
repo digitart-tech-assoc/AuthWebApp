@@ -1,6 +1,6 @@
 "use client";
 
-// 役割: ページを開いたときの ?src= を sessionStorage に保存する（画面には何も表示しない）
+// 役割: ページを開いたときの ?s=（流入元）を sessionStorage に保存する（画面には何も表示しない）
 
 import { useEffect } from "react";
 import { captureSrc } from "./joinSource";
