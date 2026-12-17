@@ -1,5 +1,5 @@
 // 役割: 流入元パラメータ（?src=）を受け取り、仮入会の申請まで引き継ぐ（#309）
-// 命名規則は docs で定義する（#311）。ここでは値を固定せず、形だけをそろえる
+// コードの形式と対応表は docs/analytics/src.md で定義する。ここでは値を固定せず、形だけをそろえる
 
 export const SRC_STORAGE_KEY = "digitart:join-src";
 export const SRC_MAX_LENGTH = 64;
