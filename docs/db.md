@@ -306,6 +306,9 @@ CREATE INDEX idx_join_requests_email ON join_requests (email);
 CREATE INDEX idx_join_requests_status ON join_requests (status);
 ```
 
+* `status`: 申請時は `pending`。OTP の認証に成功すると `verified` にする。
+* `metadata.pending_application`: 認証済みの申請に同じメールアドレスから再申請があったとき、認証されるまで新しい申請内容（`{name, form_type, metadata}`）を置いておく。認証に成功すると反映して消す（[join.md](api/v1/join.md#同じメールアドレスからの再申請)）。
+
 ### `otp_codes`
 `join_requests` に紐づくメール認証用のワンタイムパスワード（OTP）。
 

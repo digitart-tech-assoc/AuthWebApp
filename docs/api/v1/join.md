@@ -42,12 +42,29 @@
 }
 ```
 
+### 同じメールアドレスからの再申請
+`join_requests.email` は一意のため、同じメールアドレスからの申請は既存の申請を使い回し、新しい OTP を送る。扱いは既存の申請の `status` で変わる。
+
+| 既存の `status` | 扱い |
+|---|---|
+| `pending` / `failed`（未認証） | 申請内容をすぐ更新し、`status` を `pending` に戻す |
+| `verified`（認証済み） | 申請内容はまだ変えず、`metadata.pending_application` に `{name, form_type, metadata}` として置く。OTP の認証に成功した時点で反映し、`pending_application` を消す。認証しなければ元の申請内容のまま |
+| `completed` | `409 Conflict` |
+
+認証済みの申請は、そのメールアドレスを持つ本人が認証したものなので、認証していない申請で上書きしない。レスポンスの `status` と `name` は既存の申請の値になる。
+
+申請内容（`metadata`）を更新するときは、キーごとに新しい値を優先し、新しい値が空（`null`・空文字・空の配列）なら古い値を残す。`metadata.survey`（仮入会アンケート）は次のように合わせる。
+
+* 新しい申請でアンケートを答えていない（スキップした、または `survey` がない）場合は、古いアンケートを残す。
+* 古いアンケートがない・スキップしている・版（`version`）が違う場合は、新しいアンケートをそのまま使う。
+* それ以外は設問ごとに、新しい方で答えていない設問だけ古い回答を残す。回答と「その他」の記入はひと組として扱う。
+
 ### エラーレスポンス
 * `400 Bad Request`: 次のいずれかの場合。`detail` に理由が入る。
   * `email` と `confirm_email` が一致しない（`"Emails do not match"`）。
   * `form_type == "prospective-student"` で `metadata.year` が整数でない、または存在しない（`"metadata.year is required for prospective-student"`）。
 * `403 Forbidden`: `form_type == "prospective-student"` で受付期間外の場合。
-* `409 Conflict`: 同じメールアドレスで処理中・完了済みの申請がある場合（`"Email already registered"`）。
+* `409 Conflict`: 同じメールアドレスの申請が `completed` の場合（`"Email already registered"`）。
 * `422 Unprocessable Entity`: リクエストボディの検証に失敗した場合（`name` が上記の制約を満たさない場合を含む）。
 * `429 Too Many Requests`: レート制限の上限に達した場合（`"Too many requests. Please try again later."`）。申請の作成・メール送信は行わない。`Retry-After` ヘッダーに待ち秒数が入る。
 * `500 Internal Server Error`: OTP メールの送信に失敗した場合（`"Failed to send OTP email"`）、またはその他の処理に失敗した場合（`"Internal server error"`）。
@@ -77,6 +94,8 @@
   "discord_invite_url": "https://discord.gg/xxxxxxxxxx"
 }
 ```
+
+認証に成功すると、同じトランザクションで `join_requests.status` を `verified` にする（`completed` のときは変えない）。`metadata.pending_application` があれば、その申請内容もこのとき反映する（[再申請](#同じメールアドレスからの再申請)）。認証に失敗したときは `join_requests` を変えない。
 
 ### エラーレスポンス
 * `400 Bad Request`: 次のいずれかの場合。`detail` は `"Invalid or expired OTP code"`。
