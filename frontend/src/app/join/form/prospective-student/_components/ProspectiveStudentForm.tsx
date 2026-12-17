@@ -4,6 +4,14 @@ import Link from "next/link";
 import { useState } from "react";
 import { CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
 import OTPModal from "@/app/join/_components/OTPModal";
+import { readStoredSrc } from "@/app/join/_components/joinSource";
+import {
+  buildProvisionalSurveyMetadata,
+  emptyProvisionalSurvey,
+  type ProvisionalSurveyMetadata,
+} from "@/app/join/_components/provisionalSurvey";
+import { useProvisionalStep } from "@/app/join/form/_components/ProvisionalStep";
+import ProvisionalSurveyStep from "@/app/join/form/_components/ProvisionalSurveyStep";
 import DepartmentCombobox from "@/components/forms/DepartmentCombobox";
 import FormField, { describedBy, inputClass } from "@/components/forms/FormField";
 import PrivacyConsentNotice from "@/components/site/PrivacyConsentNotice";
@@ -50,6 +58,10 @@ export default function ProspectiveStudentForm({ open }: ProspectiveStudentFormP
   const [confirmEmailTouched, setConfirmEmailTouched] = useState(false);
   const [showOtp, setShowOtp] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [surveyDraft, setSurveyDraft] = useState(emptyProvisionalSurvey);
+  const [survey, setSurvey] = useState<ProvisionalSurveyMetadata | null>(null);
+  const [src, setSrc] = useState<string | null>(null);
+  const { step, setStep } = useProvisionalStep();
 
   const isYearValid = /^[0-9]+$/.test(year);
   const isNameValid = validateFullName(name);
@@ -109,7 +121,19 @@ export default function ProspectiveStudentForm({ open }: ProspectiveStudentFormP
       setFormError("学部学科を選択してください。");
       return;
     }
+    setStep(2);
+  }
+
+  function handleSurveySubmit(skipped: boolean) {
+    setSurvey(buildProvisionalSurveyMetadata(surveyDraft, skipped));
+    setSrc(readStoredSrc());
+    setStep(3);
     setShowOtp(true);
+  }
+
+  function handleOtpClose() {
+    setShowOtp(false);
+    setStep(2);
   }
 
   const emailHint = emailChecking ? (
@@ -126,151 +150,156 @@ export default function ProspectiveStudentForm({ open }: ProspectiveStudentFormP
     <span>認証コードはこのアドレスに届きます。入力後にドメインのメールサーバーを検証します。</span>
   );
 
-  return (
-    <>
-      <form
-        className={`${panel} flex flex-col gap-5.5`}
-        onSubmit={(e) => {
-          e.preventDefault();
-          handleSubmit();
-        }}
-        noValidate
-      >
-        {formError && (
-          <div role="alert" className={alertError}>
-            <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            {formError}
-          </div>
-        )}
-
-        <fieldset disabled={!open} className="flex min-w-0 flex-col gap-5.5 disabled:opacity-60">
-          <legend className="sr-only">基本情報</legend>
-          <div className="grid gap-5.5 sm:grid-cols-2">
-            <FormField
-              id="prospective-year"
-              label="入学予定年度"
-              required
-              hint="半角数字で入力してください（例：2027）。"
-              error={showYearError ? "入学予定年度を半角数字で入力してください（例：2027）" : undefined}
-            >
-              <div className="flex items-center gap-2.5">
-                <input
-                  id="prospective-year"
-                  className={`${inputClass} h-11 max-w-32`}
-                  placeholder="例：2027"
-                  inputMode="numeric"
-                  value={year}
-                  onChange={(e) => setYear(e.target.value)}
-                  onBlur={() => setYearTouched(true)}
-                  required
-                  aria-invalid={showYearError}
-                  aria-describedby={describedBy("prospective-year")}
-                />
-                <span className="shrink-0 text-sm text-slate-700">年度 入学</span>
-              </div>
-            </FormField>
-
-            <FormField
-              id="prospective-name"
-              label="氏名"
-              required
-              hint="姓と名の間に半角スペースを入れてください。"
-              error={showNameError ? nameError(name) : undefined}
-            >
-              <input
-                id="prospective-name"
-                className={`${inputClass} h-11`}
-                placeholder="例：山田 花子"
-                autoComplete="name"
-                value={name}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  setNameTouched(true);
-                }}
-                required
-                aria-invalid={showNameError}
-                aria-describedby={describedBy("prospective-name")}
-              />
-            </FormField>
-          </div>
-
-          <DepartmentCombobox
-            id="prospective-department"
-            value={department}
-            onChange={setDepartment}
-            onBlur={() => setDepartmentTouched(true)}
-            error={departmentTouched && !department ? "学部学科を候補から選んでください" : undefined}
+  if (step !== 1) {
+    return (
+      <>
+        <ProvisionalSurveyStep draft={surveyDraft} onChange={setSurveyDraft} onBack={() => setStep(1)} onSubmit={handleSurveySubmit} />
+        {showOtp && survey && (
+          <OTPModal
+            email={email}
+            name={name}
+            formType="prospective-student"
+            metadata={{ year: Number(year), department, survey, ...(src ? { src } : {}) }}
+            autoSend
+            onClose={handleOtpClose}
           />
+        )}
+      </>
+    );
+  }
 
-          <FormField id="prospective-email" label="メールアドレス" required hint={emailHint} error={emailError}>
-            <input
-              id="prospective-email"
-              type="email"
-              inputMode="email"
-              autoComplete="email"
-              className={`${inputClass} h-11`}
-              placeholder="例：example@mail.com"
-              value={email}
-              onChange={(e) => {
-                setEmail(e.target.value);
-                setEmailExists(null);
-              }}
-              onBlur={() => {
-                setEmailTouched(true);
-                void validateEmail(email);
-              }}
-              required
-              aria-invalid={showEmailFormatError}
-              aria-describedby={describedBy("prospective-email")}
-            />
+  return (
+    <form
+      className={`${panel} flex flex-col gap-5.5`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        handleSubmit();
+      }}
+      noValidate
+    >
+      {formError && (
+        <div role="alert" className={alertError}>
+          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          {formError}
+        </div>
+      )}
+
+      <fieldset disabled={!open} className="flex min-w-0 flex-col gap-5.5 disabled:opacity-60">
+        <legend className="sr-only">基本情報</legend>
+        <div className="grid gap-5.5 sm:grid-cols-2">
+          <FormField
+            id="prospective-year"
+            label="入学予定年度"
+            required
+            hint="半角数字で入力してください（例：2027）。"
+            error={showYearError ? "入学予定年度を半角数字で入力してください（例：2027）" : undefined}
+          >
+            <div className="flex items-center gap-2.5">
+              <input
+                id="prospective-year"
+                className={`${inputClass} h-11 max-w-32`}
+                placeholder="例：2027"
+                inputMode="numeric"
+                value={year}
+                onChange={(e) => setYear(e.target.value)}
+                onBlur={() => setYearTouched(true)}
+                required
+                aria-invalid={showYearError}
+                aria-describedby={describedBy("prospective-year")}
+              />
+              <span className="shrink-0 text-sm text-slate-700">年度 入学</span>
+            </div>
           </FormField>
 
           <FormField
-            id="prospective-email-confirm"
-            label="メールアドレス（確認）"
+            id="prospective-name"
+            label="氏名"
             required
-            hint="上と同じメールアドレスを入力してください。"
-            error={confirmEmailError}
+            hint="姓と名の間に半角スペースを入れてください。"
+            error={showNameError ? nameError(name) : undefined}
           >
             <input
-              id="prospective-email-confirm"
-              type="email"
-              inputMode="email"
-              autoComplete="email"
+              id="prospective-name"
               className={`${inputClass} h-11`}
-              placeholder="確認のため再入力してください"
-              value={confirmEmail}
-              onChange={(e) => setConfirmEmail(e.target.value)}
-              onBlur={() => setConfirmEmailTouched(true)}
+              placeholder="例：山田 花子"
+              autoComplete="name"
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                setNameTouched(true);
+              }}
               required
-              aria-invalid={Boolean(confirmEmailError)}
-              aria-describedby={describedBy("prospective-email-confirm")}
+              aria-invalid={showNameError}
+              aria-describedby={describedBy("prospective-name")}
             />
           </FormField>
-        </fieldset>
-
-        <PrivacyConsentNotice />
-
-        <div className={formActions}>
-          <Link href="/join/form" className={btnSecondary}>
-            区分選択に戻る
-          </Link>
-          <button type="submit" className={btnPrimary} disabled={!open || !isNameValid || !email || !confirmEmail || !isYearValid || !department}>
-            認証コードを送信
-          </button>
         </div>
-      </form>
 
-      {showOtp && (
-        <OTPModal
-          email={email}
-          name={name}
-          formType="prospective-student"
-          metadata={{ year: Number(year), department }}
-          autoSend
-          onClose={() => setShowOtp(false)}
+        <DepartmentCombobox
+          id="prospective-department"
+          value={department}
+          onChange={setDepartment}
+          onBlur={() => setDepartmentTouched(true)}
+          error={departmentTouched && !department ? "学部学科を候補から選んでください" : undefined}
         />
-      )}
-    </>
+
+        <FormField id="prospective-email" label="メールアドレス" required hint={emailHint} error={emailError}>
+          <input
+            id="prospective-email"
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            className={`${inputClass} h-11`}
+            placeholder="例：example@mail.com"
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              setEmailExists(null);
+            }}
+            onBlur={() => {
+              setEmailTouched(true);
+              void validateEmail(email);
+            }}
+            required
+            aria-invalid={showEmailFormatError}
+            aria-describedby={describedBy("prospective-email")}
+          />
+        </FormField>
+
+        <FormField
+          id="prospective-email-confirm"
+          label="メールアドレス（確認）"
+          required
+          hint="上と同じメールアドレスを入力してください。"
+          error={confirmEmailError}
+        >
+          <input
+            id="prospective-email-confirm"
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            className={`${inputClass} h-11`}
+            placeholder="確認のため再入力してください"
+            value={confirmEmail}
+            onChange={(e) => setConfirmEmail(e.target.value)}
+            onBlur={() => setConfirmEmailTouched(true)}
+            required
+            aria-invalid={Boolean(confirmEmailError)}
+            aria-describedby={describedBy("prospective-email-confirm")}
+          />
+        </FormField>
+      </fieldset>
+
+      <PrivacyConsentNotice />
+
+      <div className={formActions}>
+        <Link href="/join/form" className={btnSecondary}>
+          区分選択に戻る
+        </Link>
+        <button type="submit" className={btnPrimary} disabled={!open || !isNameValid || !email || !confirmEmail || !isYearValid || !department}>
+          次へ
+        </button>
+      </div>
+    </form>
   );
 }

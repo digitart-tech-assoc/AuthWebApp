@@ -3,7 +3,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { TriangleAlert } from "lucide-react";
-import StepLabel from "@/components/site/StepLabel";
+import SrcCapture from "@/app/join/_components/SrcCapture";
+import { ProvisionalStepLabel, ProvisionalStepProvider } from "@/app/join/form/_components/ProvisionalStep";
 import { alertCaution, textLink } from "@/components/site/siteStyles";
 import { isProspectiveFormOpen } from "@/lib/join";
 import ProspectiveStudentForm from "./_components/ProspectiveStudentForm";
@@ -49,54 +50,57 @@ export default function ProspectiveStudentFormPage() {
   const open = isProspectiveFormOpen();
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-col gap-7 px-6 pt-12 pb-18">
-      <div className="flex flex-col gap-2.5">
-        <StepLabel current={1} total={2} label="基本情報の入力" />
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-3xl leading-snug font-bold">仮入会フォーム</h1>
-          <span className="rounded-sm border border-slate-400 bg-white px-2 py-0.5 text-xs font-semibold text-slate-700">
-            入学予定者向け
-          </span>
-        </div>
-        <p className="max-w-3xl text-body text-slate-700">
-          学生番号が発行される前の方向けです。ふだん使っているメールアドレスに認証コードを送り、本人確認をします。
-        </p>
-      </div>
-
-      <PeriodNotice open={open} />
-
-      <div className="grid items-start gap-6 lg:grid-cols-3">
-        <div className="min-w-0 lg:col-span-2">
-          <ProspectiveStudentForm open={open} />
+    <ProvisionalStepProvider>
+      <SrcCapture />
+      <main className="mx-auto flex w-full max-w-6xl flex-col gap-7 px-6 pt-12 pb-18">
+        <div className="flex flex-col gap-2.5">
+          <ProvisionalStepLabel />
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-3xl leading-snug font-bold">仮入会フォーム</h1>
+            <span className="rounded-sm border border-slate-400 bg-white px-2 py-0.5 text-xs font-semibold text-slate-700">
+              入学予定者向け
+            </span>
+          </div>
+          <p className="max-w-3xl text-body text-slate-700">
+            学生番号が発行される前の方向けです。ふだん使っているメールアドレスに認証コードを送り、本人確認をします。
+          </p>
         </div>
 
-        <aside
-          className="flex min-w-0 flex-col divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white"
-          aria-label="入学予定者の仮入会について"
-        >
-          <section className="flex flex-col gap-2.5 p-6">
-            <h2 className="text-sm font-bold">入学後の手続き</h2>
-            <p className="text-sm leading-relaxed text-slate-700">
-              入学して学生番号が発行されたら、本入会のときに大学のメール（@aoyama.ac.jp）で改めて本人確認をします。
-            </p>
-          </section>
-          <section className="flex flex-col gap-2.5 p-6">
-            <h2 className="text-sm font-bold">使えるメールアドレス</h2>
-            <p className="text-sm leading-relaxed text-slate-700">
-              ふだん確認できる個人のアドレスを使ってください。高校のアドレスは卒業後に使えなくなることがあります。
-            </p>
-          </section>
-          <section className="flex flex-col gap-2.5 p-6">
-            <h2 className="text-sm font-bold">ご質問・ご連絡</h2>
-            <p className="text-sm leading-relaxed text-slate-700">
-              <Link href="/contact" className={`${textLink} mr-1 text-slate-900`}>
-                お問い合わせフォーム
-              </Link>
-              からお送りください。
-            </p>
-          </section>
-        </aside>
-      </div>
-    </main>
+        <PeriodNotice open={open} />
+
+        <div className="grid items-start gap-6 lg:grid-cols-3">
+          <div className="min-w-0 lg:col-span-2">
+            <ProspectiveStudentForm open={open} />
+          </div>
+
+          <aside
+            className="flex min-w-0 flex-col divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white"
+            aria-label="入学予定者の仮入会について"
+          >
+            <section className="flex flex-col gap-2.5 p-6">
+              <h2 className="text-sm font-bold">入学後の手続き</h2>
+              <p className="text-sm leading-relaxed text-slate-700">
+                入学して学生番号が発行されたら、本入会のときに大学のメール（@aoyama.ac.jp）で改めて本人確認をします。
+              </p>
+            </section>
+            <section className="flex flex-col gap-2.5 p-6">
+              <h2 className="text-sm font-bold">使えるメールアドレス</h2>
+              <p className="text-sm leading-relaxed text-slate-700">
+                ふだん確認できる個人のアドレスを使ってください。高校のアドレスは卒業後に使えなくなることがあります。
+              </p>
+            </section>
+            <section className="flex flex-col gap-2.5 p-6">
+              <h2 className="text-sm font-bold">ご質問・ご連絡</h2>
+              <p className="text-sm leading-relaxed text-slate-700">
+                <Link href="/contact" className={`${textLink} mr-1 text-slate-900`}>
+                  お問い合わせフォーム
+                </Link>
+                からお送りください。
+              </p>
+            </section>
+          </aside>
+        </div>
+      </main>
+    </ProvisionalStepProvider>
   );
 }
