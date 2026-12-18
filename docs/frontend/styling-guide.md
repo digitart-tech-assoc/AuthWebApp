@@ -126,13 +126,11 @@
 
 | クラス | 用途 |
 | :--- | :--- |
-| `animate-fade-in` | モーダル・パネルのオーバーレイ |
-| `animate-fade-in-down` | ステータスバナー、選択バー |
-| `animate-pop-in` | モーダルダイアログ本体 |
-| `animate-slide-in-right` | 右からのスライドインパネル |
-| `animate-slide-up` | 画面下部のフローティングバー |
+| `animate-fade-in` | モーダル・右側のパネル・画面下部のバーの表示（150ms のフェード） |
 
-中央寄せは `transform` ではなく flex（`fixed inset-0 flex items-center justify-center`）や `inset-x-0 mx-auto w-fit` で行う。`transform` による中央寄せは、アニメーションの `transform` に上書きされるため。
+移動や拡大を伴うアニメーションは使わない（[ui-design-policy.md](./ui-design-policy.md) の原則 2）。
+
+中央寄せは `transform` ではなく flex（`fixed inset-0 flex items-center justify-center`）や `inset-x-0 mx-auto w-fit` で行う。
 
 ---
 
@@ -209,7 +207,7 @@
 
 ## 4. 刷新済み画面のトークン
 
-[ui-design-policy.md](./ui-design-policy.md) に沿って刷新した画面（現在は `/contact`、`/join`、`/join/form`、`/join/form/aoyama-student`、`/join/form/prospective-student`、`/join/form/other`、`/join/member`、`/login`、`/members`、`/privacy`、`/profile`）で使うトークンです。Tailwind の標準色・標準サイズで表せない値だけを `globals.css` の `@theme` に定義し、任意値（`[...]`）は使いません。刷新していない画面では使いません。
+[ui-design-policy.md](./ui-design-policy.md) に沿って刷新した画面（現在は `/contact`、`/join`、`/join/form`、`/join/form/aoyama-student`、`/join/form/prospective-student`、`/join/form/other`、`/join/member`、`/login`、`/members`、`/privacy`、`/profile`、`/roles`）で使うトークンです。Tailwind の標準色・標準サイズで表せない値だけを `globals.css` の `@theme` に定義し、任意値（`[...]`）は使いません。刷新していない画面では使いません。
 
 | トークン | クラス例 | 値 | 用途 |
 | :--- | :--- | :--- | :--- |
@@ -232,7 +230,14 @@
 | ボタン・入力欄 | `h-11 rounded-md`（44px・角丸 6px） |
 | バッジ | `rounded-sm`（角丸 4px） |
 | フォーカス | `focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-signal` |
-| 動き | `transition-colors duration-150` と、モーダルの `animate-fade-in` のみ（送信中のスピナーは例外） |
+| 動き | `transition-colors duration-150` と、モーダルなどの `animate-fade-in` のみ（送信中のスピナーと、ドラッグ中の位置の移動は例外） |
+
+操作と形の決まりは次のとおりです。
+
+- **行内コンパクトボタン**: 一覧の行の中の操作ボタンに限り、見た目の高さを 32px（`h-8`）にしてよい。行の高さを 44px 以上（`min-h-11`）にし、ボタンの `::after` を上下に広げて、高さ 44px のタップ領域を確保する。実装は `app/roles/_components/roleStyles.ts` の `btnCompact`・`btnCompactDanger`・`btnIcon`・`btnIconDanger` を参照する。
+- **丸い形を使ってよいもの**: アバター、ロールの色ドット、トグルスイッチの 3 つだけ。アバターと色ドットは Discord の表示に合わせ、トグルスイッチは形で操作の種類を示すため。ロールの色を選ぶ見本はボタンなので、角丸 6px の四角にする。
+- **トグルスイッチ**: オンはインク色、オフは `slate-400` にする。緑は使わない（オンは「確認済み」「安全」ではないため）。タップ領域は 44px 四方にする。
+- **危険な操作**: 削除などは白地に赤い文字と枠（`btnDanger`）にする。行内の「✕」だけは枠を付けない。
 
 刷新済み画面ではルートの旧ヘッダーを `HideOnPath` で隠し、各画面の `layout.tsx` で `components/site/SiteShell.tsx`（ヘッダー・フッター・書体）を表示します。新しく刷新した画面は、ルート `layout.tsx` の `REFRESHED_PATHS` に追加します。配下の画面が各自の `layout.tsx` で `SiteShell` を表示するパス（現在は `/join` と `/join/form`）は、代わりに `REFRESHED_EXACT_PATHS` に追加し、`layout.tsx` ではなくそのページで `SiteShell` を表示します。
 
@@ -240,11 +245,11 @@
 
 | 部品 | 用途 |
 | :--- | :--- |
-| `components/site/siteStyles.ts` | ボタン・リンク・アラート・パネル（`panel`）・ボタン列（`formActions`）のクラス |
+| `components/site/siteStyles.ts` | ボタン（主・副・危険・Discord）・リンク・アラート・パネル（`panel`）・ボタン列（`formActions`）のクラス |
 | `components/site/SiteHeader.tsx` | 共通ヘッダー。現在地は `SiteShell` の `current` で指定する。ログイン中は 2 段目（`MemberBar.tsx`）に、権限に応じた会員向けのナビ（ロール・メンバー管理（管理者のみ）・プロフィール）と自分の権限の表示名（`lib/permissions.ts` の `roleLabel`）を出す。権限がない、または取得できないときは 2 段目を出さない |
 | `components/site/DiscordMark.tsx` | Discord のロゴ。参加・連携の案内に、`siteStyles.ts` の `btnDiscord`（`#5865F2`）と合わせて使う |
 | `app/join/_components/EntryRow.tsx` | 入会手続きの行き先を選ぶ一覧の 1 行（対象者・見出し・説明・ボタン）。主ボタンにするのは一覧に 1 つだけ |
-| `components/site/ModalFrame.tsx` | モーダルの枠（`role="dialog"`・`aria-modal`）。見出しの id を `labelledBy` に渡す。影はモーダルにだけ付け、動きはフェード（`animate-fade-in`）だけにする |
+| `components/site/ModalFrame.tsx` | モーダルの枠（`role="dialog"`・`aria-modal`）。見出しの id を `labelledBy` に渡す。中身の量で高さを変えたくないときは `fixedHeight` を付ける。影はモーダルにだけ付け、動きはフェード（`animate-fade-in`）だけにする |
 | `components/site/StepLabel.tsx` | 手続きのステップ表示（`STEP 01 / 02 · 基本情報の入力`） |
 | `components/forms/FormField.tsx` | 入力欄の枠（ラベル・必須/任意/自動入力・補足・エラー）と入力欄のクラス `inputClass`。バッジ（`FieldBadge`）・エラー（`FieldError`）・ラジオボタンとチェックボックスのクラス（`choiceClass`）は単体でも使える |
 | `app/join/_components/SurveyQuestion.tsx` | 入会アンケートの 1 問。選択肢を高さ 44px 以上のチップで 2 列に並べ、選んだものはインク色の枠と塗りの目印で示す。選び方（`rule`）は単一選択・複数選択・上限（`max`）・他と同時に選べない選択肢（`exclusive`）を指定できる。「その他」の入力欄は選んだときだけ開く |
