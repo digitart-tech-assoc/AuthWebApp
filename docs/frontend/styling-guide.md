@@ -241,7 +241,7 @@
 | 部品 | 用途 |
 | :--- | :--- |
 | `components/site/siteStyles.ts` | ボタン・リンク・アラート・パネル（`panel`）・ボタン列（`formActions`）のクラス |
-| `components/site/SiteHeader.tsx` | 共通ヘッダー。現在地は `SiteShell` の `current` で指定する。ログイン中は 2 段目（`MemberBar.tsx`）に、権限に応じた会員向けのナビ（ロール・メンバー管理（管理者のみ）・プロフィール）と自分の権限の表示名（`lib/permissions.ts` の `roleLabel`）を出す。権限を取得できないときや、開ける会員向けの画面がないとき（入会予定メンバーなど）は 2 段目を出さない |
+| `components/site/SiteHeader.tsx` | 共通ヘッダー。現在地は `SiteShell` の `current` で指定する。ログイン中は 2 段目（`MemberBar.tsx`）に、権限に応じた会員向けのナビ（ロール・メンバー管理（管理者のみ）・プロフィール）と自分の権限の表示名（`lib/permissions.ts` の `roleLabel`）を出す。権限がない、または取得できないときは 2 段目を出さない |
 | `components/site/DiscordMark.tsx` | Discord のロゴ。参加・連携の案内に、`siteStyles.ts` の `btnDiscord`（`#5865F2`）と合わせて使う |
 | `app/join/_components/EntryRow.tsx` | 入会手続きの行き先を選ぶ一覧の 1 行（対象者・見出し・説明・ボタン）。主ボタンにするのは一覧に 1 つだけ |
 | `components/site/StepLabel.tsx` | 手続きのステップ表示（`STEP 01 / 02 · 基本情報の入力`） |
