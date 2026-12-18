@@ -20,7 +20,7 @@ export default function ProfileForm({ initial }: Props) {
   };
 
   return (
-    <div className={`${panel} flex max-w-3xl flex-col gap-5.5`}>
+    <div className={`${panel} flex flex-col gap-5.5 lg:col-span-2`}>
       <h2 className={panelTitle}>個人情報入力</h2>
 
       <StudentProfileForm

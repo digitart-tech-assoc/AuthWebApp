@@ -61,7 +61,9 @@ export default async function ProfilePage() {
         <p className="text-body text-slate-700">学生情報が未登録の場合はここで登録・修正してください。</p>
       </div>
 
-      <ProfileForm initial={profile} />
+      <div className="grid items-start gap-6 lg:grid-cols-3">
+        <ProfileForm initial={profile} />
+      </div>
     </main>
   );
 }
