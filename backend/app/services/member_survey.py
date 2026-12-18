@@ -19,6 +19,7 @@ from app.services.provisional_survey import (
 	_InvalidSurvey,
 	_other,
 	_single,
+	has_invalid_chars,
 )
 
 MEMBER_SURVEY_VERSION = "2027-v1"
@@ -90,7 +91,7 @@ def _feedback(value: Any) -> str | None:
 	if len(text) > FEEDBACK_MAX_LENGTH:
 		raise _InvalidSurvey("feedback is too long")
 	# 自由記述なので改行とタブは許す
-	if any(unicodedata.category(ch).startswith("C") and ch not in "\n\t" for ch in text):
+	if has_invalid_chars(text, allowed="\n\t"):
 		raise _InvalidSurvey("feedback contains invalid characters")
 	return text
 

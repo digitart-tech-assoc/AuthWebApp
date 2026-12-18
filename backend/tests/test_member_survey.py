@@ -84,12 +84,23 @@ def test_unexpected_shape_is_rejected(value):
 		{"motivations": ["その他"], "motivations_other": "   "},
 		{"feedback": "a" * (FEEDBACK_MAX_LENGTH + 1)},
 		{"feedback": "制御\x00文字"},
+		{"feedback": "向き\u202e文字"},
 		{"feedback": 123},
 	],
 )
 def test_invalid_answers_are_rejected(values):
 	with pytest.raises(InvalidMemberSurveyError):
 		validate_member_answers(answers(**values))
+
+
+def test_emoji_joined_by_zwj_is_accepted():
+	# 🙇‍♂️ は ZWJ（U+200D、カテゴリ Cf）でつながった合成絵文字。任意の設問で手続きが止まらないようにする
+	emoji = "\U0001f647\u200d\u2642\ufe0f"
+	result = validate_member_answers(
+		answers(feedback=f"ありがとうございます{emoji}", motivations=["その他"], motivations_other=f"作品づくり{emoji}")
+	)
+	assert result["feedback"] == f"ありがとうございます{emoji}"
+	assert result["motivations_other"] == f"作品づくり{emoji}"
 
 
 def test_blank_feedback_is_stored_as_null():
