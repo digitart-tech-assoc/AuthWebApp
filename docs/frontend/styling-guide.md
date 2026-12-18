@@ -246,7 +246,7 @@
 | 部品 | 用途 |
 | :--- | :--- |
 | `components/site/siteStyles.ts` | ボタン（主・副・危険・Discord）・リンク・アラート・パネル（`panel`）・ボタン列（`formActions`）のクラス |
-| `components/site/SiteHeader.tsx` | 共通ヘッダー。現在地は `SiteShell` の `current` で指定する。ログイン中は 2 段目（`MemberBar.tsx`）に、権限に応じた会員向けのナビ（ロール・メンバー管理（管理者のみ）・プロフィール）と自分の権限の表示名（`lib/permissions.ts` の `roleLabel`）を出す。権限を取得できないときや、開ける会員向けの画面がないとき（入会予定メンバーなど）は 2 段目を出さない |
+| `components/site/SiteHeader.tsx` | 共通ヘッダー。現在地は `SiteShell` の `current` で指定する。ログイン中は 2 段目（`MemberBar.tsx`）に、権限に応じた会員向けのナビ（ロール・メンバー管理（管理者のみ）・プロフィール）と自分の権限の表示名（`lib/permissions.ts` の `roleLabel`）を出す。権限がない、または取得できないときは 2 段目を出さない |
 | `components/site/DiscordMark.tsx` | Discord のロゴ。参加・連携の案内に、`siteStyles.ts` の `btnDiscord`（`#5865F2`）と合わせて使う |
 | `app/join/_components/EntryRow.tsx` | 入会手続きの行き先を選ぶ一覧の 1 行（対象者・見出し・説明・ボタン）。主ボタンにするのは一覧に 1 つだけ |
 | `components/site/ModalFrame.tsx` | モーダルの枠（`role="dialog"`・`aria-modal`）。見出しの id を `labelledBy` に渡す。中身の量で高さを変えたくないときは `fixedHeight` を付ける。影はモーダルにだけ付け、動きはフェード（`animate-fade-in`）だけにする |

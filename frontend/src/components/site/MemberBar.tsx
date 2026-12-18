@@ -28,6 +28,8 @@ type MemberBarProps = {
 export default async function MemberBar({ current }: MemberBarProps) {
   const role = await fetchRole();
   const label = roleLabel(role);
+  if (!label) return null;
+
   const admin = isAdmin(role);
   // 表示の出し分けだけを行う。画面を開けるかどうかは、各画面と Backend が判定する
   const items: { key: MemberNavKey; href: string; label: string; visible: boolean }[] = [
@@ -36,19 +38,19 @@ export default async function MemberBar({ current }: MemberBarProps) {
     { key: "profile", href: "/profile", label: "プロフィール", visible: hasMemberPrivilege(role) },
   ];
   const visibleItems = items.filter((item) => item.visible);
-  // 開ける会員向けの画面がないとき（入会予定メンバーなど）は、2 段目を出さない
-  if (!label || visibleItems.length === 0) return null;
 
   return (
     <div className="border-t border-slate-700">
       <div className="mx-auto flex min-h-13 w-full max-w-6xl flex-wrap items-center justify-between gap-x-3 px-6 py-1">
-        <nav aria-label="会員メニュー" className="-ml-3 flex flex-wrap items-center gap-1">
-          {visibleItems.map((item) => (
-            <NavLink key={item.key} href={item.href} isCurrent={item.key === current}>
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
+        {visibleItems.length > 0 && (
+          <nav aria-label="会員メニュー" className="-ml-3 flex flex-wrap items-center gap-1">
+            {visibleItems.map((item) => (
+              <NavLink key={item.key} href={item.href} isCurrent={item.key === current}>
+                {item.label}
+              </NavLink>
+            ))}
+          </nav>
+        )}
         <p className="ml-auto flex items-center gap-2 py-1.5 text-xs text-slate-300">
           権限
           <span className="rounded-sm border border-slate-600 px-1.5 py-0.5 font-semibold text-white">{label}</span>
