@@ -361,7 +361,7 @@ CREATE TABLE member_survey_responses (
   motivations JSONB DEFAULT '[]'::jsonb,
   motivations_other TEXT,
   raw_payload JSONB,
-  -- 以下は 2027 年度版（#310、Alembic 0008）から
+  -- 以下は 2027 年度版（#310、Alembic 0009）から
   survey_version TEXT,               -- 設問の版（例: 2027-v1）。NULL は 2026 年度の回答
   match_method TEXT CHECK (match_method IS NULL OR match_method IN ('email', 'name_department', 'none')), -- 仮入会の申請との照合の方法
   answers JSONB,                     -- 設問キーごとの回答（版ごとの定義は docs/api/v1/survey.md）

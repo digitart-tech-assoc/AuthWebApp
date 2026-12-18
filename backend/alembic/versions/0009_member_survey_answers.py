@@ -1,7 +1,7 @@
 """add versioned answers to member_survey_responses
 
-Revision ID: 0008_member_survey_answers
-Revises: 0007_add_role_audit_logs
+Revision ID: 0009_member_survey_answers
+Revises: 0008_verified_join_requests
 Create Date: 2026-12-17
 
 本入会アンケートの 2027 年度版（#310）から、回答を設問キーごとの JSONB（answers）に入れ、
@@ -17,8 +17,8 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
 
-revision = "0008_member_survey_answers"
-down_revision = "0007_add_role_audit_logs"
+revision = "0009_member_survey_answers"
+down_revision = "0008_verified_join_requests"
 branch_labels = None
 depends_on = None
 
