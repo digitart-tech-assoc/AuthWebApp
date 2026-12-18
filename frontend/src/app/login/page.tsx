@@ -1,4 +1,14 @@
+// 役割: ログイン (/login)
+
+import type { Metadata } from "next";
+import { CircleAlert } from "lucide-react";
+import DiscordMark from "@/components/site/DiscordMark";
 import PrivacyConsentNotice from "@/components/site/PrivacyConsentNotice";
+import { alertError, btnDiscord, panel } from "@/components/site/siteStyles";
+
+export const metadata: Metadata = {
+	title: "ログイン | Digitart サークル認証システム",
+};
 
 type LoginPageProps = {
 	searchParams?:
@@ -20,21 +30,28 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 					: null;
 
 	return (
-		<main className="mx-auto w-full max-w-5xl px-4 py-8 sm:py-12">
-			<h1 className="mb-4 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Sign in</h1>
-			{errorMessage && (
-				<div className="mb-6 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-					{errorMessage}
-				</div>
-			)}
-			<p className="mb-4 text-sm text-slate-600">Discord アカウントでログインしてください。</p>
-			<PrivacyConsentNotice action="ログイン" className="mb-6" />
-			<a
-				href={`/auth/login/discord?callbackUrl=${encodeURIComponent(callbackUrl)}`}
-				className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[#5865F2] px-5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#4752C4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5865F2] focus-visible:ring-offset-2 no-underline"
-			>
-				Discord でログイン
-			</a>
+		<main className="mx-auto flex w-full max-w-6xl flex-col gap-7 px-6 pt-12 pb-18">
+			<div className="flex flex-col gap-2.5">
+				<h1 className="text-3xl leading-snug font-bold">ログイン</h1>
+				<p className="text-body text-slate-700">Discord アカウントでログインしてください。</p>
+			</div>
+
+			<div className={`${panel} flex max-w-2xl flex-col gap-5.5`}>
+				{errorMessage && (
+					<div role="alert" className={alertError}>
+						<CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+						{errorMessage}
+					</div>
+				)}
+				<PrivacyConsentNotice action="ログイン" />
+				<a
+					href={`/auth/login/discord?callbackUrl=${encodeURIComponent(callbackUrl)}`}
+					className={`${btnDiscord} w-full sm:w-fit`}
+				>
+					<DiscordMark className="size-5 shrink-0" />
+					Discord でログイン
+				</a>
+			</div>
 		</main>
 	);
 }
