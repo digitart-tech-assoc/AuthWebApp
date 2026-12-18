@@ -1,9 +1,16 @@
+// 役割: プロフィール (/profile)
+
+import type { Metadata } from "next";
 import { createSupabaseServer } from "@/lib/supabase";
 import { getBackendAuthorizationHeader } from "@/lib/backendAuth";
 import { hasMemberPrivilege } from "@/lib/permissions";
 import { getStudentProfile } from "@/actions/studentRegistration";
 import ProfileForm from "./_components/ProfileForm";
 import { redirect } from "next/navigation";
+
+export const metadata: Metadata = {
+  title: "プロフィール | Digitart サークル認証システム",
+};
 
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8000";
 
@@ -48,11 +55,11 @@ export default async function ProfilePage() {
   const profile = await getStudentProfile();
 
   return (
-    <main className="mx-auto w-full max-w-5xl px-4 py-8 pb-16 sm:py-12 sm:pb-20">
-      <h1 className="mb-3 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">プロフィール</h1>
-      <p className="mb-5 text-sm leading-relaxed text-slate-500 sm:text-base">
-        学生情報が未登録の場合はここで登録・修正してください。
-      </p>
+    <main className="mx-auto flex w-full max-w-6xl flex-col gap-7 px-6 pt-12 pb-18">
+      <div className="flex flex-col gap-2.5">
+        <h1 className="text-3xl leading-snug font-bold">プロフィール</h1>
+        <p className="text-body text-slate-700">学生情報が未登録の場合はここで登録・修正してください。</p>
+      </div>
 
       <ProfileForm initial={profile} />
     </main>
