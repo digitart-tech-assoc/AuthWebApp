@@ -5,14 +5,14 @@ import Link from "next/link";
 import { btnSecondary, panel, panelTitle, textLink } from "@/components/site/siteStyles";
 
 export const metadata: Metadata = {
-  title: "入会対象外の方へのご案内 | Digitart サークル認証システム",
+  title: "入会対象外の方へ | Digitart サークル認証システム",
 };
 
 export default function OtherApplicantFormPage() {
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-7 px-6 pt-12 pb-18">
       <div className="flex flex-col gap-2.5">
-        <h1 className="text-3xl leading-snug font-bold">入会対象外の方へのご案内</h1>
+        <h1 className="text-3xl leading-snug font-bold">入会対象外の方へ</h1>
         <p className="max-w-3xl text-body text-slate-700">
           Digitart テクノロジー愛好会に興味を持ってくださり、ありがとうございます。申し訳ございませんが、当団体は現在、青山学院大学の学生のみ入会できます。
         </p>
@@ -41,7 +41,7 @@ export default function OtherApplicantFormPage() {
           </section>
           <div className="flex border-t border-slate-200 pt-5.5">
             <Link href="/join/form" className={`${btnSecondary} w-full sm:w-auto`}>
-              ← フォーム選択に戻る
+              区分選択に戻る
             </Link>
           </div>
         </div>
