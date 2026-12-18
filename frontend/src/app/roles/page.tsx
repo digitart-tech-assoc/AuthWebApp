@@ -135,13 +135,15 @@ export default async function RolesPage({ searchParams }: RolesPageProps) {
 					pushResult={pushResult}
 				/>
 			) : hasMemberPrivilege(role) ? (
-				<MemberSelfView
-					categories={manifest.categories}
-					roles={manifest.roles}
-					myDiscordId={myDiscordId}
-					displayName={displayName}
-					avatarUrl={avatarUrl}
-				/>
+				<div className="grid items-start gap-6 lg:grid-cols-3">
+					<MemberSelfView
+						categories={manifest.categories}
+						roles={manifest.roles}
+						myDiscordId={myDiscordId}
+						displayName={displayName}
+						avatarUrl={avatarUrl}
+					/>
+				</div>
 			) : null}
 		</main>
 	);

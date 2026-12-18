@@ -290,11 +290,11 @@ export default function MemberSelfView({ categories, roles, myDiscordId, display
   }
 
   return (
-    <div className="flex w-full max-w-3xl flex-col gap-7">
+    <div className="flex min-w-0 flex-col gap-7 lg:col-span-2">
       {/* Header */}
       <div className="flex flex-col gap-2.5">
         <h1 className="text-3xl leading-snug font-bold">マイロール</h1>
-        <p className="text-body text-slate-700">自分のロールを管理できます</p>
+        <p className="text-body text-slate-700">自分のロールを管理できます。</p>
       </div>
 
       {/* Status */}

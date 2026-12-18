@@ -512,7 +512,7 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
       {/* Page header */}
       <div className="mb-2 flex flex-col gap-2.5">
         <h1 className="text-3xl leading-snug font-bold">ロール管理</h1>
-        <p className="text-body text-slate-700">Discord サーバーのロールとカテゴリ、権限を管理できます</p>
+        <p className="text-body text-slate-700">Discord サーバーのロールとカテゴリ、権限を管理できます。</p>
       </div>
 
       {/* Status banner */}
