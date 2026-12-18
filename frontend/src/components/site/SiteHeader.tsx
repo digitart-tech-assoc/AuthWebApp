@@ -1,19 +1,19 @@
 // 役割: 刷新済み画面の共通ヘッダー（ui-design-policy.md 3 参照）
 
+import { Suspense } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowUpRight, Lock } from "lucide-react";
 import { createSupabaseServer } from "@/lib/supabase";
+import MemberBar, { MemberBarFallback, type MemberNavKey } from "./MemberBar";
+import NavLink, { navLinkDefault } from "./NavLink";
 
-export type SiteNavKey = "join" | "contact";
+export type SiteNavKey = "join" | "contact" | MemberNavKey;
 
 const NAV_ITEMS: { key: SiteNavKey; href: string; label: string }[] = [
   { key: "join", href: "/join", label: "入会手続き" },
   { key: "contact", href: "/contact", label: "お問い合わせ" },
 ];
-
-const navLinkClass =
-  "inline-flex min-h-11 items-center border-b-2 px-3 text-sm transition-colors duration-150 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-signal";
 
 async function isSignedIn(): Promise<boolean> {
   try {
@@ -56,23 +56,12 @@ export default async function SiteHeader({ current }: SiteHeaderProps) {
           </p>
         </div>
         <nav aria-label="メニュー" className="flex flex-wrap items-center gap-1">
-          {NAV_ITEMS.map((item) =>
-            item.key === current ? (
-              <Link
-                key={item.key}
-                href={item.href}
-                aria-current="page"
-                className={`${navLinkClass} border-signal font-semibold text-white`}
-              >
-                {item.label}
-              </Link>
-            ) : (
-              <Link key={item.key} href={item.href} className={`${navLinkClass} border-transparent text-slate-300 hover:text-white`}>
-                {item.label}
-              </Link>
-            ),
-          )}
-          <a href="https://www.digitart.jp" className={`${navLinkClass} gap-1 border-transparent text-slate-300 hover:text-white`}>
+          {NAV_ITEMS.map((item) => (
+            <NavLink key={item.key} href={item.href} isCurrent={item.key === current}>
+              {item.label}
+            </NavLink>
+          ))}
+          <a href="https://www.digitart.jp" className={`${navLinkDefault} gap-1`}>
             公式サイト
             <ArrowUpRight className="size-4" aria-hidden="true" />
           </a>
@@ -85,6 +74,12 @@ export default async function SiteHeader({ current }: SiteHeaderProps) {
           </a>
         </nav>
       </div>
+      {signedIn && (
+        // 権限は Backend に問い合わせるため、応答を待たずに画面のほかの部分を表示する
+        <Suspense fallback={<MemberBarFallback />}>
+          <MemberBar current={current} />
+        </Suspense>
+      )}
     </header>
   );
 }
