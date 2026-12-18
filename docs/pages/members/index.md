@@ -17,6 +17,20 @@
 - リアルタイム検索フィード
 - ローディング・エラーハンドリング
 
+## 画面構成
+
+UI 刷新済みの画面です（[UI 設計方針](../../frontend/ui-design-policy.md)）。ルートの旧ヘッダーは表示せず、`members/layout.tsx` が管理者であることを確かめたうえで、共通の枠（`components/site/SiteShell.tsx`）を表示します。
+
+| 領域 | 内容 |
+|-----|------|
+| ヘッダー・フッター | 刷新済み画面の共通部品。会員向けのナビの現在地は「メンバー管理」 |
+| ページ見出し | 見出し「メンバー管理」と説明文 |
+| 検索 | Discord ID の検索欄、「検索」（主ボタン）、「クリア」（副ボタン） |
+| 一覧 | 仮入会者を 1px の線で区切って表示。ID は等幅フォント。支払い状態は緑の「支払済み」、橙の「未払い」のバッジで示し、行は薄くしない |
+| 入会費清算のモーダル（`components/site/ModalFrame.tsx`） | 対象のメンバー、結果の表示、メモ、「キャンセル」（副ボタン）、「入会費清算」（主ボタン）。枠の外を押しても閉じない |
+
+画面写真は [メンバー管理](../../manuals/members-admin.md#2-画面の見方) を参照。
+
 ## 必要項目・操作
 
 ### Pre-Member 表示情報
@@ -34,7 +48,8 @@
 | ボタン | 条件 | 動作 |
 |--------|------|------|
 | 詳細 | `is_paid === false` | モーダル開く |
-| 支払済み | `is_paid === true` | 無効化（表示のみ） |
+
+支払済み（`is_paid === true`）の行にはボタンを出さず、「支払済み」のバッジだけを表示する。
 
 ## 操作
 
@@ -119,7 +134,7 @@ async function registerPaidInvitation(
 ## 備考
 
 - 本ページは admin 権限推定（アクセス制御は middleware で実施）
-- 支払い済みメンバーの詳細ボタンは無効化（グレーアウト）
+- 支払い済みメンバーには詳細ボタンを表示しない
 - 検索クエリが空の場合は全リスト表示
 - モーダルのメモ入力は入会費の支払い方法などを記録するためのフリーテキスト
 
@@ -128,6 +143,6 @@ async function registerPaidInvitation(
 - `useState` で members, loading, error, selectedMember, noteInput などを管理
 - `useCallback` で `loadMembers` 関数をメモ化（依存関係管理）
 - `useEffect` で マウント時に自動的に `loadMembers()` 呼び出し
-- エラーメッセージは赤色パネル表示（`bg-red-100 border border-red-400 text-red-700`）
-- 成功メッセージは緑色パネル表示（`bg-green-100 border border-green-400 text-green-700`）
-- Modal は `fixed inset-0 bg-black/50` でオーバーレイ実装
+- エラーメッセージは赤色パネル表示（`siteStyles.ts` の `alertError`、`role="alert"`）。清算の失敗は、モーダルを開いているあいだはモーダルの中に表示する
+- 成功メッセージは緑色パネル表示（`siteStyles.ts` の `alertVerified`、`role="status"`）
+- モーダルは `role="dialog"`・`aria-modal`・`aria-labelledby` を持ち、メモのラベルは入力欄と関連付ける
