@@ -17,6 +17,8 @@ SURVEY_VERSION = "2027-v1"
 OTHER = "その他"
 OTHER_MAX_LENGTH = 200
 SRC_PATTERN = re.compile(r"^[a-z0-9_]{1,64}$")
+# 合成絵文字（例: 🙇‍♂️）をつなぐゼロ幅接合子。カテゴリは Cf だが、記入として正当なので許す
+ZERO_WIDTH_JOINER = "\u200d"
 
 _COMMON_CHANNELS = (
 	"対面の新歓・ビラ・体験会",
@@ -89,6 +91,13 @@ def _single(value: Any, allowed: frozenset[str]) -> str | None:
 	return value
 
 
+def has_invalid_chars(text: str, allowed: str = "") -> bool:
+	"""制御文字・書式文字など（カテゴリ C）を含むか。ゼロ幅接合子と allowed の文字は除く"""
+	return any(
+		unicodedata.category(ch).startswith("C") and ch != ZERO_WIDTH_JOINER and ch not in allowed for ch in text
+	)
+
+
 def _other(value: Any, selected: list[str] | str | None) -> str | None:
 	if value is None:
 		return None
@@ -97,7 +106,7 @@ def _other(value: Any, selected: list[str] | str | None) -> str | None:
 	text = value.strip()
 	if not text or len(text) > OTHER_MAX_LENGTH:
 		raise _InvalidSurvey("other has invalid length")
-	if any(unicodedata.category(ch).startswith("C") for ch in text):
+	if has_invalid_chars(text):
 		raise _InvalidSurvey("other contains invalid characters")
 	chosen = selected if isinstance(selected, list) else [selected] if selected else []
 	if OTHER not in chosen:

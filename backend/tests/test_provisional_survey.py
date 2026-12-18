@@ -39,6 +39,13 @@ def test_valid_answers_are_kept():
 	assert result["join_reasons"] == ["実際に作品を作れそう", "就活・キャリアに活かせそう"]
 
 
+def test_other_accepts_emoji_joined_by_zwj():
+	# 🙇‍♂️ は ZWJ（U+200D、カテゴリ Cf）でつながった合成絵文字
+	emoji = "\U0001f647\u200d\u2642\ufe0f"
+	survey = answered(join_reasons=["その他"], join_reasons_other=f"よろしくお願いします{emoji}")
+	assert validate_survey(survey)["join_reasons_other"] == f"よろしくお願いします{emoji}"
+
+
 def test_skipped_survey_is_kept_with_null_answers():
 	survey = {"version": SURVEY_VERSION, "skipped": True, **NULL_ANSWERS}
 	assert validate_survey(survey) == survey
@@ -73,6 +80,7 @@ def test_partially_answered_survey_keeps_nulls():
 		pytest.param(answered(join_reasons=["その他"], join_reasons_other="a" * 201), id="other-too-long"),
 		pytest.param(answered(join_reasons=["その他"], join_reasons_other="   "), id="other-blank"),
 		pytest.param(answered(join_reasons=["その他"], join_reasons_other="改行\nあり"), id="other-control-char"),
+		pytest.param(answered(join_reasons=["その他"], join_reasons_other="向き\u202eあり"), id="other-format-char"),
 	],
 )
 def test_invalid_survey_is_dropped_and_other_metadata_is_kept(survey):

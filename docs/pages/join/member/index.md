@@ -52,17 +52,21 @@ UI 刷新済みの画面です（[UI 設計方針](../../../frontend/ui-design-p
 | 性別 | select | × | 男性/女性/その他 |
 | 電話番号 | string | ○ | 連絡先 |
 
-#### Step 3: アンケート回答
-| 設問 | 選び方 |
-|------|--------|
-| 1. Digitartの認知経路 | いくつでも |
-| 2. サークルの認知経路 | いくつでも |
-| 3. Discordへの参加経路 | 1つ選択 |
-| 4. 希望する活動分野 | いくつでも |
-| 5. 活動目的 | いくつでも |
+#### Step 3: アンケート回答（版 `2027-v1`、全問任意。#310）
+| 設問 | 選び方 | 表示する人 |
+|------|--------|-----------|
+| 本入会を決めた理由 | 最大 2 つまで | 全員 |
+| 活動目的 | いくつでも（2026 年度と同じ文言） | 全員 |
+| 今後の関わり方 | 1 つ選択（集計にだけ使う） | 全員 |
+| サークル探しに使ったもの | いくつでも | 仮入会のアンケートと照合できなかった人 |
+| Digitart を最初に知ったきっかけ | 1 つ選択 | 仮入会のアンケートと照合できなかった人 |
+| 分かりにくかった点・要望 | 自由記述（1000 文字以内） | 全員 |
 
+- 設問と選択肢は `_components/memberSurvey.ts` に持つ。補完の設問（4・5 番目）は仮入会のアンケート（`_components/provisionalSurvey.ts`）と同じキー・同じ文言を使う。番号は表示する設問だけで振る
+- Step 2 から進むときに、Server Action `matchProvisionalSurvey` で `POST /api/v1/survey/match` を呼び、照合できなかった人（照合に失敗した場合を含む）にだけ補完の設問を表示する。照合の結果を待つ間は「読み込み中...」を表示し、「次へ」は押せない。Step 2 の学生番号・氏名・学部学科が変わらなければ照合し直さない
+- 回答は Step 2 に戻っても残る
 - 選択肢はチップ（枠付きのボタン）を 2 列で並べる。設問名の横に選び方のバッジを表示する
-- 「その他」の入力欄は「その他」を選んだときだけ開く。選んだのに未記入なら「次へ」を押せない。選択を外した後に残った記入は送らない
+- 「その他」の入力欄は「その他」を選んだときだけ開く。選んだのに未記入なら「次へ」を押せない。選択を外した後に残った記入や、表示していない設問の入力は送らない
 - ボタン直上にプライバシーポリシー同意文面（`PrivacyConsentNotice`、`action="次へ進む"`、`/privacy` を別タブで開くリンク付き）を表示
 
 #### Step 4: OTP 認証
@@ -99,7 +103,8 @@ UI 刷新済みの画面です（[UI 設計方針](../../../frontend/ui-design-p
    - アンケート画面へ
 
 4. **Step 3: アンケート → Step 4**
-   - アンケート選択肢を選択
+   - 仮入会のアンケートとの照合の結果を待ち、設問を表示
+   - アンケートに回答（任意）
    - 「次へ」ボタン クリック
    - OTP 送信プロセス開始
 
@@ -161,23 +166,31 @@ interface StudentProfile {
   - リクエスト: `{ code: string }`
   - レスポンス: `{ verified: boolean }`
 
-### 4. POST /api/survey
-アンケート回答保存（フロントエンド Route Handler 経由）
+### 4. POST /api/v1/survey/match
+仮入会のアンケートとの照合（Server Action `matchProvisionalSurvey` 経由）。詳細は [API 仕様](../../../api/v1/survey.md#post-apiv1surveymatch)
+
+**リクエスト**: `{ student_number, name, department }`
+**レスポンス**: `{ matched, method, needs_channel_questions }`
+
+### 5. POST /api/survey
+アンケート回答保存（フロントエンド Route Handler 経由で `POST /api/v1/survey/` に中継）。詳細は [API 仕様](../../../api/v1/survey.md#post-apiv1survey)
 
 **リクエスト**
 ```json
 {
-  "answers": {
-    "q1": "...",
-    "q2": "..."
-  }
+  "version": "2027-v1",
+  "student_number": "15823001",
+  "name": "青山 太郎",
+  "department": "理工学部 情報テクノロジー学科",
+  "answers": { "decision_reasons": ["..."], "...": null }
 }
 ```
 
 ## 関連DB
 
 - `student_profiles`: 学生基本情報、大学メール認証状況、提出日時
-- `member_survey_responses`: アンケート回答データ（JSON）
+- `member_survey_responses`: アンケート回答データ（版・照合の方法・設問キーごとの回答 JSONB）
+- `join_requests`: 仮入会の申請（照合にだけ使う。回答内容は画面に返さない）
 - `otp_records`: 在学生メール認証用 OTP コードと検証状態
 - `user_memberships`: 仮入会（pre_member）およびメンバーシップ管理
 - `paid_invitations`: 入会費支払い照合レコード

@@ -56,6 +56,9 @@ CONTACT_RATE_WINDOW_SECONDS: int = 3600
 # member によるロール作成（Discord へのロール作成）: discord_id ごとに窓の秒数あたり最大回数
 ROLE_SELF_CREATE_RATE_LIMIT: int = 5
 ROLE_SELF_CREATE_RATE_WINDOW_SECONDS: int = 600
+# 本入会アンケートの仮入会との照合: discord_id ごとに窓の秒数あたり最大回数（他人の仮入会の有無を総当たりで調べられないように）
+SURVEY_MATCH_RATE_LIMIT: int = 10
+SURVEY_MATCH_RATE_WINDOW_SECONDS: int = 600
 
 
 # ============================================================================
