@@ -1,13 +1,65 @@
 "use client"
 
+// 役割: メンバー管理 (/members)。仮入会者の一覧と入会費の清算
+
 import { useState, useCallback, useEffect } from "react"
+import { CircleAlert, CircleCheck } from "lucide-react"
 import {
   getPreMemberList,
   registerPaidInvitation,
   PreMember,
 } from "@/actions/members"
+import FormField, { inputClass } from "@/components/forms/FormField"
+import ModalFrame from "@/components/site/ModalFrame"
+import { alertError, alertVerified, btnPrimary, btnSecondary, formActions, panelTitle } from "@/components/site/siteStyles"
 
 const REGISTER_PAID_ERROR_MESSAGE = "入会費清算の登録に失敗しました。時間をおいて再度お試しください。"
+
+const badgeBase = "inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 text-xs font-semibold"
+
+function PaymentBadge({ isPaid }: { isPaid: boolean }) {
+  return isPaid ? (
+    <span className={`${badgeBase} border-signal-line bg-signal-subtle text-lime-800`}>
+      <CircleCheck className="size-3.5" aria-hidden="true" />
+      支払済み
+    </span>
+  ) : (
+    <span className={`${badgeBase} border-amber-200 bg-amber-50 text-amber-800`}>
+      <CircleAlert className="size-3.5" aria-hidden="true" />
+      未払い
+    </span>
+  )
+}
+
+/** Discord のユーザー名。表示名が別にあるときは後ろに添える */
+function MemberName({ member }: { member: PreMember }) {
+  return (
+    <>
+      {member.discord_username}
+      {member.discord_display_name && member.discord_display_name !== member.discord_username && (
+        <span className="ml-2 text-sm font-normal text-slate-600">({member.discord_display_name})</span>
+      )}
+    </>
+  )
+}
+
+function IdItem({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex flex-wrap gap-x-2">
+      <dt>{label}</dt>
+      <dd className="font-mono break-all">{value}</dd>
+    </div>
+  )
+}
+
+function ErrorAlert({ children }: { children: React.ReactNode }) {
+  return (
+    <div role="alert" className={alertError}>
+      <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      {children}
+    </div>
+  )
+}
 
 export default function MembersPage() {
   const [members, setMembers] = useState<PreMember[]>([])
@@ -68,168 +120,153 @@ export default function MembersPage() {
     }
   }
 
+  const registerFailed = error === REGISTER_PAID_ERROR_MESSAGE
+
   return (
-    <div className="space-y-6 p-6">
-      <h1 className="text-3xl font-bold">メンバー管理</h1>
+    <main className="mx-auto flex w-full max-w-6xl flex-col gap-7 px-6 pt-12 pb-18">
+      <div className="flex flex-col gap-2.5">
+        <h1 className="text-3xl leading-snug font-bold">メンバー管理</h1>
+        <p className="text-body text-slate-700">仮入会者の確認と、入会費の清算を行います。</p>
+      </div>
 
       {/* Search */}
-      <form onSubmit={handleSearch} className="flex gap-2">
+      <form onSubmit={handleSearch} className="flex flex-col gap-3 sm:flex-row">
         <input
           type="text"
+          aria-label="Discord ID で検索"
           placeholder="Discord ID で検索"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          className="flex-1 px-4 py-2 border rounded-lg"
+          className={`${inputClass} h-11 min-w-0 sm:flex-1`}
         />
-        <button
-          type="submit"
-          disabled={loading}
-          className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50"
-        >
-          {loading ? "検索中..." : "検索"}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setSearchQuery("")
-            loadMembers()
-          }}
-          className="px-6 py-2 bg-gray-400 text-white rounded-lg hover:bg-gray-500"
-        >
-          クリア
-        </button>
+        <div className="flex gap-3">
+          <button type="submit" disabled={loading} className={`${btnPrimary} flex-1 whitespace-nowrap sm:flex-none`}>
+            {loading ? "検索中..." : "検索"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSearchQuery("")
+              loadMembers()
+            }}
+            className={`${btnSecondary} flex-1 whitespace-nowrap sm:flex-none`}
+          >
+            クリア
+          </button>
+        </div>
       </form>
 
-      {/* Error message */}
-      {error && (
-        <div className="p-4 bg-red-100 border border-red-400 text-red-700 rounded-lg">
-          {error}
-        </div>
-      )}
+      {/* 清算のエラーは、モーダルを開いているあいだはモーダルの中に出す */}
+      {error && !(selectedMember && registerFailed) && <ErrorAlert>{error}</ErrorAlert>}
 
       {/* Members list */}
-      <div className="space-y-3">
-        {members.length > 0 ? (
-          members.map((member) => (
-            <div
+      {members.length > 0 ? (
+        <ul className="min-w-0 divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+          {members.map((member) => (
+            <li
               key={member.discord_id}
-              className={`flex items-center justify-between p-4 border rounded-lg ${
-                member.is_paid
-                  ? "bg-gray-100 opacity-50 cursor-not-allowed"
-                  : "hover:bg-gray-50"
-              }`}
+              className="flex flex-col gap-4 px-6 py-5 sm:flex-row sm:items-center sm:justify-between"
             >
-              <div>
-                {member.discord_username && (
-                  <div className="font-semibold text-lg">
-                    {member.discord_username}
-                    {member.discord_display_name &&
-                      member.discord_display_name !== member.discord_username && (
-                        <span className="text-sm text-gray-600 ml-2">
-                          ({member.discord_display_name})
-                        </span>
-                      )}
-                  </div>
-                )}
-                <div className="text-sm text-gray-600">
-                  Discord ID: {member.discord_id}
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  {member.discord_username && (
+                    <p className="text-body font-bold break-all">
+                      <MemberName member={member} />
+                    </p>
+                  )}
+                  <PaymentBadge isPaid={member.is_paid} />
                 </div>
-                {member.supabase_user_id && (
-                  <div className="text-sm text-gray-600">
-                    Supabase ID: {member.supabase_user_id}
-                  </div>
-                )}
-                {member.user_id && (
-                  <div className="text-sm text-gray-600">User ID: {member.user_id}</div>
-                )}
-                {member.assigned_at && (
-                  <div className="text-xs text-gray-500">
-                    登録日: {new Date(member.assigned_at).toLocaleString("ja-JP")}
-                  </div>
-                )}
+                <dl className="flex flex-col gap-0.5 text-xs text-slate-600">
+                  <IdItem label="Discord ID" value={member.discord_id} />
+                  {member.supabase_user_id && <IdItem label="Supabase ID" value={member.supabase_user_id} />}
+                  {member.user_id && <IdItem label="User ID" value={member.user_id} />}
+                  {member.assigned_at && (
+                    <IdItem label="登録日" value={new Date(member.assigned_at).toLocaleString("ja-JP")} />
+                  )}
+                </dl>
               </div>
 
-              <div className="flex gap-2">
+              {!member.is_paid && (
                 <button
-                  onClick={() => setSelectedMember(member)}
-                  disabled={member.is_paid}
-                  className={`px-4 py-2 rounded ${
-                    member.is_paid
-                      ? "bg-gray-300 text-gray-500 cursor-not-allowed"
-                      : "bg-blue-500 text-white hover:bg-blue-600"
-                  }`}
+                  type="button"
+                  onClick={() => {
+                    if (registerFailed) setError(null)
+                    setSelectedMember(member)
+                  }}
+                  className={`${btnSecondary} shrink-0`}
                 >
-                  {member.is_paid ? "支払済み" : "詳細"}
+                  詳細
                 </button>
-              </div>
-            </div>
-          ))
-        ) : (
-          <p className="text-gray-500">
-            {loading ? "読み込み中..." : "Pre-member がいません"}
-          </p>
-        )}
-      </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="rounded-lg border border-slate-200 bg-white px-6 py-10 text-center text-sm text-slate-600">
+          {loading ? "読み込み中..." : "Pre-member がいません"}
+        </p>
+      )}
 
       {/* Modal for member actions */}
       {selectedMember && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-lg max-w-md w-full p-6 space-y-4">
+        <ModalFrame labelledBy="settle-title">
+          <div className="flex flex-col gap-5.5 overflow-y-auto p-6">
+            <div className="flex flex-col gap-1">
+              <h2 id="settle-title" className={panelTitle}>
+                入会費清算
+              </h2>
+              {selectedMember.discord_username && (
+                <p className="text-body font-bold break-all">
+                  <MemberName member={selectedMember} />
+                </p>
+              )}
+              <dl className="text-xs text-slate-600">
+                <IdItem label="Discord ID" value={selectedMember.discord_id} />
+              </dl>
+            </div>
+
             {successMessage && (
-              <div className="p-3 bg-green-100 border border-green-400 text-green-700 rounded">
+              <div role="status" className={alertVerified}>
+                <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                 {successMessage}
               </div>
             )}
-            <h2 className="text-2xl font-bold">
-              {selectedMember.discord_username && (
-                <div className="mb-2">
-                  {selectedMember.discord_username}
-                  {selectedMember.discord_display_name &&
-                    selectedMember.discord_display_name !== selectedMember.discord_username && (
-                      <div className="text-sm text-gray-600">
-                        ({selectedMember.discord_display_name})
-                      </div>
-                    )}
-                </div>
-              )}
-              <div className="text-base font-normal text-gray-600">
-                Discord ID: {selectedMember.discord_id}
-              </div>
-            </h2>
+            {registerFailed && <ErrorAlert>{error}</ErrorAlert>}
 
-            <div>
-              <label className="block text-sm font-medium mb-2">
-                メモ（オプション）
-              </label>
+            <FormField id="settle-note" label="メモ">
               <textarea
+                id="settle-note"
                 value={noteInput}
                 onChange={(e) => setNoteInput(e.target.value)}
                 placeholder="入会費支払い方法など"
-                className="w-full px-3 py-2 border rounded-lg"
+                className={`${inputClass} resize-y py-2.5`}
                 rows={3}
               />
+            </FormField>
+
+            <div className={formActions}>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedMember(null)
+                  setNoteInput("")
+                }}
+                className={btnSecondary}
+              >
+                キャンセル
+              </button>
+              <button
+                type="button"
+                onClick={() => handleRegisterPaid(selectedMember)}
+                disabled={actionLoading}
+                className={btnPrimary}
+              >
+                {actionLoading ? "処理中..." : "入会費清算"}
+              </button>
             </div>
-
-            <button
-              onClick={() => handleRegisterPaid(selectedMember)}
-              disabled={actionLoading}
-              className="w-full px-4 py-2 bg-yellow-600 text-white rounded hover:bg-yellow-700 disabled:opacity-50"
-            >
-              {actionLoading ? "処理中..." : "入会費清算"}
-            </button>
-
-            <button
-              onClick={() => {
-                setSelectedMember(null)
-                setNoteInput("")
-              }}
-              className="w-full px-4 py-2 bg-gray-400 text-white rounded hover:bg-gray-500"
-            >
-              キャンセル
-            </button>
           </div>
-        </div>
+        </ModalFrame>
       )}
-    </div>
+    </main>
   )
 }
