@@ -59,7 +59,7 @@ Backend（`app/services/provisional_survey.py` の `sanitize_join_metadata`）�
   | `digitart_first_channel` | string \| null | Q2 Digitart を最初に知ったきっかけ（単一選択） |
   | `join_reasons` | string[] \| null | Q3 仮入会の決め手（2 つまで） |
   | `interested_fields` | string[] \| null | Q4 興味のある分野（「まだ決めていない」はほかと同時に選べない） |
-  | `circle_search_other` ほか `*_other` | string \| null | 「その他」の記入。その設問で「その他」を選んだときだけ。前後の空白を除いて 1〜200 文字、制御文字は不可 |
+  | `circle_search_other` ほか `*_other` | string \| null | 「その他」の記入。その設問で「その他」を選んだときだけ。前後の空白を除いて 1〜200 文字、制御文字・書式文字（Unicode カテゴリ `C*`）は不可。ただし合成絵文字に使うゼロ幅接合子（U+200D）は可 |
 
   * 答えなかった設問は `null`。配列は空にせず、重複も不可。選択肢は Frontend の `app/join/_components/provisionalSurvey.ts` と同じ文言でなければならない。
 
