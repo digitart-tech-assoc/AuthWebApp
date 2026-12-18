@@ -13,6 +13,8 @@ import {
 	type MemberItem,
 	type SyncMembersFailureReason,
 } from "@/actions/members";
+import { CircleAlert, Info } from "lucide-react";
+import { alertError, alertNeutral, panel, panelTitle } from "@/components/site/siteStyles";
 import { btnPrimary, btnSecondary } from "./roleStyles";
 
 /** 同期に失敗したときの文言（Backend のエラー文言は表示せず、固定文言を使う） */
@@ -47,7 +49,7 @@ function DiffIdList({ title, ids }: { title: string; ids: string[] }) {
 			<p className="m-0 text-xs text-slate-600">
 				{title}（{ids.length}）
 			</p>
-			<ul className="m-0 max-h-32 list-disc overflow-y-auto pl-5 text-xs text-slate-700">
+			<ul className="m-0 max-h-32 list-disc overflow-y-auto pl-5 font-mono text-xs text-slate-700">
 				{ids.map((id) => (
 					<li key={id}>{id}</li>
 				))}
@@ -64,19 +66,19 @@ function MembershipDiffSummary({ diff }: { diff: MemberListResponse["diff"] }) {
 	);
 
 	return (
-		<div className="mb-4 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
-			<h3 className="mt-0 mb-1 text-sm font-semibold text-slate-900">Discord のロールとの差分</h3>
+		<div className="mb-5.5 rounded-md border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+			<h3 className="mb-1 text-sm font-bold text-heading">Discord のロールとの差分</h3>
 			<p className="m-0 mb-2 text-xs text-slate-600">
 				管理者以外の会員種別は、同期では変更しません。差分を直すときは、ロールの割当を変更して保存し、「変更を確定」で Discord に反映してください。
 			</p>
 			{!hasDiff ? (
-				<p className="m-0 text-xs text-slate-500">差分はありません。</p>
+				<p className="m-0 text-xs text-slate-600">差分はありません。</p>
 			) : (
 				sections.map(({ type, label, value }) => {
 					if (value == null || (value.discord_only.length === 0 && value.db_only.length === 0)) return null;
 					return (
 						<div key={type} className="mb-2 last:mb-0">
-							<p className="m-0 text-xs font-semibold text-slate-900">{label}</p>
+							<p className="m-0 text-xs font-semibold text-heading">{label}</p>
 							<DiffIdList title="Discord ではロールがあるが、会員種別がない" ids={value.discord_only} />
 							<DiffIdList title="会員種別はあるが、Discord ではロールがない" ids={value.db_only} />
 						</div>
@@ -138,26 +140,28 @@ export default function MembersPanel() {
 	}, []);
 
 	if (loading) {
-		return <div className="p-4 text-sm text-slate-500">メンバーリストを読み込み中...</div>;
+		return <div className="p-4 text-sm text-slate-600">メンバーリストを読み込み中...</div>;
 	}
 
 	return (
-		<div className="mt-6 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-			<h2 className="mt-0 mb-4 text-lg font-semibold text-slate-900">
+		<div className={`${panel} mt-2`}>
+			<h2 className={`${panelTitle} mb-4`}>
 				メンバーリスト管理
 			</h2>
 
 			{error && (
-				<p className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+				<div role="alert" className={`${alertError} mb-4`}>
+					<CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
 					エラー: {error}
-				</p>
+				</div>
 			)}
 
 			{adminRevoked && (
 				<div
 					role="status"
-					className="mb-4 flex flex-col items-start gap-3 rounded-lg border border-sky-200 bg-sky-50 p-4 text-sm text-sky-800 sm:flex-row sm:items-center"
+					className={`${alertNeutral} mb-4 flex-wrap sm:items-center`}
 				>
+					<Info className="size-4 shrink-0" aria-hidden="true" />
 					<p className="m-0 min-w-0 flex-1">
 						同期が完了しました。Discord 上でこのアカウントから admin ロールが外れているため、admin 権限は解除されました。
 					</p>
@@ -168,9 +172,10 @@ export default function MembersPanel() {
 			)}
 
 			<button
+				type="button"
 				onClick={handleSync}
 				disabled={syncing || adminRevoked}
-				className={`${btnPrimary} mb-4`}
+				className={`${btnPrimary} mb-5.5`}
 			>
 				{syncing ? "同期中..." : "Discord から同期"}
 			</button>
@@ -181,17 +186,17 @@ export default function MembersPanel() {
 				<div>
 					{MEMBER_LIST_SECTIONS.map(({ key, label, emptyText }) => (
 						<div key={key} className="mb-4 last:mb-0">
-							<h3 className="mb-2 text-sm font-semibold text-slate-900">
+							<h3 className="mb-2 text-sm font-bold">
 								{label} ({members[key].length})
 							</h3>
 							<div className="max-h-50 overflow-y-auto text-xs text-slate-700">
 								{members[key].length === 0 ? (
-									<p className="text-slate-500">{emptyText}</p>
+									<p className="text-slate-600">{emptyText}</p>
 								) : (
 									<ul className="m-0 list-disc pl-5">
 										{members[key].map((m: MemberItem) => (
 											<li key={m.discord_id} className="mb-1">
-												{m.discord_id} {m.assigned_at ? `(${new Date(m.assigned_at).toLocaleDateString()})` : ""}
+												<span className="font-mono">{m.discord_id}</span> {m.assigned_at ? `(${new Date(m.assigned_at).toLocaleDateString()})` : ""}
 											</li>
 										))}
 									</ul>

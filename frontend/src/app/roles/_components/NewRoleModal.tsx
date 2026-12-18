@@ -5,11 +5,13 @@
 import { useState, useEffect } from "react";
 import { displayMessage } from "@/lib/errorMessages";
 import { DISCORD_PERMISSIONS } from "./PermissionEditor";
-import ModalFrame from "./ModalFrame";
+import { CircleAlert, Info, TriangleAlert } from "lucide-react";
+import { FieldBadge } from "@/components/forms/FormField";
+import ModalFrame from "@/components/site/ModalFrame";
 import ToggleSwitch from "./ToggleSwitch";
 import {
   btnPrimary, btnSecondary, fieldLabel, modalBody, modalErrorMsg, modalFooter, modalHeader,
-  modalSubtitle, modalTitle, requiredMark, selectInput, textInput, toggleDesc, toggleLabel, toggleRow,
+  modalSubtitle, modalTitle, noteCaution, noteNeutral, roleDot, roleDotColor, selectInput, textInput, toggleDesc, toggleLabel, toggleRow,
 } from "./roleStyles";
 
 type Category = {
@@ -51,10 +53,11 @@ const PALETTE = [
   "#AD1457", "#C27C0E", "#A84300", "#992D22", "#000000",
 ];
 
+// 選択中のタブ（現在地）は緑の線で示す
 const tabBase =
-  "-mb-px h-10 rounded-t-md border-b-2 px-3.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500";
+  "-mb-px h-11 border-b-2 px-3.5 text-sm transition-colors duration-150 focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-signal";
 const tabClass = (active: boolean) =>
-  `${tabBase} ${active ? "border-blue-600 text-blue-600" : "border-transparent text-slate-500 hover:text-slate-900"}`;
+  `${tabBase} ${active ? "border-signal font-bold" : "border-transparent font-medium text-slate-600 hover:text-slate-900"}`;
 
 function hasBitExact(perms: bigint, bit: bigint): boolean {
   return Boolean((perms >> bit) & 1n);
@@ -142,11 +145,11 @@ export default function NewRoleModal({
   const memberCategoryName = categories.find((c) => c.id === memberCategoryId)?.name;
 
   return (
-    <ModalFrame onBackdropClick={onClose} size="xl" ariaLabel={isEditMode ? "ロール編集" : "新規ロール作成"}>
+    <ModalFrame onBackdropClick={onClose} size="xl" labelledBy="role-modal-title">
       {/* Header */}
       <div className={modalHeader}>
         <div>
-          <p className={modalTitle}>{isEditMode ? "✏ ロールを編集" : "＋ 新規ロールを作成"}</p>
+          <h2 id="role-modal-title" className={modalTitle}>{isEditMode ? "ロールを編集" : "新規ロールを作成"}</h2>
           <p className={modalSubtitle}>
             {isMemberMode
               ? "作成するとDiscordにロールが作られ、あなたに付与されます。ロールはサーバー全体で共有され、他のメンバーも付与できます（編集・削除は管理者のみ）"
@@ -180,17 +183,21 @@ export default function NewRoleModal({
         {step === "basic" && (
           <div className="flex flex-col gap-3">
             {/* Preview */}
-            <div className="flex items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+            <div className="flex items-center gap-2.5 rounded-md border border-slate-200 bg-slate-50 px-3.5 py-2.5">
               <span
-                className="size-3.5 shrink-0 rounded-full"
-                style={{ backgroundColor: color === "#000000" ? "#d1d5db" : color }}
+                className={roleDot}
+                style={{ backgroundColor: roleDotColor(color) }}
               />
-              <span className="text-sm font-semibold text-slate-900">{name || "（ロール名）"}</span>
+              <span className="min-w-0 text-sm font-semibold break-all">{name || "（ロール名）"}</span>
             </div>
 
             {/* Name */}
-            <label className={fieldLabel}>ロール名 <span className={requiredMark}>*</span></label>
+            <label htmlFor="role-name" className={fieldLabel}>
+              ロール名
+              <FieldBadge kind="required" />
+            </label>
             <input
+              id="role-name"
               type="text"
               className={textInput}
               placeholder={isMemberMode ? "例: Minecraft、Python" : "例: メンバー、モデレーター"}
@@ -201,48 +208,55 @@ export default function NewRoleModal({
             />
 
             {/* Category */}
-            <label className={fieldLabel}>カテゴリ</label>
             {isMemberMode ? (
-              <div className="text-sm font-semibold text-slate-900">{memberCategoryName}</div>
+              <>
+                <div className={fieldLabel}>カテゴリ</div>
+                <div className="text-body">{memberCategoryName}</div>
+              </>
             ) : (
-              <select
-                className={selectInput}
-                value={categoryId ?? ""}
-                onChange={(e) => setCategoryId(e.target.value || null)}
-              >
-                <option value="">カテゴリなし</option>
-                {/* 管理者専用カテゴリも選べる（member がセルフ付与できないだけで、admin はロールを置ける） */}
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}{c.is_restricted ? "（管理者専用）" : ""}
-                  </option>
-                ))}
-              </select>
+              <>
+                <label htmlFor="role-category" className={fieldLabel}>カテゴリ</label>
+                <select
+                  id="role-category"
+                  className={selectInput}
+                  value={categoryId ?? ""}
+                  onChange={(e) => setCategoryId(e.target.value || null)}
+                >
+                  <option value="">カテゴリなし</option>
+                  {/* 管理者専用カテゴリも選べる（member がセルフ付与できないだけで、admin はロールを置ける） */}
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}{c.is_restricted ? "（管理者専用）" : ""}
+                    </option>
+                  ))}
+                </select>
+              </>
             )}
 
             {/* Color palette */}
-            <label className={fieldLabel}>カラー</label>
+            <div className={fieldLabel}>カラー</div>
             <div className="flex flex-wrap gap-2">
               {PALETTE.map((c) => (
                 <button
                   key={c}
                   type="button"
-                  className={`size-8 cursor-pointer rounded-full p-0 transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 ${color === c ? "scale-110 ring-2 ring-blue-600 ring-offset-2" : ""}`}
+                  className={`size-11 cursor-pointer rounded-md border border-slate-300 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-signal ${color === c ? "ring-2 ring-slate-900 ring-offset-2" : ""}`}
                   style={{ backgroundColor: c }}
                   onClick={() => handleColorPick(c)}
                   title={c}
+                  aria-pressed={color === c}
                   aria-label={`カラー ${c}`}
                 />
               ))}
             </div>
             <div className="flex items-center gap-2">
               <div
-                className="size-10 shrink-0 rounded-lg border border-slate-300"
+                className="size-11 shrink-0 rounded-md border border-slate-300"
                 style={{ backgroundColor: color }}
               />
               <input
                 type="text"
-                className="h-10 w-32 rounded-lg border border-slate-300 bg-slate-50 px-3 font-mono text-sm text-slate-900 transition-colors focus:border-blue-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                className={`${textInput} max-w-32 font-mono`}
                 value={hexInput}
                 onChange={(e) => handleHexChange(e.target.value)}
                 placeholder="#99AAB5"
@@ -282,18 +296,20 @@ export default function NewRoleModal({
         {step === "permissions" && !isMemberMode && (
           <div className="flex flex-col">
             {categoryId && (
-              <div className="mb-2.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-800">
-                📋 選択したカテゴリの権限を初期値として引き継いでいます
+              <div className={`${noteNeutral} mb-2.5`}>
+                <Info className="size-4 shrink-0" aria-hidden="true" />
+                選択したカテゴリの権限を初期値として引き継いでいます
               </div>
             )}
             {isAdminActive && (
-              <div className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                ⚠️ 「管理者」が有効なため、他の権限はすべて自動的に有効になります
+              <div className={`${noteCaution} mb-2`}>
+                <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
+                「管理者」が有効なため、他の権限はすべて自動的に有効になります
               </div>
             )}
             {DISCORD_PERMISSIONS.map((section) => (
               <div key={section.category} className="mb-1">
-                <div className="pt-2.5 pb-1 text-xs font-bold uppercase tracking-wider text-slate-500">{section.category}</div>
+                <div className="pt-2.5 pb-1 text-sm font-bold">{section.category}</div>
                 {section.perms.map((perm) => {
                   const isEnabled = hasBitExact(perms, perm.bit);
                   const isFromAdmin = isAdminActive && perm.bit !== 3n;
@@ -302,14 +318,14 @@ export default function NewRoleModal({
                   return (
                     <div
                       key={String(perm.bit)}
-                      className={`flex items-center gap-3 border-t border-slate-100 py-2 transition-opacity ${isFromAdmin || !isBotAllowed ? "opacity-50" : ""}`}
+                      className={`flex items-center gap-3 min-h-14 border-t border-slate-200 py-2 ${isFromAdmin || !isBotAllowed ? "opacity-50" : ""}`}
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="text-sm font-medium text-slate-900">
+                        <div className="text-sm font-medium">
                           {perm.name}
-                          {!isBotAllowed && <span className="ml-1.5 align-middle text-xs font-semibold text-red-600">(Bot権限不足)</span>}
+                          {!isBotAllowed && <span className="ml-1.5 align-middle text-xs font-semibold text-red-700">(Bot権限不足)</span>}
                         </div>
-                        <div className="mt-0.5 text-xs text-slate-500">{perm.description}</div>
+                        <div className="mt-0.5 text-xs text-slate-600">{perm.description}</div>
                       </div>
                       <ToggleSwitch
                         checked={isFromAdmin ? true : isEnabled}
@@ -328,7 +344,12 @@ export default function NewRoleModal({
 
       {/* Footer */}
       <div className={modalFooter}>
-        {error && <span className={modalErrorMsg}>✕ {error}</span>}
+        {error && (
+          <span role="alert" className={`${modalErrorMsg} flex items-start gap-1.5`}>
+            <CircleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+            {error}
+          </span>
+        )}
         <button type="button" className={btnSecondary} onClick={onClose} disabled={saving}>戻る</button>
         <button
           type="button"

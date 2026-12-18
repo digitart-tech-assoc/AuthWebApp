@@ -4,8 +4,10 @@
 
 import { useState, useMemo } from "react";
 import Image from "next/image";
-import ModalFrame from "./ModalFrame";
-import { btnDanger, btnPrimary, btnSecondary, modalCloseBtn, modalHeader, modalSubtitle, modalTitle, textInput } from "./roleStyles";
+import { Lock, X } from "lucide-react";
+import { choiceClass } from "@/components/forms/FormField";
+import ModalFrame from "@/components/site/ModalFrame";
+import { btnDanger, btnPrimary, btnSecondary, modalCloseBtn, modalHeader, modalSubtitle, modalTitle, tagNeutral, textInput } from "./roleStyles";
 
 import type { Member } from "@/types/roles";
 export type { Member };
@@ -29,17 +31,16 @@ const headerClass = `${modalHeader} border-b border-slate-200 pb-3`;
 const searchWrapClass = "shrink-0 px-4 pt-3 pb-2";
 const memberListClass = "min-h-0 flex-1 overflow-y-auto px-2 py-1.5";
 const memberRowBaseClass =
-  "flex min-h-10 select-none items-center gap-2.5 rounded-lg px-2.5 py-2 transition-colors";
+  "flex min-h-11 select-none items-center gap-2.5 rounded-md px-2.5 py-2 transition-colors duration-150";
 const memberRowClass = `${memberRowBaseClass} cursor-pointer hover:bg-slate-100`;
 const memberRowDisabledClass = `${memberRowBaseClass} cursor-default opacity-50`;
-const checkboxClass = "size-4 shrink-0 cursor-pointer accent-blue-600 disabled:cursor-default";
-const memberNameClass = "min-w-0 flex-1 truncate text-sm font-medium text-slate-700";
-const badgeClass = "shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500";
+const checkboxClass = `${choiceClass} cursor-pointer disabled:cursor-default`;
+const memberNameClass = "min-w-0 flex-1 truncate text-sm font-medium";
 // 一覧領域の中央に表示する（モーダルの高さは固定のため、0 件でも領域は縮まない）
-const emptyClass = "flex h-full items-center justify-center py-6 text-center text-sm text-slate-500";
+const emptyClass = "flex h-full items-center justify-center py-6 text-center text-sm text-slate-600";
 const footerClass =
   "flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-6 py-4";
-const lockedMsgClass = "inline-flex items-center gap-1 text-xs font-medium text-slate-500";
+const lockedMsgClass = "inline-flex items-center gap-1 text-xs font-medium text-slate-600";
 
 const UNKNOWN_MEMBER_LABEL = "未取得のユーザー";
 
@@ -135,14 +136,17 @@ export default function RoleMemberModal({
   // ── Screen: 付与相手を選ぶ ──
   if (screen === "grant") {
     return (
-      <ModalFrame onBackdropClick={() => setScreen("list")} fixedHeight>
+      <ModalFrame onBackdropClick={() => setScreen("list")} fixedHeight labelledBy="role-member-title">
         <div className={headerClass}>
-          <span className={modalTitle}>ロールを付与するメンバーを選択</span>
-          <button type="button" className={modalCloseBtn} onClick={() => setScreen("list")}>✕</button>
+          <h2 id="role-member-title" className={modalTitle}>ロールを付与するメンバーを選択</h2>
+          <button type="button" className={modalCloseBtn} onClick={() => setScreen("list")} aria-label="閉じる">
+            <X className="size-4" aria-hidden="true" />
+          </button>
         </div>
         <div className={searchWrapClass}>
           <input
             className={textInput}
+            aria-label="名前で検索"
             placeholder="名前で検索..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -177,7 +181,7 @@ export default function RoleMemberModal({
                 />
                 <MemberAvatar member={m} />
                 <span className={memberNameClass}>{m.display_name || m.username}</span>
-                {alreadyHas && <span className={badgeClass}>付与済</span>}
+                {alreadyHas && <span className={tagNeutral}>付与済</span>}
               </label>
             );
           })}
@@ -209,14 +213,17 @@ export default function RoleMemberModal({
       );
     });
     return (
-      <ModalFrame onBackdropClick={() => setScreen("list")} fixedHeight>
+      <ModalFrame onBackdropClick={() => setScreen("list")} fixedHeight labelledBy="role-member-title">
         <div className={headerClass}>
-          <span className={modalTitle}>ロールを削除するメンバーを選択</span>
-          <button type="button" className={modalCloseBtn} onClick={() => setScreen("list")}>✕</button>
+          <h2 id="role-member-title" className={modalTitle}>ロールを削除するメンバーを選択</h2>
+          <button type="button" className={modalCloseBtn} onClick={() => setScreen("list")} aria-label="閉じる">
+            <X className="size-4" aria-hidden="true" />
+          </button>
         </div>
         <div className={searchWrapClass}>
           <input
             className={textInput}
+            aria-label="名前で検索"
             placeholder="名前で検索..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -247,7 +254,7 @@ export default function RoleMemberModal({
                 />
                 <MemberAvatar member={m} />
                 <span className={memberNameClass}>{m.display_name || m.username}</span>
-                {!m.username && <span className="shrink-0 text-xs text-slate-500">{m.user_id}</span>}
+                {!m.username && <span className="shrink-0 font-mono text-xs text-slate-600">{m.user_id}</span>}
               </label>
             );
           })}
@@ -272,10 +279,10 @@ export default function RoleMemberModal({
   // ── Screen: メンバー一覧（デフォルト） ──
   const displayName = (m: Member) => m.display_name || m.username;
   return (
-    <ModalFrame onBackdropClick={onClose} fixedHeight>
+    <ModalFrame onBackdropClick={onClose} fixedHeight labelledBy="role-member-title">
       <div className={headerClass}>
         <div>
-          <p className={modalTitle}>{roleName}</p>
+          <h2 id="role-member-title" className={modalTitle}>{roleName}</h2>
           <p className={modalSubtitle}>このロールを持つメンバー ({currentMembers.length}名)</p>
         </div>
       </div>
@@ -288,7 +295,7 @@ export default function RoleMemberModal({
           <div key={m.user_id} className={memberRowBaseClass}>
             <MemberAvatar member={m} />
             <span className={memberNameClass}>{displayName(m)}</span>
-            <span className="shrink-0 text-xs text-slate-500">{m.username ? `@${m.username}` : m.user_id}</span>
+            <span className="shrink-0 text-xs text-slate-600">{m.username ? `@${m.username}` : m.user_id}</span>
           </div>
         ))}
       </div>
@@ -314,10 +321,10 @@ export default function RoleMemberModal({
           </div>
         )}
         {isLocked && (
-          <span className={lockedMsgClass}><span aria-hidden="true">🔒</span>Botより上位のロールは編集できません</span>
+          <span className={lockedMsgClass}><Lock className="size-3.5 shrink-0" aria-hidden="true" />Botより上位のロールは編集できません</span>
         )}
         {readOnly && (
-          <span className={lockedMsgClass}><span aria-hidden="true">🔒</span>閲覧のみ（付与・削除は各カテゴリから行えます）</span>
+          <span className={lockedMsgClass}><Lock className="size-3.5 shrink-0" aria-hidden="true" />閲覧のみ（付与・削除は各カテゴリから行えます）</span>
         )}
         <div className="flex gap-2">
           <button type="button" className={btnSecondary} onClick={onClose}>

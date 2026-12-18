@@ -3,8 +3,9 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { TriangleAlert } from "lucide-react";
 import ToggleSwitch from "./ToggleSwitch";
-import { btnPrimary, btnSecondary, modalFooter } from "./roleStyles";
+import { btnCompact, btnPrimary, btnSecondary, modalFooter, modalTitle, noteCaution, noteNeutral, tagNeutral } from "./roleStyles";
 
 // ===== Discord permission definitions =====
 
@@ -111,25 +112,25 @@ export default function PermissionEditorPanel({ target, botPermissions, onSave, 
   const hasChanges = perms !== BigInt(target.currentPermissions);
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
+    <div className="fixed inset-0 z-50 flex justify-end animate-fade-in">
       {/* Backdrop */}
-      <div className="absolute inset-0 bg-slate-900/40 animate-fade-in" onClick={onClose} />
+      <div className="absolute inset-0 bg-slate-900/50" onClick={onClose} />
 
       {/* Panel */}
       <div
-        className="relative flex h-full w-full max-w-lg flex-col bg-white shadow-xl animate-slide-in-right"
+        className="relative flex h-full w-full max-w-lg flex-col bg-white shadow-xl"
         role="dialog"
         aria-modal="true"
-        aria-label="権限設定"
+        aria-labelledby="permission-title"
       >
         {/* Header */}
         <div className="flex items-start gap-2.5 border-b border-slate-200 px-5 pt-5 pb-4">
           <div className="min-w-0 flex-1">
-            <p className="m-0 truncate text-base font-bold text-slate-900">
-              {target.name}
-            </p>
+            <h2 id="permission-title" className={`${modalTitle} truncate`}>
+              {target.name} の権限設定
+            </h2>
             {target.kind === "role" && target.categoryPermissions !== undefined && (
-              <span className="mt-1 inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700">
+              <span className={`${tagNeutral} mt-1 inline-flex`}>
                 カテゴリ権限を参照中
               </span>
             )}
@@ -140,11 +141,11 @@ export default function PermissionEditorPanel({ target, botPermissions, onSave, 
         <div className="min-h-0 flex-1 overflow-y-auto">
           {/* Category inherit banner (for roles only) */}
           {target.kind === "role" && target.categoryPermissions !== undefined && target.categoryPermissions !== 0 && (
-            <div className="mx-5 my-3 flex flex-wrap items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-800">
+            <div className={`${noteNeutral} mx-5 my-3`}>
               <span>カテゴリの権限設定を一括適用できます</span>
               <button
                 type="button"
-                className="ml-auto inline-flex h-8 items-center whitespace-nowrap rounded-md bg-blue-600 px-2.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+                className={`${btnCompact} ml-auto`}
                 onClick={applyCategory}
               >
                 カテゴリ権限を適用
@@ -154,15 +155,16 @@ export default function PermissionEditorPanel({ target, botPermissions, onSave, 
 
           {/* Administrator warning */}
           {isAdminActive && (
-            <div className="mx-5 mb-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-              ⚠️ 「管理者」が有効なため、他の権限はすべて自動的に有効になります。
+            <div className={`${noteCaution} mx-5 my-3`}>
+              <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
+              「管理者」が有効なため、他の権限はすべて自動的に有効になります。
             </div>
           )}
 
           {/* Permission sections */}
           {DISCORD_PERMISSIONS.map((section) => (
             <div key={section.category} className="pb-2">
-              <div className="px-5 pt-3.5 pb-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">
+              <div className="px-5 pt-3.5 pb-1.5 text-sm font-bold">
                 {section.category}
               </div>
               {section.perms.map((perm) => {
@@ -180,17 +182,17 @@ export default function PermissionEditorPanel({ target, botPermissions, onSave, 
                 return (
                   <div
                     key={String(perm.bit)}
-                    className={`flex items-center gap-3 border-t border-slate-100 px-5 py-2.5 transition-colors hover:bg-slate-50 ${isFromAdmin || !isBotAllowed ? "opacity-50" : ""}`}
+                    className={`flex items-center gap-3 border-t border-slate-200 px-5 py-2.5 transition-colors duration-150 hover:bg-slate-50 ${isFromAdmin || !isBotAllowed ? "opacity-50" : ""}`}
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="text-sm font-medium text-slate-900">
+                      <div className="text-sm font-medium">
                         {perm.name}
-                        {!isBotAllowed && <span className="ml-1.5 align-middle text-xs font-semibold text-red-600">(Bot権限不足)</span>}
+                        {!isBotAllowed && <span className="ml-1.5 align-middle text-xs font-semibold text-red-700">(Bot権限不足)</span>}
                       </div>
-                      <div className="mt-0.5 text-xs text-slate-500">{perm.description}</div>
+                      <div className="mt-0.5 text-xs text-slate-600">{perm.description}</div>
                     </div>
                     {isInheritedFromCat && !isFromAdmin && (
-                      <span className="shrink-0 rounded bg-blue-50 px-1.5 py-0.5 text-xs font-semibold text-blue-700">
+                      <span className={tagNeutral}>
                         カテゴリと同じ
                       </span>
                     )}

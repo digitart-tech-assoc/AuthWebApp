@@ -5,6 +5,8 @@ const focusRing = "focus-visible:outline-3 focus-visible:outline-offset-2 focus-
 const btnBase = `inline-flex h-11 items-center justify-center gap-2 rounded-md px-5 text-sm font-semibold transition-colors duration-150 ${focusRing} disabled:cursor-not-allowed disabled:opacity-50`;
 export const btnPrimary = `${btnBase} bg-slate-900 text-white not-disabled:hover:bg-slate-800`;
 export const btnSecondary = `${btnBase} border border-slate-400 bg-white text-slate-900 not-disabled:hover:bg-slate-50`;
+// 削除などの取り消しにくい操作
+export const btnDanger = `${btnBase} border border-red-700 bg-white text-red-700 not-disabled:hover:bg-red-50`;
 // Discord への連携・参加にだけ使う（方針で青を残す唯一の用途）
 export const btnDiscord = `${btnBase} bg-[#5865F2] text-white not-disabled:hover:bg-[#4752C4]`;
 
@@ -14,6 +16,8 @@ const alertBase = "flex items-start gap-3 rounded-md border p-4 text-sm";
 export const alertError = `${alertBase} border-red-200 bg-red-50 font-semibold text-red-700`;
 export const alertVerified = `${alertBase} border-signal-line bg-signal-subtle font-semibold text-lime-800`;
 export const alertCaution = `${alertBase} border-amber-200 bg-amber-50 text-amber-800`;
+// 状態の色を持たないお知らせ
+export const alertNeutral = `${alertBase} border-slate-300 bg-white text-slate-700`;
 
 export const panel = "min-w-0 rounded-lg border border-slate-200 bg-white p-6 sm:p-8";
 export const panelTitle = "text-lg leading-normal font-bold";

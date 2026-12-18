@@ -3,11 +3,13 @@
 "use client";
 
 import { useState } from "react";
-import ModalFrame from "./ModalFrame";
+import { X } from "lucide-react";
+import { FieldBadge } from "@/components/forms/FormField";
+import ModalFrame from "@/components/site/ModalFrame";
 import ToggleSwitch from "./ToggleSwitch";
 import {
   btnPrimary, btnSecondary, fieldLabel, modalBody, modalCloseBtn, modalErrorMsg, modalFooter,
-  modalHeader, modalSubtitle, modalTitle, requiredMark, textInput, toggleDesc, toggleLabel, toggleRow,
+  modalHeader, modalSubtitle, modalTitle, textInput, toggleDesc, toggleLabel, toggleRow,
 } from "./roleStyles";
 
 type Category = {
@@ -36,19 +38,25 @@ export default function EditCategoryModal({ category, onSaved, onClose }: Props)
   }
 
   return (
-    <ModalFrame onBackdropClick={onClose} size="xl" ariaLabel="カテゴリの編集">
+    <ModalFrame onBackdropClick={onClose} size="xl" labelledBy="edit-category-title">
       <div className={modalHeader}>
         <div>
-          <h2 className={modalTitle}>カテゴリの編集</h2>
+          <h2 id="edit-category-title" className={modalTitle}>カテゴリの編集</h2>
           <p className={modalSubtitle}>カテゴリ名や管理者専用設定を変更します</p>
         </div>
-        <button type="button" className={modalCloseBtn} onClick={onClose} aria-label="閉じる">✕</button>
+        <button type="button" className={modalCloseBtn} onClick={onClose} aria-label="閉じる">
+          <X className="size-4" aria-hidden="true" />
+        </button>
       </div>
 
       <div className={modalBody}>
         <div className="flex flex-col gap-3">
-          <label className={fieldLabel}>カテゴリ名 <span className={requiredMark}>*</span></label>
+          <label htmlFor="category-name" className={fieldLabel}>
+            カテゴリ名
+            <FieldBadge kind="required" />
+          </label>
           <input
+            id="category-name"
             type="text"
             className={textInput}
             value={name}

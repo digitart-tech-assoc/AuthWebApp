@@ -3,6 +3,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useRef, useCallback } from "react";
+import { ChevronRight, FolderPlus, Plus, Search } from "lucide-react";
 import { DndContext } from "@dnd-kit/core";
 import {
   SortableContext,
@@ -27,9 +28,10 @@ import {
   pushRolesToDiscord,
 } from "@/lib/api/roles";
 import {
-  btnCreate, btnDanger, btnPrimary, btnSecondary, chevron, groupCard, groupCount, groupHeader, groupName,
-  statusBanner, statusCloseBtn, unsavedBar, unsavedBarBtn,
+  btnPrimary, btnSecondary, chevron, groupCard, groupCount, groupHeader, groupName, textInput, unsavedBar, unsavedBarBtn,
 } from "./roleStyles";
+import StatusBanner, { type Status } from "./StatusBanner";
+import { choiceClass, inputClass } from "@/components/forms/FormField";
 import { isAdmin } from "@/lib/permissions";
 import type { Category, Role, Member } from "@/types/roles";
 
@@ -51,13 +53,6 @@ type Props = {
 };
 
 type AdminRoleAccordionProps = Omit<Props, "accessRole">;
-
-type Status = {
-  kind: "success" | "error" | "info";
-  msg: string;
-};
-
-import { ChevronRight } from "lucide-react";
 
 /** push 結果を利用者向けの文言にする。0 件の項目は省く */
 function formatPushResultMessage({ updated, created, deleted, reordered, skippedMembers }: PushResult): string {
@@ -513,38 +508,24 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
   const botPermissions = botRole ? BigInt(botRole.permissions) : 0n;
 
   return (
-    <div className="mx-auto w-full max-w-4xl pt-4 pb-20">
+    <div className="flex w-full flex-col gap-5">
       {/* Page header */}
-      <div className="relative mb-8 border-b-2 border-slate-200 pb-5 after:absolute after:-bottom-0.5 after:left-0 after:h-0.5 after:w-15 after:rounded-full after:bg-linear-to-r after:from-indigo-600 after:to-indigo-400">
-        <h1 className="mb-2 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">ロール管理</h1>
-        <p className="m-0 text-sm text-slate-500">Discord サーバーのロールとカテゴリ、権限を管理できます</p>
+      <div className="mb-2 flex flex-col gap-2.5">
+        <h1 className="text-3xl leading-snug font-bold">ロール管理</h1>
+        <p className="text-body text-slate-700">Discord サーバーのロールとカテゴリ、権限を管理できます</p>
       </div>
 
       {/* Status banner */}
-      {status && (
-        // key: 種別が変わったら要素を作り直し、role="alert" を読み上げ環境に新しい通知として伝える
-        <div key={status.kind} className={statusBanner(status.kind)} role={status.kind === "error" ? "alert" : undefined}>
-          <span className="min-w-0 flex-1 wrap-break-word">
-            {status.kind === "success" && "✓ "}
-            {status.kind === "error" && "✕ "}
-            {status.kind === "info" && "ℹ "}
-            {status.msg}
-          </span>
-          {status.kind === "error" && (
-            <button type="button" className={statusCloseBtn} onClick={() => setStatus(null)} aria-label="閉じる">
-              ×
-            </button>
-          )}
-        </div>
-      )}
+      {/* key: 種別が変わったら要素を作り直し、role="alert" を読み上げ環境に新しい通知として伝える */}
+      {status && <StatusBanner key={status.kind} status={status} onClose={() => setStatus(null)} />}
 
       {/* Top action bar */}
-      <div className="mb-5 flex flex-wrap items-center gap-2.5">
+      <div className="flex flex-wrap items-center gap-3">
         <div className="relative min-w-45 flex-1">
-          <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-slate-400" aria-hidden="true">⌕</span>
+          <Search className="pointer-events-none absolute top-3.5 left-3 size-4 text-slate-500" aria-hidden="true" />
           <input
             type="search"
-            className="block h-10 w-full rounded-lg border border-slate-300 bg-white pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+            className={`${textInput} pl-9`}
             aria-label="ロールを検索"
             placeholder="ロールを検索..."
             value={query}
@@ -552,41 +533,46 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
           />
         </div>
         {/* PushButton は executeSave() 内で自動呼出しされるため非表示 */}
-        <button type="button" className={btnCreate} onClick={() => setShowNewRole(true)}>
-          + ロール作成
+        <button type="button" className={btnPrimary} onClick={() => setShowNewRole(true)}>
+          <Plus className="size-4" aria-hidden="true" />
+          ロール作成
         </button>
         <button
           type="button"
-          className={isSelectMode ? btnDanger : btnSecondary}
+          className={btnSecondary}
           onClick={toggleSelectMode}
           title="カテゴリ作成"
         >
-          {isSelectMode ? "戻る" : "⊙ カテゴリ作成"}
+          {isSelectMode ? (
+            "戻る"
+          ) : (
+            <>
+              <FolderPlus className="size-4" aria-hidden="true" />
+              カテゴリ作成
+            </>
+          )}
         </button>
-      </div>
-
-      <div className={statusBanner("info")}>
-        adminモード: すべての管理操作が有効です。
       </div>
 
       {/* Category creation selection bar */}
       {isSelectMode && (
-        <div className="mb-4 flex flex-wrap items-center gap-2.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 py-2.5 text-sm font-medium text-indigo-800 animate-fade-in-down">
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm font-medium">
           <span className="min-w-30 flex-1">
             チェックしたロールをカテゴリに追加します（選択数: {selectedRoleIds.size}）
           </span>
           <input
             type="text"
-            className="h-10 w-36 rounded-lg border border-indigo-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 sm:w-45"
+            className={`${inputClass} h-11 sm:w-60`}
+            aria-label="カテゴリ名"
             placeholder="カテゴリ名を入力"
             value={newCategoryName}
             onChange={(e) => setNewCategoryName(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") createCategory(); }}
           />
-          <label className="flex min-h-10 cursor-pointer items-center gap-1.5 whitespace-nowrap text-sm">
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 whitespace-nowrap text-sm">
             <input
               type="checkbox"
-              className="size-4 cursor-pointer accent-blue-600"
+              className={choiceClass}
               checked={newCategoryRestricted}
               onChange={(e) => setNewCategoryRestricted(e.target.checked)}
             />
@@ -648,7 +634,7 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
           >
             <ChevronRight
               className={chevron(!collapsedIds.has("__all_roles__"))}
-              size={16}
+              aria-hidden="true"
             />
             <span className={groupName}>ロール一覧</span>
             <span className={groupCount}>{filteredRoles.length}</span>

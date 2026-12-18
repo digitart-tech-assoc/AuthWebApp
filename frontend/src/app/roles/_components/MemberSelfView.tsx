@@ -6,11 +6,17 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import Image from "next/image";
+import { ChevronRight, Plus, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { panel, panelTitle } from "@/components/site/siteStyles";
 import { fetchMyRoleAssignments, selfBatchRoles, selfCreateRole } from "@/lib/api/roles";
 import { DisplayableError, type StatusMessages, messageForStatus } from "@/lib/errorMessages";
 import NewRoleModal from "./NewRoleModal";
-import { statusBanner, unsavedBar, unsavedBarBtn } from "./roleStyles";
+import StatusBanner, { type Status } from "./StatusBanner";
+import {
+  btnCompact, btnCompactDanger, btnIcon, chevron, groupCard, groupCount, groupHeader, groupName, roleDot, roleDotColor,
+  tagNeutral, unsavedBar, unsavedBarBtn,
+} from "./roleStyles";
 
 type Category = {
   id: string;
@@ -31,11 +37,6 @@ type Role = {
   color: string;
   category_id: string | null;
   is_our_bot?: boolean;
-};
-
-type Status = {
-  kind: "success" | "error" | "info";
-  msg: string;
 };
 
 type Props = {
@@ -68,25 +69,13 @@ const SELF_CREATE_ERROR_MESSAGES: StatusMessages = {
 const SELF_CREATE_ROLE_LIMIT_MESSAGE =
   "サーバーのロール数が上限に達しているため、新しいロールを作成できません。既存のロールを付与するか、管理者に相談してください。";
 
-const catGroupClass = "mb-2.5 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm";
-const catHeaderClass = "flex min-h-10 cursor-pointer select-none items-center gap-2 px-4 py-3 transition-colors hover:bg-slate-50";
-const catNameClass = "flex-1 text-sm font-semibold text-slate-900";
-const catCountClass = "rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500";
-const catAddBtnClass =
-  "inline-flex size-7 items-center justify-center rounded-full border border-blue-200 bg-blue-50 text-base font-semibold text-blue-700 transition-colors hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-40";
-const emptyCatClass = "px-4 py-2 text-sm text-slate-500";
-const catRoleListClass = "border-t border-slate-100 py-1";
-const catRoleItemClass = "flex min-h-10 items-center gap-2.5 px-4 py-1 transition-colors hover:bg-slate-50";
-const catRoleItemDisabledClass = `${catRoleItemClass} cursor-not-allowed opacity-40`;
-const catRoleNameClass = "flex-1 text-sm text-slate-700";
-const roleDotClass = "size-2.5 shrink-0 rounded-full";
-const mutedTagClass = "px-2.5 py-1 text-xs text-slate-500";
-const pillBtnBase =
-  "inline-flex h-8 items-center whitespace-nowrap rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-40";
-const assignBtnClass = `${pillBtnBase} border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100`;
-const removeRoleBtnClass = `${pillBtnBase} border-red-200 bg-red-50 text-red-700 hover:bg-red-100`;
-const chevronClass = (open: boolean) =>
-  `size-3.5 shrink-0 text-slate-400 transition-transform ${open ? "rotate-90" : ""}`;
+const catHeaderClass = groupHeader;
+const emptyCatClass = "px-4 py-3 text-sm text-slate-600";
+const catRoleListClass = "divide-y divide-slate-200 border-t border-slate-200";
+const catRoleItemClass = "flex min-h-11 items-center gap-2.5 px-4 transition-colors duration-150 hover:bg-slate-50";
+const catRoleItemDisabledClass = `${catRoleItemClass} cursor-not-allowed bg-slate-50 text-slate-500`;
+const catRoleNameClass = "min-w-0 flex-1 text-sm wrap-break-word";
+const mutedTagClass = "shrink-0 text-xs text-slate-600";
 
 export default function MemberSelfView({ categories, roles, myDiscordId, displayName, avatarUrl }: Props) {
   const router = useRouter();
@@ -296,63 +285,54 @@ export default function MemberSelfView({ categories, roles, myDiscordId, display
     return a.display_order - b.display_order;
   });
 
-  const dotColor = (color: string) => (!color || color === "#000000") ? "#d1d5db" : color;
-
   if (loading) {
-    return <div className="p-10 text-center text-sm text-slate-500">読み込み中...</div>;
+    return <div className="p-10 text-center text-sm text-slate-600">読み込み中...</div>;
   }
 
   return (
-    <div className="mx-auto max-w-3xl font-medium">
+    <div className="flex w-full max-w-3xl flex-col gap-7">
       {/* Header */}
-      <div className="mb-6">
-        <h1 className="mb-1 text-2xl font-bold tracking-tight text-slate-900">マイロール</h1>
-        <p className="m-0 text-sm text-slate-500">自分のロールを管理できます</p>
+      <div className="flex flex-col gap-2.5">
+        <h1 className="text-3xl leading-snug font-bold">マイロール</h1>
+        <p className="text-body text-slate-700">自分のロールを管理できます</p>
       </div>
 
       {/* Status */}
-      {status && (
-        <div className={statusBanner(status.kind)}>
-          {status.kind === "success" && "✓ "}
-          {status.kind === "error" && "✕ "}
-          {status.kind === "info" && "ℹ "}
-          {status.msg}
-        </div>
-      )}
+      {status && <StatusBanner key={status.kind} status={status} />}
 
       {/* Action bar - PushButtonは自動実行のため非表示 */}
 
       {/* Profile card */}
-      <div className="mb-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className={panel}>
         <div className="mb-4 flex items-center gap-3.5">
-          <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-200 text-xl text-slate-500">
+          <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-200 text-slate-600">
             {avatarUrl ? (
               <Image src={avatarUrl} alt={displayName} width={48} height={48} className="size-full object-cover" unoptimized />
             ) : (
-              "👤"
+              <UserRound className="size-6" aria-hidden="true" />
             )}
           </div>
           <div>
-            <div className="text-base font-bold text-slate-900">{displayName}</div>
-            <div className="mt-0.5 text-xs text-slate-500">
-              {myDiscordId ? `Discord ID: ${myDiscordId}` : "Discord未連携"}
+            <div className="text-body font-bold">{displayName}</div>
+            <div className="text-xs text-slate-600">
+              {myDiscordId ? <>Discord ID: <span className="font-mono">{myDiscordId}</span></> : "Discord未連携"}
             </div>
           </div>
         </div>
 
-        <div className="mb-2.5 text-xs font-bold uppercase tracking-wider text-slate-500">現在のロール（{myRoles.length}件）</div>
+        <h2 className="mb-2.5 text-sm font-bold">現在のロール（{myRoles.length}件）</h2>
 
         {myRoles.length === 0 ? (
-          <div className="py-2 text-sm text-slate-500">ロールが割り当てられていません</div>
+          <div className="py-2 text-sm text-slate-600">ロールが割り当てられていません</div>
         ) : (
           <div className="flex flex-wrap gap-2">
             {myRoles.map((role) => {
               return (
                 <div
                   key={role.role_id}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 pr-2.5 pl-2 text-sm font-medium text-slate-700"
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-sm border border-slate-300 bg-slate-50 px-2 text-sm font-medium"
                 >
-                  <span className={roleDotClass} style={{ backgroundColor: dotColor(role.color) }} />
+                  <span className={roleDot} style={{ backgroundColor: roleDotColor(role.color) }} />
                   {role.name}
                 </div>
               );
@@ -362,8 +342,8 @@ export default function MemberSelfView({ categories, roles, myDiscordId, display
       </div>
 
       {/* ロールカテゴリ */}
-      <div className="mt-6">
-        <div className="mb-3 text-base font-bold text-slate-900">ロールカテゴリ</div>
+      <div className="flex flex-col gap-3">
+        <h2 className={panelTitle}>ロールカテゴリ</h2>
 
         {sortedCategories.map((cat) => {
           const catRoles = sortedRoles.filter((r) => r.category_id === cat.id);
@@ -373,21 +353,19 @@ export default function MemberSelfView({ categories, roles, myDiscordId, display
           const isOpen = !collapsedCats.has(cat.id);
 
           return (
-            <div key={cat.id} className={catGroupClass}>
+            <div key={cat.id} className={groupCard}>
               <div className={catHeaderClass} onClick={() => toggleCat(cat.id)}>
-                <svg className={chevronClass(isOpen)} viewBox="0 0 16 16" fill="currentColor">
-                  <path d="M5.5 3.5L10.5 8l-5 4.5" strokeWidth="1.5" stroke="currentColor" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-                <span className={catNameClass}>{cat.name}</span>
+                <ChevronRight className={chevron(isOpen)} aria-hidden="true" />
+                <span className={groupName}>{cat.name}</span>
                 {catRestricted ? (
                   <>
-                    <span className={catCountClass}>{catRoles.length}</span>
-                    <span className="rounded bg-red-50 px-1.5 py-0.5 text-xs font-semibold text-red-600">管理者専用</span>
+                    <span className={groupCount}>{catRoles.length}</span>
+                    <span className={tagNeutral}>管理者専用</span>
                   </>
                 ) : (
                   <button
                     type="button"
-                    className={catAddBtnClass}
+                    className={btnIcon}
                     disabled={saveState === "saving"}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -396,7 +374,7 @@ export default function MemberSelfView({ categories, roles, myDiscordId, display
                     title={`「${cat.name}」にロールを作成`}
                     aria-label={`「${cat.name}」にロールを作成`}
                   >
-                    ＋
+                    <Plus className="size-4" aria-hidden="true" />
                   </button>
                 )}
               </div>
@@ -417,7 +395,7 @@ export default function MemberSelfView({ categories, roles, myDiscordId, display
                         key={role.role_id}
                         className={aboveBot ? catRoleItemDisabledClass : catRoleItemClass}
                       >
-                        <span className={roleDotClass} style={{ backgroundColor: dotColor(role.color) }} />
+                        <span className={roleDot} style={{ backgroundColor: roleDotColor(role.color) }} />
                         <span className={catRoleNameClass}>{role.name}</span>
                         {aboveBot ? (
                           <span className={mutedTagClass}>編集不可</span>
@@ -426,7 +404,7 @@ export default function MemberSelfView({ categories, roles, myDiscordId, display
                         ) : assigned ? (
                           <button
                             type="button"
-                            className={removeRoleBtnClass}
+                            className={btnCompactDanger}
                             disabled={saveState === "saving"}
                             onClick={() => toggleMyRole(role.role_id)}
                           >
@@ -435,7 +413,7 @@ export default function MemberSelfView({ categories, roles, myDiscordId, display
                         ) : (
                           <button
                             type="button"
-                            className={assignBtnClass}
+                            className={btnCompact}
                             disabled={saveState === "saving"}
                             onClick={() => toggleMyRole(role.role_id)}
                           >
@@ -452,13 +430,11 @@ export default function MemberSelfView({ categories, roles, myDiscordId, display
         })}
 
         {/* ロール一覧（閲覧のみ） */}
-        <div className={catGroupClass}>
+        <div className={groupCard}>
           <div className={catHeaderClass} onClick={() => toggleCat("__all_roles__")}>
-            <svg className={chevronClass(!collapsedCats.has("__all_roles__"))} viewBox="0 0 16 16" fill="currentColor">
-              <path d="M5.5 3.5L10.5 8l-5 4.5" strokeWidth="1.5" stroke="currentColor" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            <span className={catNameClass}>ロール一覧</span>
-            <span className={catCountClass}>{sortedRoles.length}</span>
+            <ChevronRight className={chevron(!collapsedCats.has("__all_roles__"))} aria-hidden="true" />
+            <span className={groupName}>ロール一覧</span>
+            <span className={groupCount}>{sortedRoles.length}</span>
           </div>
 
           {!collapsedCats.has("__all_roles__") && (
@@ -471,7 +447,7 @@ export default function MemberSelfView({ categories, roles, myDiscordId, display
                     key={role.role_id}
                     className={aboveBot ? catRoleItemDisabledClass : catRoleItemClass}
                   >
-                    <span className={roleDotClass} style={{ backgroundColor: dotColor(role.color) }} />
+                    <span className={roleDot} style={{ backgroundColor: roleDotColor(role.color) }} />
                     <span className={catRoleNameClass}>{role.name}</span>
                     {assigned && <span className={mutedTagClass}>付与済み</span>}
                   </div>
