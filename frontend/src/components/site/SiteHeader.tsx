@@ -69,8 +69,9 @@ export default async function SiteHeader({ current }: SiteHeaderProps) {
             公式サイト
             <ArrowUpRight className="size-4" aria-hidden="true" />
           </a>
+          {/* `/` は将来整備する予定で、それまでの暫定として /join に遷移させている。整備時に見直す */}
           <a
-            href={signedIn ? "/auth/signout?callbackUrl=%2F" : "/login"}
+            href={signedIn ? "/auth/signout?callbackUrl=%2Fjoin" : "/login"}
             className="ml-2 inline-flex h-11 items-center rounded-md border border-slate-600 px-3.5 text-sm text-white transition-colors duration-150 hover:bg-slate-800 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-signal"
           >
             {signedIn ? "ログアウト" : "会員ログイン"}
