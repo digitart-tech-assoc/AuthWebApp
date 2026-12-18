@@ -20,6 +20,7 @@ AI コーディングエージェントおよび開発者は、タスクの対�
 | **Discord Bot** | [discord-bot.md](./discord-bot.md) | discord.py ロール差分同期ロジック・内部API・環境変数 |
 | **ログ・エラー出力規約** | [logging-and-errors.md](./logging-and-errors.md) | 個人情報の範囲・ログ／エラーレスポンス／画面表示に出してよい情報 |
 | **運用マニュアル** | [manuals/](./manuals/) | 管理者・一般ユーザー・入会希望者向け操作手順 |
+| **新歓・アンケートの分析** | [analytics/](./analytics/README.md) | 流入元コード（`src`）の運用・設問の版・週次集計 SQL・削除前の匿名集計 |
 
 ---
 
