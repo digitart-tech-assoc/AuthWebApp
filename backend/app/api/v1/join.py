@@ -161,12 +161,15 @@ async def request_otp(req: JoinRequestCreate, request: Request) -> JoinRequestRe
 			# 失敗の内容は BrevoClient がログに出している（応答本文には宛先のメールアドレスが含まれうる）
 			raise HTTPException(status_code=500, detail="Failed to send OTP email")
 
+		# 認証済みの申請への再申請では既存の行が返るが、その氏名・区分・状態を応答に入れると、
+		# メールアドレスだけで登録者の情報を調べられてしまう（#316）。
+		# id 以外は送信者自身が送った値と固定の状態だけを返す
 		return JoinRequestResponse(
 			id=join_request["id"],
-			email=join_request["email"],
-			name=join_request["name"],
-			form_type=join_request["form_type"],
-			status=join_request["status"],
+			email=req.email,
+			name=req.name,
+			form_type=req.form_type,
+			status="pending",
 			message=f"OTP code sent to {req.email}. Please check your email.",
 		)
 
