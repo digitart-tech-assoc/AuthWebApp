@@ -9,9 +9,11 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from app.api.v1 import join as join_api
 from app.db import otp_repository
 from app.services.join_metadata import PENDING_APPLICATION_KEY, merge_join_metadata, merge_survey
 from app.utils.otp import hash_otp_code
+from tests.request_factory import make_request
 
 # テストデータは架空の値だけを使う
 NULL_ANSWERS = {
@@ -231,3 +233,49 @@ def test_failed_verification_does_not_touch_request(monkeypatch):
 	with pytest.raises(ValueError):
 		otp_repository.verify_otp("req-1", "654321")
 	assert _updates(conn) == []
+
+
+# ============================================================================
+# 申請 API の応答
+# ============================================================================
+
+
+@pytest.mark.asyncio
+async def test_reapplication_response_does_not_reveal_existing_application(monkeypatch):
+	"""認証済みの申請への再申請で、既存の申請の氏名・区分・状態を応答に入れない（#316）
+
+	応答に既存の行の値を入れると、ログイン不要の API からメールアドレスだけで登録者の氏名や登録の有無を調べられる。
+	"""
+	existing = {
+		"id": "req-1",
+		"email": "a0000000@aoyama.ac.jp",
+		"name": "登録 済子",
+		"form_type": "aoyama-student",
+		"status": "verified",
+	}
+
+	class FakeBrevoClient:
+		async def send_otp_email(self, **kwargs):
+			return {"status": "success"}
+
+	monkeypatch.setattr(join_api.repository, "create_join_request", lambda **kwargs: existing)
+	monkeypatch.setattr(join_api.repository, "create_otp_code", lambda **kwargs: None)
+	monkeypatch.setattr(join_api, "hash_otp_code", lambda code: "hashed")
+	monkeypatch.setattr(join_api, "BrevoClient", FakeBrevoClient)
+
+	response = await join_api.request_otp(
+		join_api.JoinRequestCreate(
+			email="a0000000@aoyama.ac.jp",
+			confirm_email="a0000000@aoyama.ac.jp",
+			name="見本 次郎",
+			form_type="contact",
+			metadata={},
+		),
+		make_request(),
+	)
+
+	assert response.id == "req-1"
+	assert response.name == "見本 次郎"
+	assert response.form_type == "contact"
+	assert response.status == "pending"
+	assert "登録 済子" not in response.model_dump_json()
