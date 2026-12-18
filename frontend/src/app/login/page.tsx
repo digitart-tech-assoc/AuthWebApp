@@ -36,21 +36,23 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 				<p className="text-body text-slate-700">Discord アカウントでログインしてください。</p>
 			</div>
 
-			<div className={`${panel} flex max-w-2xl flex-col gap-5.5`}>
-				{errorMessage && (
-					<div role="alert" className={alertError}>
-						<CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-						{errorMessage}
-					</div>
-				)}
-				<PrivacyConsentNotice action="ログイン" />
-				<a
-					href={`/auth/login/discord?callbackUrl=${encodeURIComponent(callbackUrl)}`}
-					className={`${btnDiscord} w-full sm:w-fit`}
-				>
-					<DiscordMark className="size-5 shrink-0" />
-					Discord でログイン
-				</a>
+			<div className="grid items-start gap-6 lg:grid-cols-3">
+				<div className={`${panel} flex flex-col gap-5.5 lg:col-span-2`}>
+					{errorMessage && (
+						<div role="alert" className={alertError}>
+							<CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+							{errorMessage}
+						</div>
+					)}
+					<PrivacyConsentNotice action="ログイン" />
+					<a
+						href={`/auth/login/discord?callbackUrl=${encodeURIComponent(callbackUrl)}`}
+						className={`${btnDiscord} w-full sm:w-fit`}
+					>
+						<DiscordMark className="size-5 shrink-0" />
+						Discord でログイン
+					</a>
+				</div>
 			</div>
 		</main>
 	);
