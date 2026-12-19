@@ -2,7 +2,7 @@
 
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Check, CircleAlert, Lock, X } from "lucide-react";
+import { Check, CircleAlert, X } from "lucide-react";
 import DiscordMark from "@/components/site/DiscordMark";
 import PrivacyConsentNotice from "@/components/site/PrivacyConsentNotice";
 import { alertError, btnDiscord, textLink } from "@/components/site/siteStyles";
@@ -37,7 +37,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 
 	return (
 		<main className="mx-auto flex w-full max-w-6xl flex-col items-center gap-4 px-6 pt-12 pb-18 sm:pt-18">
-			<div className="w-full max-w-lg rounded-lg border border-slate-200 bg-white">
+			<div className="w-full max-w-110 rounded-lg border border-slate-200 bg-white">
 				<div className="flex flex-col gap-2 border-b border-slate-200 p-6 sm:p-8">
 					<p className="flex items-center gap-2 font-mono text-xs font-medium text-slate-600">
 						<span className="size-2 shrink-0 bg-signal" aria-hidden="true" />
@@ -89,13 +89,6 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 				</div>
 			</div>
 
-			{/* 偽サイトに気づけるよう、正しいドメインをボタンの近くでも示す */}
-			<p className="flex flex-wrap items-center justify-center gap-x-1.5 text-sm text-slate-600">
-				<Lock className="size-3.5 shrink-0 text-lime-800" aria-hidden="true" />
-				アドレスが
-				<span className="font-mono font-medium text-heading">auth.digitart.jp</span>
-				であることを確認してください
-			</p>
 			<p className="text-sm text-slate-600">
 				まだ会員でない方は
 				<Link href="/join" className={`${textLink} mx-1 inline-flex min-h-11 items-center text-slate-900`}>
