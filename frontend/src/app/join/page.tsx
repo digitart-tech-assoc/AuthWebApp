@@ -44,7 +44,7 @@ const ENTRIES = [
 ] as const;
 
 export default function JoinGuidePage() {
-  // 配下の未刷新の画面に影響しないよう、layout ではなくこのページで共通の枠を表示する
+  // 配下の画面の layout と共通の枠が二重にならないよう、layout ではなくこのページで表示する
   return (
     <SiteShell current="join">
       <SrcCapture />

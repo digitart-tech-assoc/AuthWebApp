@@ -21,12 +21,13 @@ const geistMono = Geist_Mono({
 const REFRESHED_PATHS = [
   "/contact",
   "/join/form/aoyama-student",
+  "/join/form/other",
   "/join/form/prospective-student",
   "/join/member",
   "/privacy",
 ] as const;
 
-/** 刷新済みの画面のうち、配下に未刷新の画面が残っているパス。このパスだけ旧ヘッダーを出さない */
+/** 刷新済みの画面のうち、配下の画面が別の layout で共通の枠を出すパス。このパスだけ旧ヘッダーを出さない */
 const REFRESHED_EXACT_PATHS = ["/join", "/join/form"] as const;
 
 export const metadata: Metadata = {

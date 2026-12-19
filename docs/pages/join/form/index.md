@@ -75,4 +75,4 @@ UI 刷新済みの画面です（[UI 設計方針](../../../frontend/ui-design-p
 
 ## 実装メモ
 
-- 配下に未刷新の画面が残っているため、共通の枠は `layout.tsx` ではなく `page.tsx` で表示し、旧ヘッダーはルート `layout.tsx` の `REFRESHED_EXACT_PATHS` で隠す
+- 配下の画面が各自の `layout.tsx` で共通の枠を表示するため、この画面の枠は `layout.tsx` ではなく `page.tsx` で表示し、旧ヘッダーはルート `layout.tsx` の `REFRESHED_EXACT_PATHS` で隠す

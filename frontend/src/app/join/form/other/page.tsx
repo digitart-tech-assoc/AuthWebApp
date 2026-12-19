@@ -1,110 +1,115 @@
+// 役割: 対象外の方への案内 (/join/form/other)
+
+import type { Metadata } from "next";
 import Link from "next/link";
-import { Info, Check, Mail, ArrowLeft } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Check } from "lucide-react";
+import { btnPrimary, btnSecondary, textLink } from "@/components/site/siteStyles";
+
+export const metadata: Metadata = {
+  title: "入会の対象について | Digitart サークル認証システム",
+};
+
+const breadcrumbLink = `${textLink} inline-flex min-h-11 items-center`;
+
+type OtherWayProps = {
+  title: string;
+  description: React.ReactNode;
+  /** 行き先のリンク（ボタンの見た目） */
+  children: React.ReactNode;
+};
+
+function OtherWay({ title, description, children }: OtherWayProps) {
+  return (
+    <li className="flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-7">
+      <div className="flex min-w-0 flex-col gap-1">
+        <h3 className="text-lg leading-normal font-bold">{title}</h3>
+        <p className="text-body text-slate-700">{description}</p>
+      </div>
+      {children}
+    </li>
+  );
+}
 
 export default function OtherApplicantFormPage() {
   return (
-    <main className="bg-slate-50 text-slate-900 font-sans min-h-screen">
-      {/* ヒーロー部分 */}
-      <section className="bg-gradient-to-br from-slate-50 via-white to-amber-50 pt-10 pb-10 md:pt-10 md:pb-10 px-6">
-        <div className="max-w-4xl mx-auto text-center space-y-6 md:space-y-8">
-          <div className="inline-block">
-            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-amber-200/50 bg-amber-50/50">
-              <Info className="w-4 h-4 text-amber-600" />
-              <span className="text-sm font-semibold text-amber-700">その他の方へ</span>
-            </div>
-          </div>
-
-          <h1 className="text-4xl md:text-5xl lg:text-6xl font-extrabold tracking-tight">
-            <span className="text-slate-900">申し訳ございません</span>
-          </h1>
-
-          <p className="text-lg md:text-1xl text-slate-600 max-w-2xl mx-auto leading-relaxed">
-            Digitartテクノロジー愛好会に興味を持ってくださり、ありがとうございます。<br/>
-            当団体は現在、青山学院大学の学生のみ入会できます。
+    <main className="mx-auto w-full max-w-6xl px-6 pt-8 pb-18">
+      <div className="mx-auto flex max-w-4xl flex-col gap-8">
+        <div className="flex flex-col gap-2">
+          <nav aria-label="パンくずリスト">
+            <ol className="flex flex-wrap items-center gap-x-3 text-sm text-slate-700">
+              <li>
+                <Link href="/join" className={breadcrumbLink}>
+                  入会手続き
+                </Link>
+              </li>
+              <li aria-hidden="true">/</li>
+              <li>
+                <Link href="/join/form" className={breadcrumbLink}>
+                  仮入会
+                </Link>
+              </li>
+              <li aria-hidden="true">/</li>
+              <li aria-current="page">その他</li>
+            </ol>
+          </nav>
+          <h1 className="text-3xl leading-snug font-bold">入会の対象について</h1>
+          <p className="text-body text-slate-700">
+            Digitart テクノロジー愛好会は青山学院大学の公認団体のため、入会できるのは青山学院大学の学生（在学生・入学予定者）に限られます。関心を持っていただき、ありがとうございます。
           </p>
         </div>
-      </section>
 
-      {/* メインコンテンツ */}
-      <section className="py-12 px-4">
-        <div className="max-w-3xl mx-auto">
-          {/* メッセージカード */}
-          <div className="bg-white rounded-2xl border border-slate-100 p-6 md:p-8 shadow-sm space-y-6 mb-8">
-            <div className="flex gap-4">
-                <div className="flex-shrink-0 w-12 h-12 bg-amber-100 rounded-full flex items-center justify-center mt-1">
-                <Info className="w-6 h-6 text-amber-600" />
-              </div>
-              <div>
-                <h2 className="text-xl font-bold text-slate-900 mb-2">入会対象について</h2>
-                <p className="text-slate-600 leading-relaxed">
-                  Digitartテクノロジー愛好会は、青山学院大学に所属する学生のみ入会対象としています。他大学の学生や卒業生の方、また社会人の方のご入会はお受けしていません。
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-slate-50 border border-slate-200 rounded-xl p-6 space-y-4">
-              <h3 className="font-bold text-slate-900 flex items-center gap-2">
-                <Info className="w-5 h-5 text-blue-600" />
-                以下の場合にお力になれるかもしれません
-              </h3>
-              <ul className="space-y-2 text-slate-600 ml-7">
-                <li className="flex items-start gap-2">
-                  <Check className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-1" />
-                  <span>青山学院大学への入学が決定している場合：<Link href="/join/form/prospective-student" className="font-bold text-emerald-600 hover:text-emerald-700">入学見込みフォーム</Link>からお申し込みください</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <Check className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-1" />
-                  <span>ご質問やその他のご相談がある場合：下記のお問い合わせ先までご連絡ください</span>
-                </li>
-              </ul>
-            </div>
+        <dl className="divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200 bg-white text-sm leading-relaxed">
+          <div className="flex flex-col sm:flex-row">
+            <dt className="shrink-0 bg-slate-50 px-6 py-3 font-semibold text-slate-700 sm:w-40 sm:py-4">入会できる方</dt>
+            <dd className="flex items-start gap-2 px-6 py-3 sm:py-4">
+              <Check className="mt-1 size-4 shrink-0 text-lime-800" aria-hidden="true" />
+              青山学院大学に在籍している方、入学が決まっている方
+            </dd>
           </div>
+          <div className="flex flex-col sm:flex-row">
+            <dt className="shrink-0 bg-slate-50 px-6 py-3 font-semibold text-slate-700 sm:w-40 sm:py-4">入会できない方</dt>
+            <dd className="px-6 py-3 text-slate-700 sm:py-4">他大学の学生、卒業生、社会人の方など</dd>
+          </div>
+        </dl>
 
-          {/* お問い合わせセクション */}
-          <div className="bg-gradient-to-r from-emerald-50 to-teal-50 rounded-2xl border border-emerald-200 p-6 md:p-8 space-y-6 mt-6 mb-8">
-            <h2 className="text-2xl font-bold text-slate-900">ご質問やご相談はこちら</h2>
-            <p className="text-slate-600 leading-relaxed">
-              ご不明な点やご質問がございましたら、以下のどちらかからお気軽にお問い合わせください。
-            </p>
-            
-            <div className="grid gap-4 md:grid-cols-2">
-              {/* Contactフォーム */}
-              <Link href="/contact" className="group">
-                <div className="bg-white rounded-xl border border-slate-200 p-6 hover:border-emerald-300 hover:shadow-lg transition-all duration-300 h-full flex flex-col justify-start space-y-3">
-                  <div className="flex items-center gap-3 mb-3">
-                      <Mail className="w-6 h-6 text-emerald-600" />
-                    <h3 className="font-bold text-slate-900 group-hover:text-emerald-600 transition-colors">お問い合わせフォーム</h3>
-                  </div>
-                  <p className="text-sm text-slate-600 leading-relaxed">
-                    Webフォームからご質問をお送りいただけます。
-                  </p>
-                </div>
+        {/* 入会をお断りしたあとに行き止まりにしないよう、入会以外の関わり方を並べる */}
+        <section className="flex flex-col gap-4" aria-labelledby="other-ways">
+          <h2 id="other-ways" className="flex items-center gap-2.5 text-lg leading-normal font-bold">
+            <span className="size-2 shrink-0 bg-signal" aria-hidden="true" />
+            ほかの関わり方
+          </h2>
+          <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+            {/* 受付期間の判定は isProspectiveFormOpen（lib/join.ts）。期間を変えるときはここも直す */}
+            <OtherWay
+              title="青山学院大学に入学が決まっている"
+              description="入学予定者として仮入会できます（受付は 2月1日 – 4月5日）。"
+            >
+              <Link href="/join/form/prospective-student" className={`${btnPrimary} shrink-0`}>
+                入学予定者の仮入会へ
               </Link>
-
-              {/* メール */}
-              <a href="mailto:aoyama.tech.exe@gmail.com" className="group">
-                <div className="bg-white rounded-xl border border-slate-200 p-6 hover:border-emerald-300 hover:shadow-lg transition-all duration-300 h-full flex flex-col justify-start space-y-3">
-                  <div className="flex items-center gap-3 mb-3">
-                    <Mail className="w-6 h-6 text-emerald-600" />
-                    <h3 className="font-bold text-slate-900 group-hover:text-emerald-600 transition-colors">メール</h3>
-                  </div>
-                  <p className="text-sm text-slate-600 leading-relaxed break-all">
-                    aoyama.tech.exe@gmail.com
-                  </p>
-                </div>
+            </OtherWay>
+            <OtherWay title="質問・相談がある" description="幹部会が窓口です。お問い合わせフォームへどうぞ。">
+              <Link href="/contact" className={`${btnSecondary} shrink-0`}>
+                お問い合わせ
+              </Link>
+            </OtherWay>
+            <OtherWay title="活動の様子を見る" description="作品やイベントは公式サイトで紹介しています。">
+              <a href="https://www.digitart.jp" className={`${btnSecondary} shrink-0`}>
+                公式サイト
+                <ArrowUpRight className="size-4 shrink-0" aria-hidden="true" />
               </a>
-            </div>
-          </div>
+            </OtherWay>
+          </ul>
+        </section>
 
-          {/* 戻るボタン */}
-          <div className="text-center">
-            <Link href="/join/form" className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-slate-100 border border-slate-300 text-slate-900 font-semibold hover:bg-slate-50 hover:border-slate-400 transition-all">
-              <ArrowLeft className="w-4 h-4" />
-              フォーム選択に戻る
-            </Link>
-          </div>
-        </div>
-      </section>
+        <Link
+          href="/join/form"
+          className={`${textLink} inline-flex min-h-11 items-center gap-1 self-start text-sm font-semibold text-slate-900`}
+        >
+          <ArrowLeft className="size-4 shrink-0" aria-hidden="true" />
+          区分選択に戻る
+        </Link>
+      </div>
     </main>
   );
 }
