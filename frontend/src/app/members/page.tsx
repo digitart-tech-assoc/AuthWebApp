@@ -1,31 +1,108 @@
 "use client"
 
+// 役割: 会員管理・入会費照合 (/members)。仮入会者の一覧と入会費の清算
+
 import { useState, useCallback, useEffect } from "react"
+import { CircleAlert, CircleCheck, Lock } from "lucide-react"
 import {
+  getMembers,
   getPreMemberList,
   registerPaidInvitation,
   PreMember,
 } from "@/actions/members"
+import FormField, { choiceClass, inputClass } from "@/components/forms/FormField"
+import ModalFrame from "@/components/site/ModalFrame"
+import { alertError, alertVerified, btnCompact, btnPrimary, btnSecondary, formActions, panelTitle } from "@/components/site/siteStyles"
+import { filterMembers, fiscalYear, formatDate, memberName, paginate, sortByNewest, toCsv, type PaymentFilter } from "./_components/memberList"
 
 const REGISTER_PAID_ERROR_MESSAGE = "入会費清算の登録に失敗しました。時間をおいて再度お試しください。"
 
+const badgeBase = "inline-flex items-center rounded-sm border px-2 py-0.5 text-xs font-semibold"
+const badgeNeutral = `${badgeBase} border-slate-300 bg-white text-slate-700`
+
+function PaymentBadge({ isPaid }: { isPaid: boolean }) {
+  return isPaid ? (
+    <span className={`${badgeBase} border-signal-line bg-signal-subtle text-lime-800`}>支払済み</span>
+  ) : (
+    <span className={badgeNeutral}>未払い</span>
+  )
+}
+
+function DetailItem({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex gap-4 py-2.5">
+      <dt className="w-32 shrink-0 text-slate-600">{label}</dt>
+      <dd className="min-w-0 break-all text-slate-900">{children}</dd>
+    </div>
+  )
+}
+
+/** 人の取り違えを防ぐため、一覧に出していないユーザー名と Discord ID もモーダルで示す */
+function MemberDetail({ member }: { member: PreMember }) {
+  return (
+    <dl className="divide-y divide-slate-200 border-y border-slate-200 text-sm">
+      <DetailItem label="Discord 名">{memberName(member) || "—"}</DetailItem>
+      <DetailItem label="ユーザー名">{member.discord_username || "—"}</DetailItem>
+      <DetailItem label="Discord ID">
+        <span className="font-mono">{member.discord_id}</span>
+      </DetailItem>
+      <DetailItem label="仮入会日">
+        <span className="font-mono">{formatDate(member.assigned_at) || "—"}</span>
+      </DetailItem>
+      <DetailItem label="入会費">
+        <PaymentBadge isPaid={member.is_paid} />
+      </DetailItem>
+    </dl>
+  )
+}
+
+/** 一覧の上に並べる人数。読み込めていないあいだは「—」を出す */
+function StatItem({ label, value, caution = false }: { label: string; value: number | null; caution?: boolean }) {
+  return (
+    <div className="flex flex-col gap-1 bg-white px-5 py-4 sm:px-6 sm:py-5">
+      <dt className="text-sm text-slate-600">{label}</dt>
+      <dd className="flex items-baseline gap-1.5 text-sm text-slate-700">
+        <span className={`text-3xl leading-snug font-bold ${caution ? "text-amber-800" : "text-heading"}`}>
+          {value ?? "—"}
+        </span>
+        名
+      </dd>
+    </div>
+  )
+}
+
+function ErrorAlert({ children }: { children: React.ReactNode }) {
+  return (
+    <div role="alert" className={alertError}>
+      <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      {children}
+    </div>
+  )
+}
+
 export default function MembersPage() {
   const [members, setMembers] = useState<PreMember[]>([])
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState("")
+  const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>("all")
+  const [page, setPage] = useState(1)
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set())
+  const [fullMemberCount, setFullMemberCount] = useState<number | null>(null)
   const [selectedMember, setSelectedMember] = useState<PreMember | null>(null)
   const [noteInput, setNoteInput] = useState("")
   const [actionLoading, setActionLoading] = useState(false)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
 
   // Fetch pre-member list
-  const loadMembers = useCallback(async (query?: string) => {
+  const loadMembers = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
-      const result = await getPreMemberList(query || undefined)
-      setMembers(result)
+      const result = await getPreMemberList()
+      setMembers(sortByNewest(result))
+      setLoaded(true)
     } catch {
       // Backend のエラー文言は表示せず、固定文言を使う
       setError("仮入会者一覧の取得に失敗しました。時間をおいて再度お試しください。")
@@ -37,12 +114,18 @@ export default function MembersPage() {
   // Load members on mount
   useEffect(() => {
     loadMembers()
+    // 本入会の人数は会員種別の一覧から数える。取得できなくても、仮入会者の一覧は表示する
+    getMembers()
+      .then((lists) => setFullMemberCount(lists.member_list.length))
+      .catch(() => setFullMemberCount(null))
   }, [loadMembers])
 
-  // Handle search
-  const handleSearch = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    loadMembers(searchQuery)
+  const changeFilter = (query: string, payment: PaymentFilter) => {
+    setSearchQuery(query)
+    setPaymentFilter(payment)
+    setPage(1)
+    // 見えなくなった行が選択に残り、意図せず書き出されるのを防ぐ
+    setSelectedIds(new Set())
   }
 
   // Register paid invitation
@@ -68,168 +151,300 @@ export default function MembersPage() {
     }
   }
 
+  const registerFailed = error === REGISTER_PAID_ERROR_MESSAGE
+  const paidCount = members.filter((member) => member.is_paid).length
+  // 検索と絞り込みは、読み込んだ一覧に対して画面の中だけで行う（API は変えない）
+  const filtered = filterMembers(members, searchQuery, paymentFilter)
+  const { rows, page: currentPage, pageCount, from, to } = paginate(filtered, page)
+
+  const rowIds = rows.map((member) => member.discord_id)
+  const selectedOnPage = rowIds.filter((id) => selectedIds.has(id)).length
+  const allSelected = rowIds.length > 0 && selectedOnPage === rowIds.length
+
+  const toggle = (ids: string[], checked: boolean) => {
+    const next = new Set(selectedIds)
+    for (const id of ids) {
+      if (checked) next.add(id)
+      else next.delete(id)
+    }
+    setSelectedIds(next)
+  }
+
+  // 選択した人を書き出す。選択がないときは、絞り込んだ一覧をすべて書き出す
+  const exportTargets = selectedIds.size > 0 ? filtered.filter((member) => selectedIds.has(member.discord_id)) : filtered
+  const exportCsv = () => {
+    const url = URL.createObjectURL(new Blob([toCsv(exportTargets)], { type: "text/csv;charset=utf-8" }))
+    const link = document.createElement("a")
+    link.href = url
+    link.download = `members-${formatDate(new Date().toISOString())}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
   return (
-    <div className="space-y-6 p-6">
-      <h1 className="text-3xl font-bold">メンバー管理</h1>
-
-      {/* Search */}
-      <form onSubmit={handleSearch} className="flex gap-2">
-        <input
-          type="text"
-          placeholder="Discord ID で検索"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="flex-1 px-4 py-2 border rounded-lg"
-        />
-        <button
-          type="submit"
-          disabled={loading}
-          className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50"
-        >
-          {loading ? "検索中..." : "検索"}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setSearchQuery("")
-            loadMembers()
-          }}
-          className="px-6 py-2 bg-gray-400 text-white rounded-lg hover:bg-gray-500"
-        >
-          クリア
-        </button>
-      </form>
-
-      {/* Error message */}
-      {error && (
-        <div className="p-4 bg-red-100 border border-red-400 text-red-700 rounded-lg">
-          {error}
+    <>
+      <div className="border-b border-amber-200 bg-amber-50 text-amber-800">
+        <p className="mx-auto flex w-full max-w-6xl items-start gap-2 px-6 py-2.5 text-sm">
+          <Lock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          個人情報を含む画面です。画面共有・スクリーンショットの扱いに注意してください。
+        </p>
+      </div>
+      <main className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-6 pt-10 pb-18">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex flex-col gap-2">
+            <h1 className="text-3xl leading-snug font-bold">会員管理・入会費照合</h1>
+            <p className="text-sm leading-relaxed text-slate-700">
+              {fiscalYear(new Date())}年度
+              <span className="mx-2.5" aria-hidden="true">
+                ·
+              </span>
+              仮入会者の一覧と入会費の支払い状況
+            </p>
+          </div>
+          <button type="button" onClick={exportCsv} disabled={exportTargets.length === 0} className={`${btnSecondary} shrink-0`}>
+            CSV を書き出す
+          </button>
         </div>
-      )}
 
-      {/* Members list */}
-      <div className="space-y-3">
-        {members.length > 0 ? (
-          members.map((member) => (
-            <div
-              key={member.discord_id}
-              className={`flex items-center justify-between p-4 border rounded-lg ${
-                member.is_paid
-                  ? "bg-gray-100 opacity-50 cursor-not-allowed"
-                  : "hover:bg-gray-50"
-              }`}
-            >
-              <div>
-                {member.discord_username && (
-                  <div className="font-semibold text-lg">
-                    {member.discord_username}
-                    {member.discord_display_name &&
-                      member.discord_display_name !== member.discord_username && (
-                        <span className="text-sm text-gray-600 ml-2">
-                          ({member.discord_display_name})
-                        </span>
-                      )}
-                  </div>
-                )}
-                <div className="text-sm text-gray-600">
-                  Discord ID: {member.discord_id}
-                </div>
-                {member.supabase_user_id && (
-                  <div className="text-sm text-gray-600">
-                    Supabase ID: {member.supabase_user_id}
-                  </div>
-                )}
-                {member.user_id && (
-                  <div className="text-sm text-gray-600">User ID: {member.user_id}</div>
-                )}
-                {member.assigned_at && (
-                  <div className="text-xs text-gray-500">
-                    登録日: {new Date(member.assigned_at).toLocaleString("ja-JP")}
-                  </div>
-                )}
-              </div>
+        {/* 1px のすき間から背景を見せて、区切り線にする */}
+        <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-slate-200 bg-slate-200 lg:grid-cols-4">
+          <StatItem label="仮入会" value={loaded ? members.length : null} />
+          <StatItem label="入会費 支払済み" value={loaded ? paidCount : null} />
+          <StatItem label="本入会 完了" value={fullMemberCount} />
+          <StatItem label="入会費 未払い" value={loaded ? members.length - paidCount : null} caution />
+        </dl>
 
+        {/* 清算のエラーは、モーダルを開いているあいだはモーダルの中に出す */}
+        {error && !(selectedMember && registerFailed) && <ErrorAlert>{error}</ErrorAlert>}
+
+        <section className="min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-white" aria-label="仮入会者の一覧">
+          <div className="flex flex-col gap-3 p-4 sm:flex-row sm:px-5">
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <label htmlFor="member-search" className="text-xs font-semibold text-slate-700">
+                検索
+              </label>
+              <input
+                id="member-search"
+                type="search"
+                placeholder="Discord 名"
+                value={searchQuery}
+                onChange={(e) => changeFilter(e.target.value, paymentFilter)}
+                className={`${inputClass} h-11`}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5 sm:w-32">
+              <label htmlFor="member-payment" className="text-xs font-semibold text-slate-700">
+                入会費
+              </label>
+              <select
+                id="member-payment"
+                value={paymentFilter}
+                onChange={(e) => changeFilter(searchQuery, e.target.value as PaymentFilter)}
+                className={`${inputClass} h-11 cursor-pointer`}
+              >
+                <option value="all">すべて</option>
+                <option value="unpaid">未払い</option>
+                <option value="paid">支払済み</option>
+              </select>
+            </div>
+          </div>
+
+          {/* 氏名・学生番号・区分は API が返さないため、列を設けていない。狭い画面では仮入会日と本入会の列を省く */}
+          {rows.length > 0 ? (
+            <table className="w-full border-t border-slate-200 text-left text-sm">
+              <caption className="sr-only">仮入会者の一覧</caption>
+              <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-700">
+                <tr>
+                  <th scope="col" className="w-12 sm:w-20">
+                    <label className="flex h-11 items-center pl-4 sm:pl-5">
+                      <input
+                        type="checkbox"
+                        aria-label="表示中の全員を選択"
+                        checked={allSelected}
+                        ref={(el) => {
+                          if (el) el.indeterminate = selectedOnPage > 0 && !allSelected
+                        }}
+                        onChange={(e) => toggle(rowIds, e.target.checked)}
+                        className={choiceClass}
+                      />
+                    </label>
+                  </th>
+                  <th scope="col" className="px-2 py-3.5 font-semibold sm:px-3">
+                    Discord 名
+                  </th>
+                  <th scope="col" className="hidden px-3 py-3.5 font-semibold sm:table-cell">
+                    仮入会日
+                  </th>
+                  <th scope="col" className="px-2 py-3.5 font-semibold sm:px-3">
+                    入会費
+                  </th>
+                  <th scope="col" className="hidden px-3 py-3.5 font-semibold md:table-cell">
+                    本入会
+                  </th>
+                  <th scope="col" className="py-3.5 pr-4 pl-2 text-right font-semibold sm:pr-5 sm:pl-3">
+                    操作
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {rows.map((member) => {
+                  const name = memberName(member) || "名前を取得できないメンバー"
+                  return (
+                    <tr key={member.discord_id} className="h-14">
+                      <td>
+                        <label className="flex h-11 items-center pl-4 sm:pl-5">
+                          <input
+                            type="checkbox"
+                            aria-label={`${name} を選択`}
+                            checked={selectedIds.has(member.discord_id)}
+                            onChange={(e) => toggle([member.discord_id], e.target.checked)}
+                            className={choiceClass}
+                          />
+                        </label>
+                      </td>
+                      <td className="px-2 py-2 font-semibold break-all text-slate-900 sm:px-3">{memberName(member) || "—"}</td>
+                      <td className="hidden px-3 py-2 font-mono whitespace-nowrap text-slate-700 sm:table-cell">
+                        {formatDate(member.assigned_at) || "—"}
+                      </td>
+                      <td className="px-2 py-2 whitespace-nowrap sm:px-3">
+                        <PaymentBadge isPaid={member.is_paid} />
+                      </td>
+                      <td className="hidden px-3 py-2 whitespace-nowrap md:table-cell">
+                        {/* 本入会が済むと仮入会の一覧から外れるため、ここに出る人はすべて未申請 */}
+                        <span className={badgeNeutral}>未申請</span>
+                      </td>
+                      <td className="py-2 pr-4 pl-2 text-right sm:pr-5 sm:pl-3">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (registerFailed) setError(null)
+                            setSelectedMember(member)
+                          }}
+                          aria-label={member.is_paid ? `${name} の詳細` : `${name} の支払いを記録`}
+                          className={btnCompact}
+                        >
+                          {member.is_paid ? (
+                            "詳細"
+                          ) : (
+                            // 狭い画面では、名前の列の幅を確保するため短くする
+                            <span>
+                              <span className="hidden sm:inline">支払いを</span>記録
+                            </span>
+                          )}
+                        </button>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          ) : (
+            <p className="border-t border-slate-200 px-6 py-10 text-center text-sm text-slate-600">
+              {loading
+                ? "読み込み中..."
+                : !loaded
+                  ? "一覧を表示できません"
+                  : members.length > 0
+                    ? "条件に合うメンバーがいません"
+                    : "仮入会者がいません"}
+            </p>
+          )}
+
+          {loaded && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 sm:px-5">
+              <p className="text-sm text-slate-600" role="status">
+                {filtered.length > 0 ? `${from}–${to} 件を表示（全 ${filtered.length} 件）` : "0 件"}
+                {selectedIds.size > 0 && ` · ${selectedIds.size} 件を選択中`}
+              </p>
               <div className="flex gap-2">
                 <button
-                  onClick={() => setSelectedMember(member)}
-                  disabled={member.is_paid}
-                  className={`px-4 py-2 rounded ${
-                    member.is_paid
-                      ? "bg-gray-300 text-gray-500 cursor-not-allowed"
-                      : "bg-blue-500 text-white hover:bg-blue-600"
-                  }`}
+                  type="button"
+                  onClick={() => setPage(currentPage - 1)}
+                  disabled={currentPage <= 1}
+                  className={btnCompact}
                 >
-                  {member.is_paid ? "支払済み" : "詳細"}
+                  前へ
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPage(currentPage + 1)}
+                  disabled={currentPage >= pageCount}
+                  className={btnCompact}
+                >
+                  次へ
                 </button>
               </div>
             </div>
-          ))
-        ) : (
-          <p className="text-gray-500">
-            {loading ? "読み込み中..." : "Pre-member がいません"}
-          </p>
-        )}
-      </div>
+          )}
+        </section>
 
-      {/* Modal for member actions */}
-      {selectedMember && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-lg max-w-md w-full p-6 space-y-4">
-            {successMessage && (
-              <div className="p-3 bg-green-100 border border-green-400 text-green-700 rounded">
-                {successMessage}
+        {/* Modal for member actions */}
+        {selectedMember?.is_paid && (
+          <ModalFrame labelledBy="detail-title" onBackdropClick={() => setSelectedMember(null)}>
+            <div className="flex flex-col gap-5.5 overflow-y-auto p-6">
+              <h2 id="detail-title" className={panelTitle}>
+                会員の詳細
+              </h2>
+              <MemberDetail member={selectedMember} />
+              <div className="flex justify-end">
+                <button type="button" onClick={() => setSelectedMember(null)} className={btnSecondary}>
+                  閉じる
+                </button>
               </div>
-            )}
-            <h2 className="text-2xl font-bold">
-              {selectedMember.discord_username && (
-                <div className="mb-2">
-                  {selectedMember.discord_username}
-                  {selectedMember.discord_display_name &&
-                    selectedMember.discord_display_name !== selectedMember.discord_username && (
-                      <div className="text-sm text-gray-600">
-                        ({selectedMember.discord_display_name})
-                      </div>
-                    )}
+            </div>
+          </ModalFrame>
+        )}
+        {selectedMember && !selectedMember.is_paid && (
+          <ModalFrame labelledBy="settle-title">
+            <div className="flex flex-col gap-5.5 overflow-y-auto p-6">
+              <h2 id="settle-title" className={panelTitle}>
+                入会費清算
+              </h2>
+              <MemberDetail member={selectedMember} />
+
+              {successMessage && (
+                <div role="status" className={alertVerified}>
+                  <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  {successMessage}
                 </div>
               )}
-              <div className="text-base font-normal text-gray-600">
-                Discord ID: {selectedMember.discord_id}
+              {registerFailed && <ErrorAlert>{error}</ErrorAlert>}
+
+              <FormField id="settle-note" label="メモ">
+                <textarea
+                  id="settle-note"
+                  value={noteInput}
+                  onChange={(e) => setNoteInput(e.target.value)}
+                  placeholder="入会費支払い方法など"
+                  className={`${inputClass} resize-y py-2.5`}
+                  rows={3}
+                />
+              </FormField>
+
+              <div className={formActions}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedMember(null)
+                    setNoteInput("")
+                  }}
+                  className={btnSecondary}
+                >
+                  キャンセル
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRegisterPaid(selectedMember)}
+                  disabled={actionLoading}
+                  className={btnPrimary}
+                >
+                  {actionLoading ? "処理中..." : "入会費清算"}
+                </button>
               </div>
-            </h2>
-
-            <div>
-              <label className="block text-sm font-medium mb-2">
-                メモ（オプション）
-              </label>
-              <textarea
-                value={noteInput}
-                onChange={(e) => setNoteInput(e.target.value)}
-                placeholder="入会費支払い方法など"
-                className="w-full px-3 py-2 border rounded-lg"
-                rows={3}
-              />
             </div>
-
-            <button
-              onClick={() => handleRegisterPaid(selectedMember)}
-              disabled={actionLoading}
-              className="w-full px-4 py-2 bg-yellow-600 text-white rounded hover:bg-yellow-700 disabled:opacity-50"
-            >
-              {actionLoading ? "処理中..." : "入会費清算"}
-            </button>
-
-            <button
-              onClick={() => {
-                setSelectedMember(null)
-                setNoteInput("")
-              }}
-              className="w-full px-4 py-2 bg-gray-400 text-white rounded hover:bg-gray-500"
-            >
-              キャンセル
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
+          </ModalFrame>
+        )}
+      </main>
+    </>
   )
 }

@@ -25,6 +25,7 @@ const REFRESHED_PATHS = [
   "/join/form/prospective-student",
   "/join/member",
   "/login",
+  "/members",
   "/privacy",
   "/profile",
 ] as const;

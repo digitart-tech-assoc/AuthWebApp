@@ -1,0 +1,68 @@
+// 役割: 会員管理の一覧の絞り込み・ページ送り・CSV の書き出し
+
+import type { PreMember } from "@/actions/members";
+
+export type PaymentFilter = "all" | "paid" | "unpaid";
+
+export const PAGE_SIZE = 20;
+
+/** 一覧に出す名前。サーバーでの表示名を優先し、なければユーザー名にする（取得できないときは空文字） */
+export function memberName(member: PreMember): string {
+  return member.discord_display_name || member.discord_username || "";
+}
+
+/** Discord の表示名・ユーザー名の部分一致（大文字と小文字は区別しない）と、入会費の状態で絞り込む */
+export function filterMembers(members: PreMember[], query: string, payment: PaymentFilter): PreMember[] {
+  const keyword = query.trim().toLowerCase();
+  return members.filter((member) => {
+    if (payment !== "all" && member.is_paid !== (payment === "paid")) return false;
+    return [member.discord_display_name, member.discord_username].some((value) =>
+      (value ?? "").toLowerCase().includes(keyword),
+    );
+  });
+}
+
+/** 仮入会日の新しい順に並べる。仮入会日がない人は最後にする */
+export function sortByNewest(members: PreMember[]): PreMember[] {
+  const time = (member: PreMember) => (member.assigned_at ? Date.parse(member.assigned_at) : 0);
+  return [...members].sort((a, b) => time(b) - time(a));
+}
+
+/** page は 1 始まり。範囲外のページは、いちばん近いページに直す */
+export function paginate<T>(items: T[], page: number, size = PAGE_SIZE) {
+  const pageCount = Math.max(1, Math.ceil(items.length / size));
+  const current = Math.min(Math.max(1, page), pageCount);
+  const start = (current - 1) * size;
+  const rows = items.slice(start, start + size);
+  return { rows, page: current, pageCount, from: rows.length > 0 ? start + 1 : 0, to: start + rows.length };
+}
+
+const inTokyo = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo", ...options });
+
+/** 日本時間の日付（YYYY-MM-DD）。日付がないときは空文字 */
+export function formatDate(iso: string | null): string {
+  return iso ? inTokyo({ year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso)) : "";
+}
+
+/** 4 月始まりの年度（日本時間） */
+export function fiscalYear(date: Date): number {
+  const [year, month] = formatDate(date.toISOString()).split("-").map(Number);
+  return month >= 4 ? year : year - 1;
+}
+
+/** 表計算ソフトで数式として実行されないよう、先頭が記号の値には ' を付ける */
+function csvCell(value: string): string {
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return `"${safe.replaceAll('"', '""')}"`;
+}
+
+/** 一覧に出している項目の CSV。Excel で文字化けしないよう BOM を付ける */
+export function toCsv(members: PreMember[]): string {
+  const lines = members.map((member) => [
+    memberName(member),
+    formatDate(member.assigned_at),
+    member.is_paid ? "支払済み" : "未払い",
+    "未申請",
+  ]);
+  return "\uFEFF" + [["Discord 名", "仮入会日", "入会費", "本入会"], ...lines].map((line) => line.map(csvCell).join(",")).join("\r\n") + "\r\n";
+}
