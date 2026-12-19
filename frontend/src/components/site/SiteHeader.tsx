@@ -1,19 +1,19 @@
 // 役割: 刷新済み画面の共通ヘッダー（ui-design-policy.md 3 参照）
 
+import { Suspense } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowUpRight, Lock } from "lucide-react";
 import { createSupabaseServer } from "@/lib/supabase";
+import MemberBar, { MemberBarFallback, type MemberNavKey } from "./MemberBar";
+import NavLink, { navLinkDefault } from "./NavLink";
 
-export type SiteNavKey = "join" | "contact";
+export type SiteNavKey = "join" | "contact" | MemberNavKey;
 
 const NAV_ITEMS: { key: SiteNavKey; href: string; label: string }[] = [
   { key: "join", href: "/join", label: "入会手続き" },
   { key: "contact", href: "/contact", label: "お問い合わせ" },
 ];
-
-const navLinkClass =
-  "inline-flex min-h-11 items-center border-b-2 px-3 text-sm transition-colors duration-150 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-signal";
 
 async function isSignedIn(): Promise<boolean> {
   try {
@@ -38,8 +38,10 @@ export default async function SiteHeader({ current }: SiteHeaderProps) {
 
   return (
     <header className="border-t-2 border-signal bg-slate-900">
-      <div className="mx-auto flex min-h-15 w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-6 py-2">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      {/* 狭い画面では、ロゴとログイン・ログアウトのボタンを 1 段目に、ナビを 2 段目に置く。
+          ボタンだけが 1 段を占めて、ヘッダーが縦に長くならないようにするため */}
+      <div className="mx-auto flex min-h-15 w-full max-w-6xl flex-wrap items-center justify-between gap-x-3 gap-y-1 px-6 py-2">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
           <Link
             href="/join"
             className="flex items-center gap-2.5 text-base font-bold text-white focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-signal"
@@ -55,36 +57,31 @@ export default async function SiteHeader({ current }: SiteHeaderProps) {
             auth.digitart.jp
           </p>
         </div>
-        <nav aria-label="メニュー" className="flex flex-wrap items-center gap-1">
-          {NAV_ITEMS.map((item) =>
-            item.key === current ? (
-              <Link
-                key={item.key}
-                href={item.href}
-                aria-current="page"
-                className={`${navLinkClass} border-signal font-semibold text-white`}
-              >
-                {item.label}
-              </Link>
-            ) : (
-              <Link key={item.key} href={item.href} className={`${navLinkClass} border-transparent text-slate-300 hover:text-white`}>
-                {item.label}
-              </Link>
-            ),
-          )}
-          <a href="https://www.digitart.jp" className={`${navLinkClass} gap-1 border-transparent text-slate-300 hover:text-white`}>
+        <nav aria-label="メニュー" className="order-last -ml-2.5 flex w-full flex-wrap items-center sm:-ml-3 sm:gap-1 lg:order-none lg:ml-auto lg:w-auto">
+          {NAV_ITEMS.map((item) => (
+            <NavLink key={item.key} href={item.href} isCurrent={item.key === current}>
+              {item.label}
+            </NavLink>
+          ))}
+          <a href="https://www.digitart.jp" className={`${navLinkDefault} gap-1`}>
             公式サイト
             <ArrowUpRight className="size-4" aria-hidden="true" />
           </a>
-          {/* `/` は将来整備する予定で、それまでの暫定として /join に遷移させている。整備時に見直す */}
-          <a
-            href={signedIn ? "/auth/signout?callbackUrl=%2Fjoin" : "/login"}
-            className="ml-2 inline-flex h-11 items-center rounded-md border border-slate-600 px-3.5 text-sm text-white transition-colors duration-150 hover:bg-slate-800 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-signal"
-          >
-            {signedIn ? "ログアウト" : "会員ログイン"}
-          </a>
         </nav>
+        {/* `/` は将来整備する予定で、それまでの暫定として /join に遷移させている。整備時に見直す */}
+        <a
+          href={signedIn ? "/auth/signout?callbackUrl=%2Fjoin" : "/login"}
+          className="inline-flex h-11 shrink-0 items-center rounded-md border border-slate-600 px-3.5 text-sm text-white transition-colors duration-150 hover:bg-slate-800 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-signal"
+        >
+          {signedIn ? "ログアウト" : "会員ログイン"}
+        </a>
       </div>
+      {signedIn && (
+        // 権限は Backend に問い合わせるため、応答を待たずに画面のほかの部分を表示する
+        <Suspense fallback={<MemberBarFallback />}>
+          <MemberBar current={current} />
+        </Suspense>
+      )}
     </header>
   );
 }

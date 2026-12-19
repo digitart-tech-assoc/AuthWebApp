@@ -209,7 +209,7 @@
 
 ## 4. 刷新済み画面のトークン
 
-[ui-design-policy.md](./ui-design-policy.md) に沿って刷新した画面（現在は `/contact`、`/join`、`/join/form`、`/join/form/aoyama-student`、`/join/form/prospective-student`、`/join/form/other`、`/join/member`、`/login`、`/privacy`）で使うトークンです。Tailwind の標準色・標準サイズで表せない値だけを `globals.css` の `@theme` に定義し、任意値（`[...]`）は使いません。刷新していない画面では使いません。
+[ui-design-policy.md](./ui-design-policy.md) に沿って刷新した画面（現在は `/contact`、`/join`、`/join/form`、`/join/form/aoyama-student`、`/join/form/prospective-student`、`/join/form/other`、`/join/member`、`/login`、`/privacy`、`/profile`）で使うトークンです。Tailwind の標準色・標準サイズで表せない値だけを `globals.css` の `@theme` に定義し、任意値（`[...]`）は使いません。刷新していない画面では使いません。
 
 | トークン | クラス例 | 値 | 用途 |
 | :--- | :--- | :--- | :--- |
@@ -241,6 +241,7 @@
 | 部品 | 用途 |
 | :--- | :--- |
 | `components/site/siteStyles.ts` | ボタン・リンク・アラート・パネル（`panel`）・ボタン列（`formActions`）のクラス |
+| `components/site/SiteHeader.tsx` | 共通ヘッダー。現在地は `SiteShell` の `current` で指定する。ログイン中は 2 段目（`MemberBar.tsx`）に、権限に応じた会員向けのナビ（ロール・メンバー管理（管理者のみ）・プロフィール）と自分の権限の表示名（`lib/permissions.ts` の `roleLabel`）を出す。権限がない、または取得できないときは 2 段目を出さない。画面幅 `lg`（1024px）未満では、ロゴとログイン・ログアウトのボタンを 1 段目に、ナビ（入会手続き・お問い合わせ・公式サイト）を 2 段目に置く |
 | `components/site/DiscordMark.tsx` | Discord のロゴ。参加・連携の案内に、`siteStyles.ts` の `btnDiscord`（`#5865F2`）と合わせて使う |
 | `app/join/_components/EntryRow.tsx` | 入会手続きの行き先を選ぶ一覧の 1 行（対象者・見出し・説明・ボタン）。主ボタンにするのは一覧に 1 つだけ |
 | `components/site/StepLabel.tsx` | 手続きのステップ表示（`STEP 01 / 02 · 基本情報の入力`） |

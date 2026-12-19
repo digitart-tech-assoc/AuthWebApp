@@ -2,6 +2,7 @@
 
 import StudentProfileForm from "@/components/forms/StudentProfileForm";
 import PrivacyConsentNotice from "@/components/site/PrivacyConsentNotice";
+import { panel, panelTitle } from "@/components/site/siteStyles";
 import { submitStudentProfile } from "@/actions/studentRegistration";
 import { DisplayableError } from "@/lib/errorMessages";
 import type { StudentProfile } from "@/types/join";
@@ -19,8 +20,8 @@ export default function ProfileForm({ initial }: Props) {
   };
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
-      <h2 className="mb-2 text-base font-semibold text-slate-900">個人情報入力</h2>
+    <div className={`${panel} flex flex-col gap-5.5 lg:col-span-2`}>
+      <h2 className={panelTitle}>個人情報入力</h2>
 
       <StudentProfileForm
         initialData={initial ?? null}

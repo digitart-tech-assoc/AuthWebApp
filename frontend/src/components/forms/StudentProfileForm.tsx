@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, CircleCheck } from "lucide-react";
 import StudentNumberInput from "@/components/forms/StudentNumberInput";
 import NameInput from "@/components/forms/NameInput";
@@ -37,6 +37,12 @@ export default function StudentProfileForm({ initialData, onSubmit, onBack, subm
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const messageRef = useRef<HTMLDivElement>(null);
+
+  // 結果はフォームの上に出すため、保存ボタンを押した位置から見えないときは見える位置まで動かす
+  useEffect(() => {
+    if (message) messageRef.current?.scrollIntoView({ block: "center" });
+  }, [message]);
 
   const validate = (data = formData): boolean => {
     const newErrors: Record<string, string> = {};
@@ -89,6 +95,17 @@ export default function StudentProfileForm({ initialData, onSubmit, onBack, subm
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5.5" noValidate>
+      {message && (
+        <div ref={messageRef} role={message.kind === "error" ? "alert" : "status"} className={message.kind === "error" ? alertError : alertVerified}>
+          {message.kind === "error" ? (
+            <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          ) : (
+            <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          )}
+          {message.text}
+        </div>
+      )}
+
       <StudentNumberInput
         value={formData.student_number}
         onChange={(value) => {
@@ -118,17 +135,6 @@ export default function StudentProfileForm({ initialData, onSubmit, onBack, subm
         <GenderSelect value={formData.gender} onChange={(v) => setFormData({ ...formData, gender: v })} />
         <PhoneInput value={formData.phone} onChange={(v) => setFormData({ ...formData, phone: v })} error={errors.phone} />
       </div>
-
-      {message && (
-        <div role={message.kind === "error" ? "alert" : "status"} className={message.kind === "error" ? alertError : alertVerified}>
-          {message.kind === "error" ? (
-            <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          ) : (
-            <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          )}
-          {message.text}
-        </div>
-      )}
 
       {beforeActions}
 
