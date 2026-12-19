@@ -24,6 +24,7 @@ const REFRESHED_PATHS = [
   "/join/form/other",
   "/join/form/prospective-student",
   "/join/member",
+  "/login",
   "/privacy",
 ] as const;
 
@@ -83,8 +84,9 @@ export default async function RootLayout({
                         {displayName}
                       </span>
                     )}
+                    {/* `/` は将来整備する予定で、それまでの暫定として /join に遷移させている。整備時に見直す */}
                     <a
-                      href="/auth/signout?callbackUrl=%2F"
+                      href="/auth/signout?callbackUrl=%2Fjoin"
                       className="rounded-md bg-black px-3 py-1.5 text-sm text-white hover:bg-black/80"
                     >
                       Logout
