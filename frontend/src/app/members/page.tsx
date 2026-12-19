@@ -121,6 +121,7 @@ export default function MembersPage() {
   }
 
   const registerFailed = error === REGISTER_PAID_ERROR_MESSAGE
+  const unpaidCount = members.filter((member) => !member.is_paid).length
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-7 px-6 pt-12 pb-18">
@@ -159,48 +160,80 @@ export default function MembersPage() {
       {/* 清算のエラーは、モーダルを開いているあいだはモーダルの中に出す */}
       {error && !(selectedMember && registerFailed) && <ErrorAlert>{error}</ErrorAlert>}
 
-      {/* Members list */}
+      {/* 一覧性を優先し、管理者が判断に使う項目（名前・Discord ID・登録日・支払い状態）だけを表に出す。
+          Supabase ID と User ID は見ても判断に使えないため表示しない。
+          狭い画面では Discord ID と登録日の列を省く（Discord ID は清算のモーダルで確かめられる） */}
       {members.length > 0 ? (
-        <ul className="min-w-0 divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
-          {members.map((member) => (
-            <li
-              key={member.discord_id}
-              className="flex flex-col gap-4 px-6 py-5 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div className="flex min-w-0 flex-col gap-1.5">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  {member.discord_username && (
-                    <p className="text-body font-bold break-all">
-                      <MemberName member={member} />
-                    </p>
-                  )}
-                  <PaymentBadge isPaid={member.is_paid} />
-                </div>
-                <dl className="flex flex-col gap-0.5 text-xs text-slate-600">
-                  <IdItem label="Discord ID" value={member.discord_id} />
-                  {member.supabase_user_id && <IdItem label="Supabase ID" value={member.supabase_user_id} />}
-                  {member.user_id && <IdItem label="User ID" value={member.user_id} />}
-                  {member.assigned_at && (
-                    <IdItem label="登録日" value={new Date(member.assigned_at).toLocaleString("ja-JP")} />
-                  )}
-                </dl>
-              </div>
-
-              {!member.is_paid && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (registerFailed) setError(null)
-                    setSelectedMember(member)
-                  }}
-                  className={`${btnSecondary} shrink-0`}
-                >
-                  詳細
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
+        <div className="flex min-w-0 flex-col gap-3">
+          <p className="text-sm text-slate-600" aria-live="polite">
+            {members.length} 人（未払い {unpaidCount} 人）
+          </p>
+          <div className="min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-white">
+            <table className="w-full text-left text-sm">
+              <caption className="sr-only">仮入会者の一覧</caption>
+              <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                <tr>
+                  <th scope="col" className="py-3 pr-3 pl-4 font-semibold sm:pl-6">
+                    メンバー
+                  </th>
+                  <th scope="col" className="hidden px-3 py-3 font-semibold md:table-cell">
+                    Discord ID
+                  </th>
+                  <th scope="col" className="hidden px-3 py-3 font-semibold sm:table-cell">
+                    登録日
+                  </th>
+                  <th scope="col" className="px-3 py-3 font-semibold">
+                    入会費
+                  </th>
+                  <th scope="col" className="py-3 pr-4 pl-3 sm:pr-6">
+                    <span className="sr-only">操作</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {members.map((member) => (
+                  <tr key={member.discord_id}>
+                    <td className="py-3.5 pr-3 pl-4 align-middle sm:pl-6">
+                      <p className="font-bold break-all text-slate-900">{member.discord_username || "—"}</p>
+                      {member.discord_display_name && member.discord_display_name !== member.discord_username && (
+                        <p className="text-xs break-all text-slate-600">{member.discord_display_name}</p>
+                      )}
+                    </td>
+                    <td className="hidden px-3 py-3.5 align-middle font-mono text-xs text-slate-700 md:table-cell">
+                      {member.discord_id}
+                    </td>
+                    <td className="hidden px-3 py-3.5 align-middle whitespace-nowrap text-slate-700 sm:table-cell">
+                      {member.assigned_at ? (
+                        <time dateTime={member.assigned_at} title={new Date(member.assigned_at).toLocaleString("ja-JP")}>
+                          {new Date(member.assigned_at).toLocaleDateString("ja-JP")}
+                        </time>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td className="px-3 py-3.5 align-middle whitespace-nowrap">
+                      <PaymentBadge isPaid={member.is_paid} />
+                    </td>
+                    <td className="py-3.5 pr-4 pl-3 text-right align-middle sm:pr-6">
+                      {!member.is_paid && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (registerFailed) setError(null)
+                            setSelectedMember(member)
+                          }}
+                          className={`${btnSecondary} whitespace-nowrap`}
+                        >
+                          詳細
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
       ) : (
         <p className="rounded-lg border border-slate-200 bg-white px-6 py-10 text-center text-sm text-slate-600">
           {loading ? "読み込み中..." : "Pre-member がいません"}
