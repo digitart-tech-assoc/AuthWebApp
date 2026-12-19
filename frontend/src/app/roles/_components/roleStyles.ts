@@ -12,11 +12,9 @@ export const btnPrimary = `${site.btnPrimary} shrink-0 whitespace-nowrap`;
 export const btnSecondary = `${site.btnSecondary} shrink-0 whitespace-nowrap`;
 export const btnDanger = `${site.btnDanger} shrink-0 whitespace-nowrap`;
 
-// 行内コンパクトボタン（styling-guide.md 4「行内コンパクトボタン」参照）。
-// 見た目の高さは 32px とし、::after で上下に広げて 44px のタップ領域を確保する
-const btnCompactBase = `relative inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border bg-white px-2.5 text-xs font-semibold transition-colors duration-150 after:absolute after:inset-x-0 after:-inset-y-1.75 ${focusRing} disabled:cursor-not-allowed disabled:opacity-50`;
-export const btnCompact = `${btnCompactBase} border-slate-400 text-slate-900 not-disabled:hover:bg-slate-50`;
-export const btnCompactDanger = `${btnCompactBase} border-red-700 text-red-700 not-disabled:hover:bg-red-50`;
+// 行内コンパクトボタン（styling-guide.md 4「行内コンパクトボタン」参照）
+export const btnCompact = site.btnCompact;
+export const btnCompactDanger = `${site.btnCompactBase} border-red-700 text-red-700 not-disabled:hover:bg-red-50`;
 const btnIconBase = `relative inline-flex size-8 shrink-0 items-center justify-center rounded-md transition-colors duration-150 after:absolute after:-inset-1.75 ${focusRing} disabled:cursor-not-allowed disabled:opacity-50`;
 export const btnIconDanger = `${btnIconBase} text-red-700 hover:bg-red-50`;
 export const btnIcon = `${btnIconBase} border border-slate-400 bg-white text-slate-900 not-disabled:hover:bg-slate-50`;

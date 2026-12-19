@@ -234,7 +234,7 @@
 
 操作と形の決まりは次のとおりです。
 
-- **行内コンパクトボタン**: 一覧の行の中の操作ボタンに限り、見た目の高さを 32px（`h-8`）にしてよい。行の高さを 44px 以上（`min-h-11`）にし、ボタンの `::after` を上下に広げて、高さ 44px のタップ領域を確保する。実装は `app/roles/_components/roleStyles.ts` の `btnCompact`・`btnCompactDanger`・`btnIcon`・`btnIconDanger` を参照する。
+- **行内コンパクトボタン**: 一覧の行の中の操作ボタンに限り、見た目の高さを 32px（`h-8`）にしてよい。行の高さを 44px 以上（`min-h-11`）にし、ボタンの `::after` を上下に広げて、高さ 44px のタップ領域を確保する。`components/site/siteStyles.ts` の `btnCompact` を使う。`/roles` だけで使う `btnCompactDanger`・`btnIcon`・`btnIconDanger` は `app/roles/_components/roleStyles.ts` にある。
 - **丸い形を使ってよいもの**: アバター、ロールの色ドット、トグルスイッチの 3 つだけ。アバターと色ドットは Discord の表示に合わせ、トグルスイッチは形で操作の種類を示すため。ロールの色を選ぶ見本はボタンなので、角丸 6px の四角にする。
 - **トグルスイッチ**: オンはインク色、オフは `slate-400` にする。緑は使わない（オンは「確認済み」「安全」ではないため）。タップ領域は 44px 四方にする。
 - **危険な操作**: 削除などは白地に赤い文字と枠（`btnDanger`）にする。行内の「✕」だけは枠を付けない。
