@@ -7,7 +7,7 @@ import SiteShell from "@/components/site/SiteShell";
 import { getSessionRole } from "@/lib/backendAuth";
 
 export const metadata: Metadata = {
-	title: "メンバー管理 | Digitart サークル認証システム",
+	title: "会員管理・入会費照合 | Digitart サークル認証システム",
 };
 
 export default async function MembersLayout({ children }: { children: React.ReactNode }) {

@@ -34,7 +34,7 @@ export default async function MemberBar({ current }: MemberBarProps) {
   // 表示の出し分けだけを行う。画面を開けるかどうかは、各画面と Backend が判定する
   const items: { key: MemberNavKey; href: string; label: string; visible: boolean }[] = [
     { key: "roles", href: "/roles", label: admin ? "ロール管理" : "マイロール", visible: hasMemberPrivilege(role) },
-    { key: "members", href: "/members", label: "メンバー管理", visible: admin },
+    { key: "members", href: "/members", label: "会員管理", visible: admin },
     { key: "profile", href: "/profile", label: "プロフィール", visible: hasMemberPrivilege(role) },
   ];
   const visibleItems = items.filter((item) => item.visible);
