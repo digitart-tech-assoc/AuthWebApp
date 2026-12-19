@@ -10,6 +10,11 @@ export const btnDanger = `${btnBase} border border-red-700 bg-white text-red-700
 // Discord への連携・参加にだけ使う（方針で青を残す唯一の用途）
 export const btnDiscord = `${btnBase} bg-[#5865F2] text-white not-disabled:hover:bg-[#4752C4]`;
 
+// 行内コンパクトボタン（一覧の行の中だけで使う。styling-guide.md 4 参照）。
+// 見た目の高さは 32px とし、::after で上下に広げて 44px のタップ領域を確保する
+export const btnCompactBase = `relative inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border bg-white px-2.5 text-xs font-semibold transition-colors duration-150 after:absolute after:inset-x-0 after:-inset-y-1.75 ${focusRing} disabled:cursor-not-allowed disabled:opacity-50`;
+export const btnCompact = `${btnCompactBase} border-slate-400 text-slate-900 not-disabled:hover:bg-slate-50`;
+
 export const textLink = `underline underline-offset-2 transition-colors duration-150 hover:text-lime-800 ${focusRing}`;
 
 const alertBase = "flex items-start gap-3 rounded-md border p-4 text-sm";

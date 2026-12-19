@@ -57,7 +57,7 @@ export default async function SiteHeader({ current }: SiteHeaderProps) {
             auth.digitart.jp
           </p>
         </div>
-        <nav aria-label="メニュー" className="order-last -ml-3 flex w-full flex-wrap items-center gap-1 lg:order-none lg:ml-auto lg:w-auto">
+        <nav aria-label="メニュー" className="order-last -ml-2.5 flex w-full flex-wrap items-center sm:-ml-3 sm:gap-1 lg:order-none lg:ml-auto lg:w-auto">
           {NAV_ITEMS.map((item) => (
             <NavLink key={item.key} href={item.href} isCurrent={item.key === current}>
               {item.label}

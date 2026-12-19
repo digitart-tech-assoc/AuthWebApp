@@ -43,7 +43,7 @@ export default async function MemberBar({ current }: MemberBarProps) {
     <div className="border-t border-slate-700">
       <div className="mx-auto flex min-h-13 w-full max-w-6xl flex-wrap items-center justify-between gap-x-3 px-6 py-1">
         {visibleItems.length > 0 && (
-          <nav aria-label="会員メニュー" className="-ml-3 flex flex-wrap items-center gap-1">
+          <nav aria-label="会員メニュー" className="-ml-2.5 flex flex-wrap items-center sm:-ml-3 sm:gap-1">
             {visibleItems.map((item) => (
               <NavLink key={item.key} href={item.href} isCurrent={item.key === current}>
                 {item.label}

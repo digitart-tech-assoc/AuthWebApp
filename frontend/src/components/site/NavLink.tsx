@@ -3,7 +3,7 @@
 import Link from "next/link";
 
 const navLinkBase =
-  "inline-flex min-h-11 items-center border-b-2 px-3 text-sm transition-colors duration-150 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-signal";
+  "inline-flex min-h-11 items-center border-b-2 px-2.5 text-sm sm:px-3 transition-colors duration-150 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-signal";
 export const navLinkDefault = `${navLinkBase} border-transparent text-slate-300 hover:text-white`;
 const navLinkCurrent = `${navLinkBase} border-signal font-semibold text-white`;
 
