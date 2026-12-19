@@ -15,6 +15,7 @@
 - サーバーサイドレンダリング
 - ルート保護：middleware と SSR 両方で実装
 - セッションベース認可
+- UI 刷新済みの画面（[UI 設計方針](../../frontend/ui-design-policy.md)）。ルートの旧ヘッダーは表示せず、`roles/layout.tsx` が共通の枠（`components/site/SiteShell.tsx`）を表示する。会員向けのナビの現在地は「ロール管理」（管理者）／「マイロール」（それ以外）
 - Discord 送信（push）後のリロード時に、Query パラメータで受け取った結果をステータスバナーで表示する（5 秒で自動的に消え、パラメータは URL から削除する）
 
 ## 必要項目・操作
@@ -23,7 +24,7 @@
 | 項目 | 表示対象 | 説明 |
 |-----|---------|------|
 | ユーザー名 | 全員 | Discord 表示名・アバター |
-| 現在の権限 | 全員 | member/sub_user/obog/admin など |
+| 現在の権限 | 全員 | 共通ヘッダーに「管理者」「メンバー」などの表示名で示す |
 | 自分の権限 | member/sub_user/obog 権限者 | 自分に付与されているロール |
 | 全ロール編集 | admin 権限者 | カテゴリ別アコーディオン |
 
@@ -127,5 +128,5 @@
 - `resolveUserInfoFromBackend()` で権限とユーザー情報を取得
 - `fetchManifest()` は Server Action で実装
 - Query パラメータは `page.tsx` の `parsePushResult()` で解析し（`pushed === "1"` の string 比較）、`RoleAccordion` の `pushResult` prop として渡す
-- エラーメッセージは赤色パネルで表示（`color: "#b91c1c"`）
+- エラーメッセージは赤色パネルで表示（`siteStyles.ts` の `alertError`）
 - `MemberSelfView` と `RoleAccordion` はコンポーネント分離で権限別UI を実装

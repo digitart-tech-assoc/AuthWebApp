@@ -2,8 +2,10 @@
 
 import type { ReactNode } from "react";
 import type { RoleDiffData } from "@/types/roles";
-import ModalFrame from "./ModalFrame";
-import { btnPrimary, btnSecondary, modalFooter, modalSubtitle } from "./roleStyles";
+import { ArrowDownUp, Lock, Plus, TriangleAlert, Users, X, type LucideIcon } from "lucide-react";
+import { alertCaution } from "@/components/site/siteStyles";
+import ModalFrame from "@/components/site/ModalFrame";
+import { btnPrimary, btnSecondary, modalFooter, modalHeader, modalSubtitle, modalTitle } from "./roleStyles";
 
 interface Props {
   diffData: RoleDiffData;
@@ -11,12 +13,23 @@ interface Props {
   onConfirm: () => void;
 }
 
-const detailClass = "ml-3 text-xs text-slate-500";
+const detailClass = "ml-3 text-xs text-slate-600";
 
-function DiffSection({ titleClass, title, children }: { titleClass: string; title: string; children: ReactNode }) {
+type DiffSectionProps = {
+  Icon: LucideIcon;
+  title: string;
+  /** 削除の項目。赤で示す */
+  danger?: boolean;
+  children: ReactNode;
+};
+
+function DiffSection({ Icon, title, danger = false, children }: DiffSectionProps) {
   return (
     <div className="mb-4">
-      <div className={`mb-2 font-bold ${titleClass}`}>{title}</div>
+      <h3 className={`mb-2 flex items-center gap-2 font-bold ${danger ? "text-red-700" : "text-heading"}`}>
+        <Icon className="size-4 shrink-0" aria-hidden="true" />
+        {title}
+      </h3>
       <ul className="m-0 ml-5 list-disc pl-0">{children}</ul>
     </div>
   );
@@ -35,29 +48,34 @@ export default function RoleDiffModal({ diffData, onClose, onConfirm }: Props) {
   const changesMembership = diffData.memberAssigned.some((change) => change.changesMembership);
 
   return (
-    <ModalFrame onBackdropClick={onClose} size="xl" ariaLabel="変更内容確認">
-      <div className="flex shrink-0 flex-col gap-1 border-b border-slate-200 px-6 pt-6 pb-4">
-        <p className="m-0 text-lg font-bold text-slate-900">変更内容の確認</p>
-        <p className={modalSubtitle}>以下の変更をDBに保存し、Discordへ同期します</p>
+    <ModalFrame onBackdropClick={onClose} size="xl" labelledBy="diff-title">
+      <div className={`${modalHeader} border-b border-slate-200 pb-4`}>
+        <div>
+          <h2 id="diff-title" className={modalTitle}>変更内容の確認</h2>
+          <p className={modalSubtitle}>以下の変更をDBに保存し、Discordへ同期します</p>
+        </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-5 text-sm text-slate-700">
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 text-sm text-slate-700">
         {hasChanges ? (
           <>
             {changesMembership && (
-              <div role="alert" className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-amber-900">
-                <p className="m-0 font-bold">会員権限も変更されます</p>
-                <p className="m-0 mt-1 text-xs">
-                  会員種別のロール（member・sub垢・OBOG・pre-member）の割当を変更すると、このアプリでの会員権限も同時に変わります。
-                </p>
+              <div role="alert" className={`${alertCaution} mb-4`}>
+                <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <div>
+                  <p className="font-bold">会員権限も変更されます</p>
+                  <p className="mt-1 text-xs">
+                    会員種別のロール（member・sub垢・OBOG・pre-member）の割当を変更すると、このアプリでの会員権限も同時に変わります。
+                  </p>
+                </div>
               </div>
             )}
             {diffData.roleAdded.length > 0 && (
-              <DiffSection titleClass="text-emerald-700" title={`＋ ロールを追加（${diffData.roleAdded.length}件）`}>
+              <DiffSection Icon={Plus} title={`ロールを追加（${diffData.roleAdded.length}件）`}>
                 {diffData.roleAdded.map((item) => (
                   <li key={item.role.role_id}>
                     <strong>{item.role.name}</strong>
                     {item.memberCount > 0 && (
-                      <div className={detailClass}>👥 {item.memberCount}名割り当て</div>
+                      <div className={detailClass}>{item.memberCount}名割り当て</div>
                     )}
                   </li>
                 ))}
@@ -65,18 +83,18 @@ export default function RoleDiffModal({ diffData, onClose, onConfirm }: Props) {
             )}
 
             {diffData.memberAssigned.length > 0 && (
-              <DiffSection titleClass="text-violet-700" title={`👥 メンバーを割り当て（${diffData.memberAssigned.length}件）`}>
+              <DiffSection Icon={Users} title={`メンバーを割り当て（${diffData.memberAssigned.length}件）`}>
                 {diffData.memberAssigned.map((change) => (
                   <li key={change.roleId}>
                     <strong>{change.roleName}</strong>
                     {change.changesMembership && (
-                      <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800">会員権限も変更</span>
+                      <span className="ml-2 rounded-sm border border-amber-200 bg-amber-50 px-1.5 text-xs text-amber-800">会員権限も変更</span>
                     )}
                     {change.added.length > 0 && (
-                      <div className="ml-3 text-emerald-700">➕ {change.added.length}名追加</div>
+                      <div className={detailClass}>{change.added.length}名追加</div>
                     )}
                     {change.removed.length > 0 && (
-                      <div className="ml-3 text-red-700">➖ {change.removed.length}名削除</div>
+                      <div className="ml-3 text-xs text-red-700">{change.removed.length}名削除</div>
                     )}
                   </li>
                 ))}
@@ -84,7 +102,7 @@ export default function RoleDiffModal({ diffData, onClose, onConfirm }: Props) {
             )}
 
             {diffData.permissionEdited.length > 0 && (
-              <DiffSection titleClass="text-amber-700" title={`🔒 権限を編集（${diffData.permissionEdited.length}件）`}>
+              <DiffSection Icon={Lock} title={`権限を編集（${diffData.permissionEdited.length}件）`}>
                 {diffData.permissionEdited.map((item) => (
                   <li key={item.roleId}>
                     <strong>{item.roleName}</strong>
@@ -97,7 +115,7 @@ export default function RoleDiffModal({ diffData, onClose, onConfirm }: Props) {
             )}
 
             {diffData.orderChanged.length > 0 && (
-              <DiffSection titleClass="text-blue-700" title={`📍 表示する順番を変更（${diffData.orderChanged.length}件）`}>
+              <DiffSection Icon={ArrowDownUp} title={`表示する順番を変更（${diffData.orderChanged.length}件）`}>
                 {diffData.orderChanged.map((item) => (
                   <li key={item.roleId}>
                     <strong>{item.roleName}</strong>
@@ -110,7 +128,7 @@ export default function RoleDiffModal({ diffData, onClose, onConfirm }: Props) {
             )}
 
             {diffData.roleDeleted.length > 0 && (
-              <DiffSection titleClass="text-red-700" title={`✕ ロール削除（${diffData.roleDeleted.length}件）`}>
+              <DiffSection Icon={X} danger title={`ロール削除（${diffData.roleDeleted.length}件）`}>
                 {diffData.roleDeleted.map((r) => (
                   <li key={r.role_id}>{r.name}</li>
                 ))}
@@ -118,7 +136,7 @@ export default function RoleDiffModal({ diffData, onClose, onConfirm }: Props) {
             )}
 
             {diffData.categoriesAdded.length > 0 && (
-              <DiffSection titleClass="text-emerald-700" title={`＋ カテゴリ追加（${diffData.categoriesAdded.length}件）`}>
+              <DiffSection Icon={Plus} title={`カテゴリ追加（${diffData.categoriesAdded.length}件）`}>
                 {diffData.categoriesAdded.map((c) => (
                   <li key={c.id}>{c.name}</li>
                 ))}
@@ -126,7 +144,7 @@ export default function RoleDiffModal({ diffData, onClose, onConfirm }: Props) {
             )}
 
             {diffData.categoriesDeleted.length > 0 && (
-              <DiffSection titleClass="text-red-700" title={`✕ カテゴリ削除（${diffData.categoriesDeleted.length}件）`}>
+              <DiffSection Icon={X} danger title={`カテゴリ削除（${diffData.categoriesDeleted.length}件）`}>
                 {diffData.categoriesDeleted.map((c) => (
                   <li key={c.id}>{c.name}</li>
                 ))}
@@ -134,7 +152,7 @@ export default function RoleDiffModal({ diffData, onClose, onConfirm }: Props) {
             )}
           </>
         ) : (
-          <p className="text-slate-500">変更がありません</p>
+          <p className="text-slate-600">変更がありません</p>
         )}
       </div>
       <div className={modalFooter}>

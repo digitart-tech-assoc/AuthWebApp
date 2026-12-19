@@ -101,5 +101,5 @@
 
 - Tailwind の標準スケールにない色（`#8CC63F`・`#141414`・`#f4f5f7` など）の扱い。現行規約は任意値 `[...]` を Discord の色以外禁止しているため、`globals.css` の `@theme` に名前付きのトークンとして定義する案が考えられる（推定。未決定）。
 - 本文 15px・ページ見出し 30px など、Tailwind の標準サイズ（`text-sm` 14px / `text-base` 16px / `text-3xl` 30px）と一致しない値の丸め方。
-- 現行のアニメーショントークン（`animate-pop-in`・`animate-slide-in-right` など）のうち、「150ms のフェードと色の変化のみ」に合わないものの扱い。
+- 現行のアニメーショントークンのうち、「150ms のフェードと色の変化のみ」に合わないものの扱い。→ `/roles` の刷新（#297）で、`animate-fade-in` 以外を削除した。
 - 書体の指定。`layout.tsx` は `next/font` で Geist / Geist Mono を読み込んでいるが、`globals.css` の `body` は `"Inter", "Geist Sans", …` を指定しており、Noto Sans JP は読み込んでいない。

@@ -1,5 +1,8 @@
 // 役割: ロール管理画面
 
+import type { Metadata } from "next";
+import { CircleAlert } from "lucide-react";
+import { alertError } from "@/components/site/siteStyles";
 import { createSupabaseServer } from "@/lib/supabase";
 import { getBackendAuthorizationHeader } from "@/lib/backendAuth";
 import { hasMemberPrivilege, isAdmin } from "@/lib/permissions";
@@ -7,6 +10,10 @@ import { fetchManifest } from "@/actions/manifest";
 import RoleAccordion, { type PushResult } from "./_components/RoleAccordion";
 import MemberSelfView from "./_components/MemberSelfView";
 import { redirect } from "next/navigation";
+
+export const metadata: Metadata = {
+	title: "ロール管理 | Digitart サークル認証システム",
+};
 
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8000";
 
@@ -109,15 +116,15 @@ export default async function RolesPage({ searchParams }: RolesPageProps) {
 	const pushResult = parsePushResult(params);
 
 	return (
-		<main className="mx-auto w-full max-w-5xl px-4 py-8 sm:py-12">
-			<p className="mb-3 text-sm text-slate-500">
-				サインイン中: {displayName}（ロール: {role}） {" "}
-				{/* `/` は将来整備する予定で、それまでの暫定として /join に遷移させている。整備時に見直す */}
-				<a href="/auth/signout?callbackUrl=%2Fjoin" className="text-blue-600 underline hover:text-blue-700">ログアウト</a>
-			</p>
-
+		<main className="mx-auto flex w-full max-w-6xl flex-col gap-7 px-6 pt-12 pb-24">
 			{accessError ? (
-				<p className="mt-2 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{accessError}</p>
+				<>
+					<h1 className="text-3xl leading-snug font-bold">マイロール</h1>
+					<div role="alert" className={alertError}>
+						<CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+						{accessError}
+					</div>
+				</>
 			) : null}
 
 			{isAdmin(role) ? (
@@ -128,13 +135,15 @@ export default async function RolesPage({ searchParams }: RolesPageProps) {
 					pushResult={pushResult}
 				/>
 			) : hasMemberPrivilege(role) ? (
-				<MemberSelfView
-					categories={manifest.categories}
-					roles={manifest.roles}
-					myDiscordId={myDiscordId}
-					displayName={displayName}
-					avatarUrl={avatarUrl}
-				/>
+				<div className="grid items-start gap-6 lg:grid-cols-3">
+					<MemberSelfView
+						categories={manifest.categories}
+						roles={manifest.roles}
+						myDiscordId={myDiscordId}
+						displayName={displayName}
+						avatarUrl={avatarUrl}
+					/>
+				</div>
 			) : null}
 		</main>
 	);
