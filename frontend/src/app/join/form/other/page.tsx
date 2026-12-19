@@ -2,11 +2,40 @@
 
 import type { Metadata } from "next";
 import Link from "next/link";
-import { btnSecondary, panel, panelTitle, textLink } from "@/components/site/siteStyles";
+import { ArrowRight, ArrowUpRight } from "lucide-react";
+import { btnSecondary, textLink } from "@/components/site/siteStyles";
 
 export const metadata: Metadata = {
   title: "入会対象外の方へ | Digitart サークル認証システム",
 };
+
+// 入会をお断りしたあとに「ここで終わり」にしないよう、入会以外の関わり方を並べる
+const OTHER_WAYS = [
+  {
+    href: "/join/form/prospective-student",
+    audience: "青山学院大学に入学予定の方",
+    title: "入学見込みフォーム",
+    description: "入学が決まっている方は、入学前から仮入会の手続きができます。",
+    action: "入学見込みフォームへ",
+    external: false,
+  },
+  {
+    href: "/contact",
+    audience: "どなたでも",
+    title: "お問い合わせ",
+    description: "活動内容やイベントについてのご質問、ご相談をお送りください。幹部会が回答します。",
+    action: "問い合わせる",
+    external: false,
+  },
+  {
+    href: "https://www.digitart.jp",
+    audience: "活動を知りたい方",
+    title: "公式サイト",
+    description: "活動内容や記事、イベントのお知らせを公開しています。",
+    action: "公式サイトを見る",
+    external: true,
+  },
+] as const;
 
 export default function OtherApplicantFormPage() {
   return (
@@ -19,58 +48,70 @@ export default function OtherApplicantFormPage() {
       </div>
 
       <div className="grid items-start gap-6 lg:grid-cols-3">
-        <div className={`${panel} flex flex-col gap-5.5 lg:col-span-2`}>
-          <section className="flex flex-col gap-2">
-            <h2 className={panelTitle}>入会対象について</h2>
-            <p className="text-body text-slate-700">
-              Digitart テクノロジー愛好会は、青山学院大学に所属する学生のみ入会対象としています。他大学の学生や卒業生の方、また社会人の方のご入会はお受けしていません。
-            </p>
-          </section>
-          <section className="flex flex-col gap-2 border-t border-slate-200 pt-5.5">
-            <h2 className={panelTitle}>以下の場合にお力になれるかもしれません</h2>
-            <ul className="list-disc space-y-1 pl-5 text-body text-slate-700">
-              <li>
-                青山学院大学への入学が決定している場合：
-                <Link href="/join/form/prospective-student" className={`${textLink} mr-1 text-slate-900`}>
-                  入学見込みフォーム
-                </Link>
-                からお申し込みください
-              </li>
-              <li>ご質問やその他のご相談がある場合：「ご質問やご相談」の連絡先までご連絡ください</li>
-            </ul>
-          </section>
-          <div className="flex border-t border-slate-200 pt-5.5">
+        <section className="flex min-w-0 flex-col gap-4 lg:col-span-2" aria-labelledby="other-ways">
+          <div className="flex flex-col gap-1.5">
+            <h2 id="other-ways" className="text-lg leading-normal font-bold">
+              他の関わり方
+            </h2>
+            <p className="text-sm leading-relaxed text-slate-700">ご入会いただけない場合でも、次の方法で Digitart とつながれます。</p>
+          </div>
+
+          <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+            {OTHER_WAYS.map(({ href, audience, title, description, action, external }) => {
+              const Icon = external ? ArrowUpRight : ArrowRight;
+              const className = `${btnSecondary} shrink-0 sm:w-56`;
+              const label = (
+                <>
+                  {action}
+                  <Icon className="size-4 shrink-0" aria-hidden="true" />
+                </>
+              );
+              return (
+                <li key={href} className="flex flex-col gap-5 p-6 sm:flex-row sm:items-center sm:justify-between sm:p-7">
+                  <div className="flex min-w-0 flex-col gap-2">
+                    <p className="flex items-center gap-2 font-mono text-xs text-slate-600">
+                      <span className="size-2 shrink-0 bg-slate-400" aria-hidden="true" />
+                      {audience}
+                    </p>
+                    <h3 className="text-lg leading-normal font-bold">{title}</h3>
+                    <p className="text-sm leading-relaxed text-slate-700">{description}</p>
+                  </div>
+                  {external ? (
+                    <a href={href} className={className}>
+                      {label}
+                    </a>
+                  ) : (
+                    <Link href={href} className={className}>
+                      {label}
+                    </Link>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+
+          <div className="flex">
             <Link href="/join/form" className={`${btnSecondary} w-full sm:w-auto`}>
               区分選択に戻る
             </Link>
           </div>
-        </div>
+        </section>
 
-        <aside className="flex min-w-0 flex-col rounded-lg border border-slate-200 bg-white" aria-labelledby="other-contact">
+        <aside className="flex min-w-0 flex-col rounded-lg border border-slate-200 bg-white" aria-labelledby="other-eligibility">
           <section className="flex flex-col gap-2 border-b border-slate-200 p-6">
-            <h2 id="other-contact" className="text-sm font-bold">
-              ご質問やご相談
+            <h2 id="other-eligibility" className="text-sm font-bold">
+              入会対象について
             </h2>
             <p className="text-sm leading-relaxed text-slate-700">
-              ご不明な点やご質問がございましたら、以下のどちらかからお気軽にお問い合わせください。
-            </p>
-          </section>
-          <section className="flex flex-col gap-2 border-b border-slate-200 p-6">
-            <h3 className="text-sm font-bold">お問い合わせフォーム</h3>
-            <p className="text-sm leading-relaxed text-slate-700">
-              <Link href="/contact" className={`${textLink} mr-1 text-slate-900`}>
-                Web フォーム
-              </Link>
-              からご質問をお送りいただけます。
+              青山学院大学に所属する学生（入学予定の方を含む）が入会の対象です。他大学の学生や卒業生、社会人の方のご入会はお受けしていません。
             </p>
           </section>
           <section className="flex flex-col gap-2 p-6">
-            <h3 className="text-sm font-bold">メール</h3>
-            <p className="text-sm leading-relaxed text-slate-700">
-              <a href="mailto:aoyama.tech.exe@gmail.com" className={`${textLink} break-all text-slate-900`}>
-                aoyama.tech.exe@gmail.com
-              </a>
-            </p>
+            <h3 className="text-sm font-bold">メールでのお問い合わせ</h3>
+            <p className="text-sm leading-relaxed text-slate-700">フォームのほか、メールでも受け付けています。</p>
+            <a href="mailto:aoyama.tech.exe@gmail.com" className={`${textLink} self-start text-sm break-all text-slate-900`}>
+              aoyama.tech.exe@gmail.com
+            </a>
           </section>
         </aside>
       </div>
