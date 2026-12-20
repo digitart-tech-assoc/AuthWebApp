@@ -199,6 +199,11 @@ class FakeCursor:
 				row["role_id"] = new_id
 				db.roles[new_id] = row
 				self.rowcount = 1
+		elif q.startswith("UPDATE role_manifests AS r SET position = v.position"):
+			for role_id, position in zip(*params, strict=True):
+				if role_id in db.roles:
+					db.roles[role_id]["position"] = position
+					self.rowcount += 1
 		elif q.startswith("UPDATE role_member_assignments SET role_id = %s WHERE role_id = %s"):
 			new_id, old_id = params
 			moved = {(r, u) for r, u in db.assignments if r == old_id}
