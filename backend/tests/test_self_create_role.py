@@ -56,10 +56,21 @@ def _created(payload: dict) -> dict:
 	}
 
 
+def _discord_roles(*role_ids: str) -> list[dict]:
+	"""下から上の順に並べたロール ID から、fetch_guild_roles の戻り値を作る"""
+	return [{"role_id": roles_api.DISCORD_GUILD_ID, "position": 0}] + [
+		{"role_id": role_id, "position": i} for i, role_id in enumerate(role_ids, start=1)
+	]
+
+
 class _Discord:
 	"""roles_api が呼ぶ Discord API のモックをまとめる"""
 
-	def __init__(self, *, create_error=None, add_error=None):
+	def __init__(self, *, create_error=None, add_error=None, roles=None):
+		# 作成後の Discord のロール一覧（作成したロールは最下部にある）
+		self.fetch_roles = AsyncMock(return_value=roles if roles is not None else _discord_roles(NEW_ROLE_ID, "12", "11", "role-bot"))
+		self.fetch_bot = AsyncMock(return_value={"role_ids": ["role-bot"]})
+		self.reorder = AsyncMock()
 		self.create = AsyncMock(side_effect=create_error or (lambda guild_id, token, payload: _created(payload)))
 		self.delete = AsyncMock()
 		self.add = AsyncMock(side_effect=add_error)
@@ -71,6 +82,9 @@ class _Discord:
 			patch.object(roles_api, "fetch_manifest", side_effect=lambda: _manifest(db)),
 			patch.object(roles_api, "create_guild_role", new=self.create),
 			patch.object(roles_api, "delete_guild_role", new=self.delete),
+			patch.object(roles_api, "fetch_guild_roles", new=self.fetch_roles),
+			patch.object(roles_api, "fetch_bot_guild_member", new=self.fetch_bot),
+			patch.object(roles_api, "reorder_guild_roles", new=self.reorder),
 			patch.object(roles_api, "add_role_to_member", new=self.add),
 			patch.object(roles_api, "remove_role_from_member", new=self.remove),
 		]
@@ -86,6 +100,13 @@ async def _self_create(db, discord: _Discord | None = None, payload=None, princi
 	finally:
 		for p in reversed(patches):
 			p.stop()
+
+
+def _db_order(db: FakeRoleDB) -> list[str]:
+	"""マニフェストのロール ID を上から順に返す。position の重複がないことも確認する"""
+	positions = [r["position"] for r in db.roles.values()]
+	assert len(set(positions)) == len(positions)
+	return sorted(db.roles, key=lambda rid: -db.roles[rid]["position"])
 
 
 def _summary(db):
@@ -197,13 +218,16 @@ async def test_creates_role_without_permissions_and_assigns_creator(db):
 	assert result["role"]["role_id"] == NEW_ROLE_ID
 	saved = db.roles[NEW_ROLE_ID]
 	assert (saved["name"], saved["color"], saved["permissions"], saved["category_id"]) == ("Splatoon", "#3498DB", 0, "cat-game")
-	# 既存ロールの最小 position の1つ下（1 未満にはしない）
-	assert saved["position"] == 1
+	# カテゴリの末尾（11 のすぐ下）に入り、別カテゴリの 12 より上になる
+	assert _db_order(db) == ["11", NEW_ROLE_ID, "12"]
+	assert result["role"]["position"] == saved["position"] == 3
 	discord.add.assert_awaited_once_with(roles_api.DISCORD_GUILD_ID, "500", NEW_ROLE_ID, "token")
 	assert db.members_of(NEW_ROLE_ID) == {"500"}
 	assert _summary(db) == [
 		("self_create", "discord", "role", NEW_ROLE_ID, "create"),
+		("self_create", "db", "role", "11", "update"),
 		("self_create", "db", "role", NEW_ROLE_ID, "create"),
+		("self_create", "discord", "role", NEW_ROLE_ID, "reorder"),
 		("self_create", "discord", "member_roles", "500", "update"),
 		("self_create", "db", "member_roles", "500", "update"),
 	]
@@ -332,3 +356,145 @@ async def test_rate_limit(db):
 	with pytest.raises(HTTPException) as exc_info:
 		await _self_create(db)
 	assert exc_info.value.status_code == 429
+
+
+# --- 作成位置（規則は frontend の rolePosition.ts と同じ） ---
+
+def _set_roles(db: FakeRoleDB, *roles: tuple) -> None:
+	"""(role_id, category_id) を上から順に受け取り、マニフェストのロールを置き換える"""
+	db.roles.clear()
+	for i, (role_id, category_id) in enumerate(roles):
+		db.add_role(role_id, f"name-{role_id}", category_id=category_id, position=len(roles) - i, is_our_bot=role_id == "bot")
+
+
+def _insert(db: FakeRoleDB, category_id: str) -> tuple[dict, list[str]]:
+	role = {"role_id": NEW_ROLE_ID, "name": "Splatoon", "color": "#3498DB", "permissions": 0, "category_id": category_id}
+	return manifest_repository.insert_member_created_role(role, _audit())
+
+
+@pytest.fixture
+def ordered_categories(db):
+	for i, category_id in enumerate(["cat-game", "cat-skill", "cat-info", "cat-grade"]):
+		db.categories[category_id]["display_order"] = i
+	return db
+
+
+@pytest.mark.parametrize(("roles", "category_id", "expected"), [
+	# カテゴリの末尾
+	([("bot", None), ("1", "cat-game"), ("2", "cat-game"), ("3", "cat-skill")], "cat-game", ["bot", "1", "2", "900", "3"]),
+	# カテゴリのロールが離れているときは、最も下のロールのすぐ下
+	([("bot", None), ("1", "cat-game"), ("3", "cat-skill"), ("2", "cat-game"), ("4", None)], "cat-game", ["bot", "1", "3", "2", "900", "4"]),
+	# 空のカテゴリは、ロールのある直前のカテゴリの末尾
+	([("bot", None), ("1", "cat-game"), ("4", "cat-grade")], "cat-skill", ["bot", "1", "900", "4"]),
+	# 直前にもなければ、ロールのある直後のカテゴリの先頭
+	([("bot", None), ("5", None), ("3", "cat-skill"), ("4", "cat-grade")], "cat-game", ["bot", "5", "900", "3", "4"]),
+	# どのカテゴリにもロールがなければ最下位
+	([("bot", None), ("5", None)], "cat-game", ["bot", "5", "900"]),
+	# カテゴリのロールがすべて Bot より上にあるときは、Bot のすぐ下
+	([("1", "cat-game"), ("6", None), ("bot", None), ("5", None)], "cat-game", ["1", "6", "bot", "900", "5"]),
+	([], "cat-game", ["900"]),
+])
+def test_new_role_is_placed_by_category(ordered_categories, roles, category_id, expected):
+	db = ordered_categories
+	_set_roles(db, *roles)
+
+	_, above = _insert(db, category_id)
+
+	assert _db_order(db) == expected
+	assert above == list(reversed(expected[:expected.index(NEW_ROLE_ID)]))
+
+
+def test_only_roles_above_new_role_are_shifted(ordered_categories):
+	db = ordered_categories
+	_set_roles(db, ("bot", None), ("1", "cat-game"), ("3", "cat-skill"), ("4", None))
+
+	_insert(db, "cat-game")
+
+	assert {rid: r["position"] for rid, r in db.roles.items()} == {"4": 1, "3": 2, NEW_ROLE_ID: 3, "1": 4, "bot": 5}
+	assert {log["target_id"]: log["action"] for log in db.audit_logs} == {"1": "update", "bot": "update", NEW_ROLE_ID: "create"}
+
+
+def test_duplicate_positions_are_separated_in_displayed_order(ordered_categories):
+	# 以前の実装では、最下位のロールが同じ position になることがあった。画面には名前順に並ぶ
+	db = ordered_categories
+	_set_roles(db, ("bot", None), ("1", "cat-game"), ("2", "cat-game"), ("3", "cat-skill"))
+	for role_id in ("1", "2", "3"):
+		db.roles[role_id]["position"] = 1
+
+	_insert(db, "cat-game")
+
+	assert _db_order(db) == ["bot", "1", "2", NEW_ROLE_ID, "3"]
+
+
+# --- Discord の並び替え ---
+
+@pytest.mark.asyncio
+async def test_moves_discord_role_sending_only_roles_up_to_destination(db):
+	discord = _Discord(roles=_discord_roles(NEW_ROLE_ID, "12", "11", "role-bot", "admin"))
+
+	await _self_create(db, discord)
+
+	# 11・Bot・Bot より上のロールは送らない
+	discord.reorder.assert_awaited_once_with(
+		roles_api.DISCORD_GUILD_ID, "token", [{"id": "12", "position": 1}, {"id": NEW_ROLE_ID, "position": 2}],
+	)
+	log = next(log for log in db.audit_logs if log["action"] == "reorder")
+	assert (log["before"], log["after"]) == ({"position": 1}, {"position": 2})
+
+
+@pytest.mark.parametrize(("roles", "above", "expected"), [
+	# すでに正しい位置にある
+	(_discord_roles(NEW_ROLE_ID, "11", "role-bot"), ["11"], []),
+	# 直上のロールが Discord にないときは、その次に近いロールのすぐ下
+	(_discord_roles(NEW_ROLE_ID, "12", "11", "role-bot"), ["missing", "11"], [("12", 1), (NEW_ROLE_ID, 2)]),
+	# 上にあるロールが Discord に1つもない
+	(_discord_roles(NEW_ROLE_ID, "12", "role-bot"), ["missing"], []),
+	# 直上のロールが Bot より上にあるときは、Bot のすぐ下
+	(_discord_roles(NEW_ROLE_ID, "12", "role-bot", "11"), ["11"], [("12", 1), (NEW_ROLE_ID, 2)]),
+	# 作成したロールが一覧にない
+	(_discord_roles("12", "11", "role-bot"), ["11"], []),
+	# 最下位と position が同じ（ID の大きいほうが下）。直上のロールと重なる分だけ上へずらす
+	(
+		[{"role_id": NEW_ROLE_ID, "position": 1}, {"role_id": "12", "position": 1}, {"role_id": "11", "position": 2}, {"role_id": "role-bot", "position": 9}],
+		["11"],
+		[(NEW_ROLE_ID, 2), ("11", 3)],
+	),
+	# 重なりを解消すると Bot の位置に達する場合は動かさない
+	(
+		[{"role_id": NEW_ROLE_ID, "position": 1}, {"role_id": "12", "position": 1}, {"role_id": "11", "position": 2}, {"role_id": "role-bot", "position": 3}],
+		["11"],
+		[],
+	),
+])
+def test_created_role_positions(roles, above, expected):
+	bot_position = next(r["position"] for r in roles if r["role_id"] == "role-bot")
+
+	payload = roles_api._created_role_positions(NEW_ROLE_ID, above, roles, bot_position)
+
+	assert [(p["id"], p["position"]) for p in payload] == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failing", ["fetch_roles", "fetch_bot", "reorder"])
+async def test_move_failure_keeps_role_and_assigns_creator(db, failing):
+	discord = _Discord()
+	getattr(discord, failing).side_effect = Exception("boom")
+
+	result = await _self_create(db, discord)
+
+	assert result["ok"] is True
+	assert result["assigned"] is True
+	assert _db_order(db) == ["11", NEW_ROLE_ID, "12"]
+	discord.delete.assert_not_called()
+	assert "reorder" not in [log["action"] for log in db.audit_logs]
+
+
+@pytest.mark.asyncio
+async def test_does_not_move_when_bot_role_is_unknown(db):
+	discord = _Discord()
+	discord.fetch_bot.return_value = None
+
+	result = await _self_create(db, discord)
+
+	assert result["assigned"] is True
+	discord.reorder.assert_not_called()

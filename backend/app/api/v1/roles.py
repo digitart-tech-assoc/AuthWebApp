@@ -1076,6 +1076,77 @@ async def _rollback_created_role(role_id: str, created: dict, token: str, audit:
 	return True
 
 
+def _created_role_positions(
+	role_id: str,
+	above_role_ids: list[str],
+	roles: list[dict],
+	bot_position: int,
+) -> list[dict]:
+	"""作成したロールを、マニフェストで直上にあるロールのすぐ下へ動かすために送る position を返す。
+
+	above_role_ids は、マニフェストで作成したロールより上にあるロールの ID（近い順）。
+	Bot は自分の最上位ロールより下のロールしか並び替えられないため、position が変わるロールだけを送る。
+	動かす必要がない場合と、Bot より下に収まる位置を決められない場合は空を返す。
+	"""
+	# 下から上の順に並べる。position が同じロールは ID の大きいほうが下になる（discord.py の Role の比較と同じ）
+	ordered = sorted(
+		(r for r in roles if r["role_id"] != DISCORD_GUILD_ID),
+		key=lambda r: (int(r["position"]), -int(r["role_id"]) if r["role_id"].isdigit() else 0),
+	)
+	created = next((r for r in ordered if r["role_id"] == role_id), None)
+	others = [r for r in ordered if r["role_id"] != role_id]
+	index_by_id = {r["role_id"]: i for i, r in enumerate(others)}
+	index = next((index_by_id[rid] for rid in above_role_ids if rid in index_by_id), None)
+	if created is None or index is None:
+		return []
+	# Bot の最上位ロールより上には動かさない
+	index = min(index, sum(1 for r in others if int(r["position"]) < bot_position))
+	if ordered.index(created) == index:
+		return []
+
+	payload: list[dict] = []
+	last = 0
+	for i, role in enumerate([*others[:index], created, *others[index:]]):
+		current = int(role["position"])
+		# 動かす先までは 1 から詰め、それより上は直下と重なる場合だけ上へずらす
+		position = i + 1 if i <= index else max(current, last + 1)
+		if position != current:
+			if position >= bot_position or current >= bot_position:
+				return []
+			payload.append({"id": role["role_id"], "position": position})
+		last = position
+	return payload
+
+
+async def _move_created_role(role_id: str, above_role_ids: list[str], token: str, audit: AuditContext) -> None:
+	"""Discord が最下部に作ったロールを、マニフェストと同じ位置へ動かす。
+
+	失敗してもロールの作成は取り消さない。マニフェストの並び順は正しいため、次の push で Discord にも反映される。
+	"""
+	try:
+		roles, bot_member = await asyncio.gather(
+			fetch_guild_roles(DISCORD_GUILD_ID, token),
+			fetch_bot_guild_member(DISCORD_GUILD_ID, token),
+		)
+		bot_position = _bot_top_role_position(roles, bot_member)
+		if bot_position is None:
+			logger.warning("Skipped moving created role %s because the bot's highest role could not be determined", role_id)
+			return
+		positions = _created_role_positions(role_id, above_role_ids, roles, bot_position)
+		if not positions:
+			logger.info("Created role %s was not moved", role_id)
+			return
+		await reorder_guild_roles(DISCORD_GUILD_ID, token, positions)
+	except Exception:
+		logger.warning("Discord API call failed (move created role %s)", role_id, exc_info=True)
+		return
+	before = next(r["position"] for r in roles if r["role_id"] == role_id)
+	after = next((p["position"] for p in positions if p["id"] == role_id), before)
+	await record_discord_audit_safely(audit, [AuditLog(
+		SYSTEM_DISCORD, TARGET_ROLE, role_id, ACTION_REORDER, {"position": before}, {"position": after},
+	)])
+
+
 async def _assign_created_role(discord_id: str, role_id: str, token: str, audit: AuditContext) -> bool:
 	"""作成したロールを作成者に付与する。Discord と DB の両方に反映できたら True を返す。
 
@@ -1113,7 +1184,8 @@ async def self_create_role(
 	1. カテゴリ（セルフ付与と同じ条件）と、同名ロールがないこと、ロール数が上限未満であることを検証する
 	2. Discord にロールを作成する（permissions = 0 に固定）
 	3. 実 ID でマニフェストに保存する。失敗したら Discord のロールを削除する
-	4. 作成者に付与する。失敗してもロールは残し、assigned = false を返す
+	4. Discord のロールを、マニフェストと同じ位置（カテゴリの末尾）へ動かす。失敗してもロールは残し、処理を続ける
+	5. 作成者に付与する。失敗してもロールは残し、assigned = false を返す
 
 	マニフェストのロール数が ROLE_SELF_CREATE_TOTAL_LIMIT 以上の場合と、Discord がロール数の上限（30005）を
 	返した場合は、409（detail.code = role_limit_exceeded）を返す（#235）。
@@ -1168,7 +1240,7 @@ async def self_create_role(
 
 	# --- 3. マニフェストに保存 ---
 	try:
-		saved = await asyncio.to_thread(insert_member_created_role, {**role, "role_id": role_id}, audit)
+		saved, above_role_ids = await asyncio.to_thread(insert_member_created_role, {**role, "role_id": role_id}, audit)
 	except RoleNameConflictError as exc:
 		# 検証後に同名のロールが作られた。作ったロールは取り消す
 		await _rollback_created_role(role_id, created, token, audit)
@@ -1187,7 +1259,10 @@ async def self_create_role(
 		)
 		raise HTTPException(status_code=500, detail=detail) from exc
 
-	# --- 4. 作成者に付与 ---
+	# --- 4. Discord の並び順をマニフェストに合わせる ---
+	await _move_created_role(role_id, above_role_ids, token, audit)
+
+	# --- 5. 作成者に付与 ---
 	assigned = await _assign_created_role(discord_id, role_id, token, audit)
 
 	return {

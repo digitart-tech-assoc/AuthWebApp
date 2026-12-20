@@ -180,7 +180,7 @@ Discord REST API のメンバーロール更新（`PATCH /guilds/{guild_id}/memb
     "name": "Minecraft",
     "color": "#3498DB",
     "permissions": 0,
-    "position": 1,
+    "position": 12,
     "category_id": "cat-game"
   },
   "assigned": true
@@ -191,12 +191,22 @@ Discord REST API のメンバーロール更新（`PATCH /guilds/{guild_id}/memb
 ### 処理の流れ
 1. DB のマニフェストを正として、カテゴリと同名ロールの有無、ロール数（「ロール数の上限」を参照）を検証します。
 2. Discord にロールを作成します（`POST /guilds/{guild_id}/roles`）。Discord はロールを最下部に作るため、Bot の操作可能範囲に入ります。
-3. Discord が返した実 ID で `role_manifests` に保存します。`position` は既存ロールの最小値の 1 つ下（1 未満にはしない）にします（管理画面の新規作成は Bot より下のロールだけから最小値を取りますが、最下位のロールは通常 Bot より下にあるため、結果は同じになります）。同名ロールとロール数の確認から保存までは、ロール作成同士で直列化します（`pg_advisory_xact_lock`）。
+3. Discord が返した実 ID で `role_manifests` に保存します。位置は選んだカテゴリの末尾です（下の「作成したロールの位置」を参照）。同名ロールとロール数の確認から保存までは、ロール作成同士で直列化します（`pg_advisory_xact_lock`）。
    * 保存に失敗した場合（同名ロールが直前に作られた場合、並行する作成でロール数が上限に達した場合を含む）は、作成した Discord のロールを削除します。
    * push はマニフェストにないロールを Discord から削除するため、Discord にだけロールが残ることはありません（削除にも失敗した場合は、次の push で削除されます）。
-4. 作成者に付与します（`PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}` → `role_member_assignments`）。DB への保存に失敗した場合は Discord 側の付与を取り消し、`assigned: false` を返します。
+4. Discord のロールを、マニフェストで直上にあるロールのすぐ下へ動かします（`PATCH /guilds/{guild_id}/roles`）。送るのは `position` が変わるロールだけで、Bot の最上位ロール以上のロールは動かしません。
+   * 失敗した場合や Bot のロール階層を特定できない場合は、警告ログを残して処理を続けます。Discord ではロールが最下部に残りますが、次の push でマニフェストの並び順が反映されます。この場合もレスポンスは成功時と同じです。
+5. 作成者に付与します（`PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}` → `role_member_assignments`）。DB への保存に失敗した場合は Discord 側の付与を取り消し、`assigned: false` を返します。
 
 作成するロールの ID は Discord が新しく発行するため、会員種別のロール（環境変数で指定した ID）にはなりません。そのため self-batch と違い、会員種別のロールかどうかは確認しません（#251）。会員種別の予約名のロールは作成できません（`409`）。
+
+### 作成したロールの位置
+管理画面の新規作成（[`admin-view.md`](../../pages/roles/admin-view.md)）と同じ規則です。
+
+- 選んだカテゴリの末尾（そのカテゴリで最も下にあるロールのすぐ下）に入れます。
+- カテゴリが空の場合は、表示順で直前のロールがあるカテゴリの末尾、直前にない場合は直後のロールがあるカテゴリの先頭に入れます。ロールのあるカテゴリがない場合は最下位に入れます。
+- Bot のロールより上には入れません。
+- 既存ロール同士の順序は変えません。新しいロールより上のロールは `position` が 1 つずつ上がることがあり、変わった行は監査ログに `update` として記録します。
 
 ### ロール数の上限（#235）
 Discord にはサーバーあたりのロール数の上限があります（250 個と推定。公式ドキュメントでの確認は未実施）。管理者が作成する分の枠を残すため、member が作成できるのはマニフェスト（`role_manifests`）のロール数が `ROLE_SELF_CREATE_TOTAL_LIMIT`（`backend/app/core/config.py`。230）未満のときだけです。

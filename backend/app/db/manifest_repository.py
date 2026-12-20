@@ -372,14 +372,71 @@ def normalize_role_name(name: str) -> str:
 	return name.strip().casefold()
 
 
-def insert_member_created_role(role: dict[str, Any], audit: AuditContext | None = None) -> dict[str, Any]:
+def _new_role_index(
+	ordered_roles: list[dict[str, Any]],
+	categories: dict[str, dict[str, Any]],
+	category_id: str,
+) -> int:
+	"""新規ロールを挿入する位置（上から並べたロール一覧での添字）を返す。
+
+	規則は管理者画面の新規作成（frontend の rolePosition.ts の calcNewRoleInsertionIndex）と同じにする。
+	- カテゴリにロールがあれば、その末尾のすぐ下
+	- なければ、表示順で前にある、ロールのある直近のカテゴリの末尾のすぐ下
+	- それもなければ、表示順で後ろにある、ロールのある直近のカテゴリの先頭のすぐ上
+	- どのカテゴリにもロールがなければ、最下位
+	いずれの場合も、Bot のロールより上にはしない。
+	"""
+	indexes_by_category: dict[str, list[int]] = {}
+	for i, role in enumerate(ordered_roles):
+		if role["category_id"] is not None:
+			indexes_by_category.setdefault(role["category_id"], []).append(i)
+
+	category_ids = sorted(categories, key=lambda cid: (categories[cid]["display_order"], categories[cid]["name"]))
+	index = len(ordered_roles)
+	if category_id in categories:
+		selected = category_ids.index(category_id)
+		upper = next((cid for cid in reversed(category_ids[:selected + 1]) if cid in indexes_by_category), None)
+		lower = next((cid for cid in category_ids[selected + 1:] if cid in indexes_by_category), None)
+		if upper is not None:
+			index = indexes_by_category[upper][-1] + 1
+		elif lower is not None:
+			index = indexes_by_category[lower][0]
+
+	bot_role = next((r for r in ordered_roles if r["is_our_bot"]), None) or next(
+		(r for r in ordered_roles if str(r["name"]).lower() == "bot"), None
+	)
+	if bot_role is None:
+		return index
+	first_editable = next(
+		(i for i, r in enumerate(ordered_roles) if r["position"] < bot_role["position"]), len(ordered_roles)
+	)
+	return max(index, first_editable)
+
+
+def _update_role_positions(cur: Any, positions: dict[str, int]) -> None:
+	if not positions:
+		return
+	cur.execute(
+		"""
+		UPDATE role_manifests AS r SET position = v.position, updated_at = now()
+		FROM unnest(%s::text[], %s::int[]) AS v(role_id, position)
+		WHERE r.role_id = v.role_id
+		""",
+		(list(positions.keys()), list(positions.values())),
+	)
+
+
+def insert_member_created_role(
+	role: dict[str, Any], audit: AuditContext | None = None
+) -> tuple[dict[str, Any], list[str]]:
 	"""member が作成したロールを、Discord で作成済みの実 ID でマニフェストに追加する。
 
 	同名ロールとロール数の確認から追加までを、member によるロール作成同士で直列化する。
-	position は既存ロールの最小値の1つ下（1 未満にはしない）にする。
-	管理者画面の新規作成は Bot より下のロールだけから最小値を取るが、最下位のロールは通常 Bot より下にあるため、結果は同じになる。
+	選んだカテゴリの末尾に入れ（_new_role_index を参照）、それより上のロールの position を必要な分だけ上へずらす。
+	既存ロール同士の順序は変えない。position が同じロールは、画面の表示順（名前順）のまま別の値に分ける。
 	同じ名前のロールがあれば RoleNameConflictError を送出する。
-	マニフェストのロール数が ROLE_SELF_CREATE_TOTAL_LIMIT 以上なら RoleLimitExceededError を送出する（#235）。追加した行を返す。
+	マニフェストのロール数が ROLE_SELF_CREATE_TOTAL_LIMIT 以上なら RoleLimitExceededError を送出する（#235）。
+	追加した行と、それより上にあるロールの ID（近い順）を返す。
 	"""
 	with _connect() as conn:
 		with conn.cursor() as cur:
@@ -390,11 +447,37 @@ def insert_member_created_role(role: dict[str, Any], audit: AuditContext | None 
 				raise RoleNameConflictError(role["name"])
 			if len(existing) >= ROLE_SELF_CREATE_TOTAL_LIMIT:
 				raise RoleLimitExceededError(ROLE_SELF_CREATE_TOTAL_LIMIT)
-			positions = [int(r["position"]) for r in existing.values()]
-			row = {**role, "position": max(1, min(positions) - 1) if positions else 1}
+			# 画面と同じく position の大きい順（同じなら名前順）に並べる（fetch_manifest を参照）
+			ordered = sorted(
+				({"role_id": role_id, **r} for role_id, r in existing.items()),
+				key=lambda r: (-r["position"], r["name"], r["role_id"]),
+			)
+			index = _new_role_index(ordered, _snapshot_categories(cur, None, lock=False), role["category_id"])
+			above, below = ordered[:index], ordered[index:]
+
+			# 下から順に、直下より大きい値を割り当てる。すでに大きければ変えない
+			changed: dict[str, int] = {}
+			last: int | None = None
+
+			def assign_position(current: int) -> int:
+				nonlocal last
+				last = current if last is None else max(current, last + 1)
+				return last
+
+			for r in reversed(below):
+				position = assign_position(r["position"])
+				if position != r["position"]:
+					changed[r["role_id"]] = position
+			row = {**role, "position": assign_position(1)}
+			for r in reversed(above):
+				position = assign_position(r["position"])
+				if position != r["position"]:
+					changed[r["role_id"]] = position
+
+			_update_role_positions(cur, changed)
 			_upsert_roles(cur, [row])
 			insert_audit_logs(cur, audit, _row_audit_logs(
-				TARGET_ROLE, ROLE_AUDIT_FIELDS, {}, _snapshot_roles(cur, [row["role_id"]], lock=False),
+				TARGET_ROLE, ROLE_AUDIT_FIELDS, existing, _snapshot_roles(cur, None, lock=False),
 			))
 		conn.commit()
-	return row
+	return row, [r["role_id"] for r in reversed(above)]

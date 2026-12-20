@@ -74,6 +74,7 @@ async def _self_create(db: FakeRoleDB, *, create=None, delete=None):
 		patch.object(roles_api, "fetch_manifest", side_effect=manifest), \
 		patch.object(roles_api, "create_guild_role", new=create), \
 		patch.object(roles_api, "delete_guild_role", new=delete), \
+		patch.object(roles_api, "_move_created_role", new=AsyncMock()), \
 		patch.object(roles_api, "add_role_to_member", new=AsyncMock()), \
 		patch.object(roles_api, "remove_role_from_member", new=AsyncMock()):
 		payload = roles_api.SelfCreateRolePayload(name="Splatoon", color="#3498DB", category_id="cat-game")
