@@ -1,0 +1,15 @@
+# auth.digitart.jp の手前に置き、VPS が応答しないときだけ案内画面を返す Worker の設定（README.md 参照）
+name = "authwebapp-maintenance-worker"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+# fetch(request) を VPS へ直接送る。global_fetch_strictly_public を付けると、
+# 同じルートに一致してこの Worker 自身を呼び出すおそれがあるため、付けないこと。
+
+# 公開するのは下のルートだけにし、workers.dev とプレビューの URL は作らない
+workers_dev = false
+preview_urls = false
+
+# Custom Domain ではなく Route にする（Custom Domain は Worker 自身がオリジンになり、VPS へ届かなくなる）
+[[routes]]
+pattern = "auth.digitart.jp/*"
+zone_name = "digitart.jp"
