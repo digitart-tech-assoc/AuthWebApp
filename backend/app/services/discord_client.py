@@ -19,6 +19,8 @@ from app.core.config import (
 logger = logging.getLogger(__name__)
 
 DISCORD_API_BASE = "https://discord.com/api/v10"
+# メッセージのフラグ SUPPRESS_NOTIFICATIONS。Discord アプリの @silent と同じく、プッシュ・デスクトップ通知を出さない
+MESSAGE_FLAG_SUPPRESS_NOTIFICATIONS = 1 << 12
 
 # Bot 自身のユーザー ID はプロセス稼働中に変わらないため、トークンごとに初回取得後はメモリに保持する
 _bot_user_id_cache: dict[str, str] = {}
@@ -649,6 +651,9 @@ async def send_message_to_channel(
 	content: str | None = None,
 	embed: dict | None = None,
 	client: httpx.AsyncClient | None = None,
+	*,
+	silent: bool = False,
+	mention_role_ids: list[str] | None = None,
 ) -> dict:
 	"""チャンネルにメッセージを送信する
 
@@ -658,6 +663,8 @@ async def send_message_to_channel(
 		content: メッセージ本文（テキスト）
 		embed: 埋め込みオブジェクト（Discord Embed形式）
 		client: 使い回す httpx.AsyncClient（省略時はこの呼び出しの間だけ生成する）
+		silent: True なら @silent と同じ扱いで送信する（プッシュ・デスクトップ通知を出さない）
+		mention_role_ids: 指定すると、本文のメンションのうち、これらのロールだけを有効にする
 
 	Returns:
 		送信されたメッセージのペイロード
@@ -672,6 +679,11 @@ async def send_message_to_channel(
 
 	if not payload:
 		raise ValueError("content or embed must be provided")
+
+	if silent:
+		payload["flags"] = MESSAGE_FLAG_SUPPRESS_NOTIFICATIONS
+	if mention_role_ids is not None:
+		payload["allowed_mentions"] = {"parse": [], "roles": mention_role_ids}
 
 	async with _client_scope(client, DISCORD_API_TIMEOUT) as client:
 		response = await _request(client, "POST", url, headers=_headers(token), json=payload)
