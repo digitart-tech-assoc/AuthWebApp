@@ -13,5 +13,5 @@ _DEV_ENVS: frozenset[str] = DEV_ENVS
 # URL を <> で囲むのは、リンクのプレビュー（埋め込み）を表示させないため
 ROLE_CREATED_MESSAGE: str = (
 	"新しいロール {roles} が作成されました。\n"
-	"自分に付けておくと、関連するお知らせに気づきやすくなります！ → <https://auth.digitart.jp/roles>"
+	"自分に付けて、関連するメッセージを見逃さないようにしよう → <https://auth.digitart.jp/roles>"
 )
