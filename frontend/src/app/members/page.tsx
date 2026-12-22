@@ -14,6 +14,7 @@ import FormField, { choiceClass, inputClass } from "@/components/forms/FormField
 import ModalFrame from "@/components/site/ModalFrame"
 import { alertError, alertVerified, btnCompact, btnPrimary, btnSecondary, formActions, panelTitle } from "@/components/site/siteStyles"
 import { filterMembers, fiscalYear, formatDate, memberName, paginate, sortByNewest, toCsv, type PaymentFilter } from "./_components/memberList"
+import { settlePayment } from "./_components/settlePayment"
 
 const REGISTER_PAID_ERROR_MESSAGE = "入会費清算の登録に失敗しました。時間をおいて再度お試しください。"
 
@@ -132,23 +133,24 @@ export default function MembersPage() {
   const handleRegisterPaid = async (member: PreMember) => {
     setActionLoading(true)
     setError(null)
-    try {
-      const result = await registerPaidInvitation(member.discord_id, noteInput)
-      if (result.ok) {
+    await settlePayment({
+      register: () => registerPaidInvitation(member.discord_id, noteInput),
+      onSettled: (ok) => {
+        setActionLoading(false)
+        if (!ok) {
+          setError(REGISTER_PAID_ERROR_MESSAGE)
+          return
+        }
         setSuccessMessage("入会費清算を完了しました")
         setTimeout(() => {
           setSelectedMember(null)
           setNoteInput("")
           setSuccessMessage(null)
         }, 1000)
-      } else {
-        setError(REGISTER_PAID_ERROR_MESSAGE)
-      }
-    } catch {
-      setError(REGISTER_PAID_ERROR_MESSAGE)
-    } finally {
-      setActionLoading(false)
-    }
+      },
+      // 検索・絞り込み・ページ番号は残す。失敗したときは、清算の成功とは別に一覧の取得エラーを出す
+      reload: loadMembers,
+    })
   }
 
   const registerFailed = error === REGISTER_PAID_ERROR_MESSAGE
@@ -170,8 +172,10 @@ export default function MembersPage() {
     setSelectedIds(next)
   }
 
+  // 清算後の読み込み直しで絞り込みから外れた人は、選択していないものとして扱う
+  const selectedMembers = filtered.filter((member) => selectedIds.has(member.discord_id))
   // 選択した人を書き出す。選択がないときは、絞り込んだ一覧をすべて書き出す
-  const exportTargets = selectedIds.size > 0 ? filtered.filter((member) => selectedIds.has(member.discord_id)) : filtered
+  const exportTargets = selectedMembers.length > 0 ? selectedMembers : filtered
   const exportCsv = () => {
     const url = URL.createObjectURL(new Blob([toCsv(exportTargets)], { type: "text/csv;charset=utf-8" }))
     const link = document.createElement("a")
@@ -354,7 +358,7 @@ export default function MembersPage() {
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 sm:px-5">
               <p className="text-sm text-slate-600" role="status">
                 {filtered.length > 0 ? `${from}–${to} 件を表示（全 ${filtered.length} 件）` : "0 件"}
-                {selectedIds.size > 0 && ` · ${selectedIds.size} 件を選択中`}
+                {selectedMembers.length > 0 && ` · ${selectedMembers.length} 件を選択中`}
               </p>
               <div className="flex gap-2">
                 <button
