@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useRef, useState, useEffect } from "react";
+import { applyInput, distributeDigits } from "./otpDigits";
 
 type Props = {
   length?: number;
@@ -38,34 +39,18 @@ export default function OTPInput({ length = 6, onComplete, autoFocus = true, val
     }
   };
 
-  const handleChange = (idx: number, v: string) => {
-    const ch = v ? v.replace(/[^0-9]/g, "").slice(-1) : "";
-    const next = [...values];
-    next[idx] = ch;
+  const handleChange = (idx: number, text: string) => {
+    const { values: next, focus } = applyInput(values, idx, text);
     commit(next);
-
-    // move focus
-    if (ch && idx < length - 1) inputs.current[idx + 1]?.focus();
+    if (focus !== null) inputs.current[focus]?.focus();
   };
 
-  // 貼り付けた文字列から数字だけを取り出し、各枠に分配する。
-  // 全桁分あれば先頭の枠から、足りなければ貼り付けた枠から順に埋める
   const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>, idx: number) => {
     e.preventDefault();
-    const digits = e.clipboardData.getData("text").replace(/[^0-9]/g, "").slice(0, length);
-    if (!digits) return;
-
-    const start = digits.length >= length ? 0 : idx;
-    const next = [...values];
-    let last = start;
-    for (let i = 0; i < digits.length && start + i < length; i++) {
-      next[start + i] = digits[i];
-      last = start + i;
-    }
-    commit(next);
-
-    // 最後に埋めた枠の次へ（最後の枠まで埋まった場合は最後の枠へ）フォーカスを移す
-    inputs.current[Math.min(last + 1, length - 1)]?.focus();
+    const update = distributeDigits(values, idx, e.clipboardData.getData("text"));
+    if (!update) return;
+    commit(update.values);
+    if (update.focus !== null) inputs.current[update.focus]?.focus();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>, idx: number) => {
@@ -83,7 +68,9 @@ export default function OTPInput({ length = 6, onComplete, autoFocus = true, val
           aria-label={`認証コード ${i + 1}桁目`}
           inputMode="numeric"
           pattern="[0-9]*"
-          maxLength={1}
+          // OS の自動入力やキーボードの候補は 1 つの枠に全桁をまとめて入れるため、maxLength で切り詰めない。
+          // 1 枠 1 桁の制限は applyInput で行う
+          autoComplete={i === 0 ? "one-time-code" : undefined}
           value={values[i]}
           onChange={(e) => handleChange(i, e.target.value)}
           onKeyDown={(e) => handleKeyDown(e, i)}

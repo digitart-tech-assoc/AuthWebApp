@@ -71,7 +71,7 @@ UI 刷新済みの画面です（[UI 設計方針](../../../frontend/ui-design-p
 
 #### Step 4: OTP 認証
 - 登録メールアドレスにOTPを送信
-- 6 桁OTPコード入力
+- 6 桁OTPコード入力（`components/OTPInput.tsx`）。貼り付けのほか、OS の自動入力やキーボードの候補から 6 桁がまとめて届いたときも、各枠に分けて入れる（#174）
 - 認証確認
 - ボタン直上にプライバシーポリシー同意文面（`PrivacyConsentNotice`、OTP 送信前は `action="確認コードを送信"`、送信後は `action="認証"`、`/privacy` を別タブで開くリンク付き）を表示
 
