@@ -17,6 +17,8 @@ VPS が無応答の場合は、Cloudflare が接続を諦める（522）まで�
 
 ## テスト
 
+PR と `main` への push では、GitHub Actions（`.github/workflows/maintenance-worker.yaml`）が同じ内容を実行する。
+
 ```bash
 cd maintenance-worker
 npm test
@@ -25,13 +27,33 @@ npx wrangler@4 deploy --dry-run   # 設定とビルドの確認のみ。反映�
 
 ## デプロイ
 
-本番の全リクエストがこの Worker を通るようになるため、VPS が動いている間に反映し、動作を確認する。
+`main` にマージすると、Cloudflare Workers Builds の Git 連携がテストを実行し、成功したときだけ本番へデプロイする。結果は GitHub のコミットのチェックに表示される。
 
-1. Digitart の Cloudflare アカウントで `npx wrangler@4 login` を実行する。
-2. `npx wrangler@4 deploy` を実行する。複数のアカウントが表示されたら Digitart を選ぶ。
-3. ダッシュボードの Worker の Route 設定で、上限超過時の動作を **Fail open** にする。無料プランの上限（1 日 10 万リクエスト。同じアカウントの Worker の合計）を超えても、Worker を通さずにサイトを表示できる。
-4. トップページの表示、ログイン、フォームの表示を確認する。
+本番の全リクエストがこの Worker を通るため、マージ後はトップページの表示、ログイン、フォームの表示を確認する。
+
+### Git 連携の設定
+
+Digitart の Cloudflare アカウントのダッシュボードで、Workers & Pages → `authwebapp-maintenance-worker` → Settings → Builds → Connect から設定する。
+
+| 項目 | 値 |
+|---|---|
+| リポジトリ | `digitart-tech-assoc/AuthWebApp` |
+| 本番ブランチ | `main` |
+| 本番以外のブランチ（プレビュー）のビルド | 無効（レビュー前のコードを、API トークンのある環境で動かさないため） |
+| ルートディレクトリ | `maintenance-worker` |
+| ビルドコマンド | `npm test` |
+| デプロイコマンド | `npx wrangler@4 deploy` |
+| Build watch paths（include） | `maintenance-worker/*` |
+
+### 上限を超えたときの動作
+
+Worker の Route 設定で、上限超過時の動作を **Fail open** にする。無料プランの上限（1 日 10 万リクエスト。同じアカウントの Worker の合計）を超えても、Worker を通さずにサイトを表示できる。
+
+### 手動でのデプロイ
+
+Git 連携が使えないときは、`npx wrangler@4 login` で Digitart のアカウントにログインし、`maintenance-worker` で `npx wrangler@4 deploy` を実行する。
 
 ## 切り戻し
 
-ダッシュボードで Route `auth.digitart.jp/*` を削除する。リクエストは Worker を通らず、VPS へ直接届くようになる。
+- **前の版に戻す**: ダッシュボードの Deployments から以前のバージョンに戻し、`main` でも該当の変更を revert する。
+- **Worker を外す**: ダッシュボードで Route `auth.digitart.jp/*` を削除する。リクエストは VPS へ直接届くようになる。次のデプロイで Route が作り直されるため、外したままにするときは Settings → Builds で Git 連携も切断する。
