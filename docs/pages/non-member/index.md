@@ -14,7 +14,19 @@
 
 - 静的ページ（ページ生成時にビルド可能）
 - 認証不要
-- SEO 対応（Metadata 設定）
+- SEO 対応（`page.tsx` の `metadata` でページのタイトルを設定）
+
+## 画面構成
+
+UI 刷新済みの画面です（[UI 設計方針](../../frontend/ui-design-policy.md)）。ルートの旧ヘッダーは表示せず、`non-member/layout.tsx` が共通の枠（`components/site/SiteShell.tsx`）を表示します。ナビの現在地は示しません。
+
+| 領域 | 内容 |
+|-----|------|
+| ページ見出し | 見出し「Digitart テクノロジー愛好会へようこそ」とキャッチコピー |
+| 案内のパネル | リード文、「入会フォームへ」（主ボタン）、「お問い合わせ」（副ボタン） |
+| メンバー特典のパネル | 「イベント参加・Discord招待」と説明文、「今すぐ仮入会」（副ボタン） |
+
+2 つのパネルは、画面幅 `md`（768px）以上で横に並べ、それより狭いときは縦に積む。
 
 ## 必要項目・操作
 
@@ -59,4 +71,4 @@
 
 - Tailwind CSS によりスタイリング（[docs/frontend/styling-guide.md](../../frontend/styling-guide.md) 準拠）
 - リンクは `Link` コンポーネント使用（クライアントサイドナビゲーション）
-- CSS クラス組み合わせで視覚的な区別を図る
+- ボタンとパネルは `components/site/siteStyles.ts` の `btnPrimary`・`btnSecondary`・`panel` を使う

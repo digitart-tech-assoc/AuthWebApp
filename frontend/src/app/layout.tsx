@@ -26,6 +26,7 @@ const REFRESHED_PATHS = [
   "/join/member",
   "/login",
   "/members",
+  "/non-member",
   "/privacy",
   "/profile",
   "/roles",
