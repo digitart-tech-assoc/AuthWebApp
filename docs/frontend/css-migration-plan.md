@@ -106,3 +106,11 @@ PR 作成時およびレビュー時は以下を確認してください。
 
 - 複数コンポーネントで共有するクラスは `join/_components/joinStyles.ts` に className 文字列の定数として定義する。
 - `StudentProfileForm`（`components/forms/`）の `StudentProfileForm.module.css` は、Issue #98 で Tailwind CSS に移行し削除した。
+
+---
+
+## 7. 開発用ロール切替（`DevRoleSwitcher`）の移行（Issue #330）
+
+最後に残っていた `components/dev/DevRoleSwitcher.module.css` を移行して削除し、フロントエンドの CSS Modules を全廃した。
+
+- ロールごとの色は、`DevRoleSwitcher.tsx` の `ROLE_CLASSES`（ロールとクラスの対応表）で指定し、インラインスタイルは使わない。
