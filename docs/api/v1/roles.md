@@ -64,6 +64,14 @@ DB のマニフェスト（`role_manifests`）を Desired State として読み�
 * `500 Internal Server Error`: `DISCORD_TOKEN` が設定されていない場合。
 * `502 Bad Gateway`: 処理の開始時に Discord からロール一覧を取得できなかった場合（`"Failed to fetch roles from Discord"`）。この場合、Discord には何も反映しません。
 
+### 新規ロールの作成の通知
+新規ロールを作成すると、Backend が Bot として、環境変数 `ROLE_NOTIFY_CHANNEL_ID` のチャンネルにメッセージを投稿します。`POST /api/v1/roles/self-create` でも同じ通知を行います。
+
+* 文面は `backend/app/core/constants.py` の `ROLE_CREATED_MESSAGE` で定義します。Embed は使わず、通常のメッセージとして投稿します。
+* 作成したロールをメンションします。@silent と同じフラグ（`SUPPRESS_NOTIFICATIONS`）を付けるため、プッシュ通知・デスクトップ通知は出ません。割り当ての反映後に投稿するため、作成と同時に付与されたメンバーはメンションの対象になります。
+* push で対象になるのは、メンバーが自分で付けられるロール（`is_restricted: false` かつ予約カテゴリ以外のカテゴリにあり、`permissions` が `0`）だけです。複数作成した場合は 1 通にまとめます（50 個を超える分は次のメッセージに分けます）。
+* `ROLE_NOTIFY_CHANNEL_ID` が未設定の場合は投稿しません。投稿に失敗した場合は警告ログだけを残し、レスポンス（`ok`・`errors` を含む）は変えません。
+
 ### Discord への反映方式
 * **ロール定義**: マニフェストにないロールの削除を先に行い、そのあとでロールの作成・更新を行います（#235）。ロール数が Discord の上限ちょうどのときに、1 つ削除して 1 つ追加する保存を、削除前の作成が上限（`30005`）で失敗せずに反映するためです。
 * **メンバーのロール割り当て**: DB の割り当てと Discord 上の現在のロールの差分をメンバーごとにまとめて反映します。
@@ -197,6 +205,7 @@ Discord REST API のメンバーロール更新（`PATCH /guilds/{guild_id}/memb
 4. Discord のロールを、マニフェストで直上にあるロールのすぐ下へ動かします（`PATCH /guilds/{guild_id}/roles`）。送るのは `position` が変わるロールだけで、Bot の最上位ロール以上のロールは動かしません。
    * 失敗した場合や Bot のロール階層を特定できない場合は、警告ログを残して処理を続けます。Discord ではロールが最下部に残りますが、次の push でマニフェストの並び順が反映されます。この場合もレスポンスは成功時と同じです。
 5. 作成者に付与します（`PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}` → `role_member_assignments`）。DB への保存に失敗した場合は Discord 側の付与を取り消し、`assigned: false` を返します。
+6. ロールの作成を Discord のチャンネルに知らせます（push の「新規ロールの作成の通知」を参照）。付与に失敗した場合も知らせます。
 
 作成するロールの ID は Discord が新しく発行するため、会員種別のロール（環境変数で指定した ID）にはなりません。そのため self-batch と違い、会員種別のロールかどうかは確認しません（#251）。会員種別の予約名のロールは作成できません（`409`）。
 

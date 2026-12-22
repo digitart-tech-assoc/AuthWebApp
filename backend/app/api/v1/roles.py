@@ -88,6 +88,7 @@ from app.services.discord_client import (
 	reorder_guild_roles,
 	set_member_roles,
 )
+from app.services.role_notification import notify_roles_created
 
 
 router = APIRouter(prefix="/api/v1/roles", tags=["roles"])
@@ -657,6 +658,18 @@ async def push_roles_to_discord(
 		actual_by_id, created_real_ids, deleted_role_ids, token, audit
 	)
 
+	# 割り当ての反映後に知らせる。自分で付けられないロール（管理者専用カテゴリ・権限付き）は対象外
+	assignable_category_ids = _self_assignable_category_ids(manifest)
+	await notify_roles_created(
+		[
+			r["role_id"] for r in desired_roles
+			if r["role_id"] in created_real_ids
+			and r.get("category_id") in assignable_category_ids
+			and not int(r.get("permissions") or 0)
+		],
+		token,
+	)
+
 	all_errors = sync_errors + reorder_errors + assign_errors
 	role_limit_reached = any(PUSH_ERROR_ROLE_LIMIT_REACHED in e for e in sync_errors)
 	logger.info("Discord role push completed with %d error(s): request_id=%s", len(all_errors), audit.request_id)
@@ -1186,6 +1199,7 @@ async def self_create_role(
 	3. 実 ID でマニフェストに保存する。失敗したら Discord のロールを削除する
 	4. Discord のロールを、マニフェストと同じ位置（カテゴリの末尾）へ動かす。失敗してもロールは残し、処理を続ける
 	5. 作成者に付与する。失敗してもロールは残し、assigned = false を返す
+	6. Discord のチャンネルに知らせる。失敗しても結果は変えない
 
 	マニフェストのロール数が ROLE_SELF_CREATE_TOTAL_LIMIT 以上の場合と、Discord がロール数の上限（30005）を
 	返した場合は、409（detail.code = role_limit_exceeded）を返す（#235）。
@@ -1264,6 +1278,9 @@ async def self_create_role(
 
 	# --- 5. 作成者に付与 ---
 	assigned = await _assign_created_role(discord_id, role_id, token, audit)
+
+	# --- 6. Discord のチャンネルに知らせる ---
+	await notify_roles_created([role_id], token)
 
 	return {
 		"ok": True,
