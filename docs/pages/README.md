@@ -8,7 +8,7 @@
 
 | ルート | 画面名・機能 | 対象ユーザー | 仕様書 |
 | :--- | :--- | :--- | :--- |
-| `/` | ルート（OAuth転送 / トップ） | 全員 | [index.md](./index.md) |
+| `/` | ルート（OAuth 転送 / `/join` へ転送） | 全員 | [index.md](./index.md) |
 | `/login` | ログイン（Discord 認証） | 未ログイン | [login/index.md](./login/index.md) |
 | `/contact` | お問い合わせフォーム | 全員 | [contact/index.md](./contact/index.md) |
 | `/privacy` | プライバシーポリシー | 全員 | [privacy/index.md](./privacy/index.md) |
@@ -29,7 +29,7 @@
 
 ```text
 /
-├─ / : コード付きアクセス時は /auth/callback へ転送する入口
+├─ / : コード付きアクセス時は /auth/callback へ、それ以外は /join へ転送する入口
 ├─ /login : Discord ログイン開始画面。認証失敗時の案内も表示
 ├─ /contact : 問い合わせフォーム。Discord チャンネルへの通知連携
 ├─ /privacy : プライバシーポリシー。個人情報の取扱いを掲載（認証不要）
