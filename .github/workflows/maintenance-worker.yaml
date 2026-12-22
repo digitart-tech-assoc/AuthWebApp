@@ -1,0 +1,48 @@
+name: Maintenance Worker Check
+
+# テストと設定の確認だけを行う。本番へのデプロイは Cloudflare Workers Builds が行う（maintenance-worker/README.md 参照）
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'maintenance-worker/**'
+      - '.github/workflows/maintenance-worker.yaml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'maintenance-worker/**'
+      - '.github/workflows/maintenance-worker.yaml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  maintenance-worker:
+    name: Maintenance Worker (test / dry-run)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: maintenance-worker
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Run tests
+        run: npm test
+
+      # Cloudflare へは送信しないため、認証情報は不要
+      - name: Validate Wrangler config and bundle
+        run: npx --yes wrangler@4 deploy --dry-run
