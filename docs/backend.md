@@ -69,10 +69,25 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
 ## 4. 開発・検証コマンド
 - サーバー起動: `uvicorn app.main:app --host 0.0.0.0 --port 5174 --reload`
 - テスト実行: `pytest`
-- DB マイグレーション適用: `alembic upgrade head`
+- DB マイグレーション適用: `alembic upgrade head`（手順は下の「DB マイグレーション」）
   - **本番では、Backend をデプロイする前に適用してください。** 例えば `0007_add_role_audit_logs` を適用せずに新しい Backend を動かすと、`role_audit_logs` への記録が失敗するため、マニフェストの保存やロールの割り当ての更新がすべて失敗します。
 - マイグレーション作成: `alembic revision -m "<message>"`
 - 動作確認: `docker compose up --build` で Docker 環境を立ち上げて実施
+
+### DB マイグレーション
+スキーマの正本は Alembic（`backend/alembic/versions/`）だけです。Backend は起動時にテーブルを作りません（#361 で `init_db()` と `SKIP_DB_INIT` を廃止）。
+
+- **新しい環境・空の DB:** `alembic upgrade head` だけで、必要なテーブル・ビュー・RLS がそろいます。Docker で実行する場合は、イメージをビルドしてから `docker compose run --rm backend alembic upgrade head` を実行します。`DATABASE_URL` の接続先に適用されるため、実行前に接続先を確認してください。
+- **以前 `init_db()` だけで作った開発用 DB:** `alembic_version` がないため、`0001_initial` が `relation "role_categories" already exists` で失敗します。空の DB を作り直して適用してください。
+- **適用済みのマイグレーションは書き換えず、** 変更は新しいリビジョンで追加します。テーブルや列を変えたら、[db.md](db.md) と `tests/test_schema_from_alembic.py` の `EXPECTED_COLUMNS` も更新します。
+- **`0010_consolidate_schema` の downgrade は何もしません。** 元からあったテーブルとデータを消さないためです。`downgrade base` のあとも `users` などは残り、そのまま `upgrade head` を再適用できます。
+- **検証:** 実際の PostgreSQL で構築結果を確かめるテストは、`MIGRATION_TEST_DATABASE_URL` を設定したときだけ実行されます（CI の `DB Migration Check` では常に実行）。同じサーバーに一時的な DB を作って消すため、ローカルの使い捨ての PostgreSQL を指定してください。
+
+```bash
+docker run -d --rm --name migration-test -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:15-alpine
+MIGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres pytest tests/test_schema_from_alembic.py
+docker stop migration-test
+```
 
 ## 5. 保守用スクリプト
 
