@@ -36,6 +36,9 @@ class _FakeCursor:
 			self._result = ("S",) if self._conn.is_pre_member else None
 		elif "FROM user_memberships" in normalized and "membership_type = 'pre_member'" in normalized:
 			self._result = (1,) if self._conn.is_pre_member else None
+		elif "FROM user_memberships" in normalized and "membership_type = 'sub_user'" in normalized:
+			# プロフィール更新時のサブアカウントの確認（#341）
+			self._result = (1,) if self._conn.is_sub_user else None
 		elif "FROM user_memberships" in normalized and normalized.startswith("SELECT"):
 			# member / sub_user の行の確認（#264）。このファイルでは常にないものとして扱う
 			self._result = None
@@ -49,9 +52,10 @@ class _FakeCursor:
 
 
 class _FakeConnection:
-	def __init__(self, is_pre_member: bool, is_paid: bool):
+	def __init__(self, is_pre_member: bool, is_paid: bool, is_sub_user: bool = False):
 		self.is_pre_member = is_pre_member
 		self.is_paid = is_paid
+		self.is_sub_user = is_sub_user
 		self.executed: list[str] = []
 		self.params: list = []
 		self.committed = False
@@ -144,8 +148,22 @@ def test_promotion_skips_eligibility_check_for_registered_user(monkeypatch):
 	assert conn.committed
 
 
+def test_registered_user_update_rejects_sub_user_without_writes(monkeypatch):
+	# 本アカウントと学生情報が重複しないよう、sub_user の行がある人は新規登録も更新もさせない（#341）
+	conn = _FakeConnection(is_pre_member=False, is_paid=False, is_sub_user=True)
+	monkeypatch.setattr(student_repository, "_connect", lambda: conn)
+
+	with pytest.raises(RegistrationNotEligibleError) as error:
+		_promote(require_eligibility=False)
+
+	assert str(error.value) == "サブアカウントは学生プロフィールを登録できません"
+	assert _writes(conn) == []
+	assert conn.rolled_back
+	assert not conn.committed
+
+
 def test_registered_user_update_does_not_change_role_assignments(monkeypatch):
-	# 登録済みの会員（sub_user・obog など）のプロフィール更新では、種別も割当も変えない（#251）。
+	# 登録済みの会員（obog など）のプロフィール更新では、種別も割当も変えない（#251）。
 	# pre_member の行が残っていても member にしない
 	conn = _FakeConnection(is_pre_member=True, is_paid=False)
 	monkeypatch.setattr(student_repository, "_connect", lambda: conn)

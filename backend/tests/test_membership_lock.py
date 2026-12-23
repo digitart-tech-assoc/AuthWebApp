@@ -218,7 +218,7 @@ def test_promotion_takes_lock_before_row_locks(db):
 
 
 def test_profile_update_takes_no_lock(db):
-	db.add_membership(USER, "sub_user")
+	db.add_membership(USER, "obog")
 
 	assert _promote(require_eligibility=False) == ("prof_test", False)
 

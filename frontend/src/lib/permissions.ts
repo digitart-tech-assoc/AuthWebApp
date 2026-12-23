@@ -25,3 +25,8 @@ export function isAdmin(role: string | null | undefined): boolean {
 export function hasMemberPrivilege(role: string | null | undefined): boolean {
 	return isAdmin(role) || MEMBER_PRIVILEGED_ROLES.has(role ?? "");
 }
+
+/** 学生プロフィールを登録・編集できるか。サブアカウントは、本アカウントと学生情報が重複するため登録できない */
+export function canEditStudentProfile(role: string | null | undefined): boolean {
+	return hasMemberPrivilege(role) && role !== "sub_user";
+}

@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 NOT_ELIGIBLE_NOT_PRE_MEMBER = "入会予定者リストに登録されていません"
 NOT_ELIGIBLE_NOT_PAID = "入会費の支払いが確認できません"
 NOT_ELIGIBLE_ALREADY_MEMBER = "すでに会員として登録されているため、入会登録はできません"
+NOT_ELIGIBLE_SUB_USER = "サブアカウントは学生プロフィールを登録できません"
 
 
 class PromotionResult(NamedTuple):
@@ -154,6 +155,8 @@ def upsert_student_profile_and_promote(
 	新規入会（require_eligibility が True）で pre_member の行を member に変えたときだけ、
 	同じトランザクションでロールの割当を変える（#251）。member ロールの割当を追加し、pre-member ロールの割当を外す。
 	登録済みの会員（require_eligibility が False）のプロフィール更新では、種別も割当も変えず、ロックも取らない。
+	ただし sub_user の行がある人は、本アカウントと学生情報が重複しないよう RegistrationNotEligibleError で拒否する（#341）。
+	app_role は admin / member が優先されるため、行で判定する。
 
 	デッドロックで失敗した場合は、1 回だけ呼び直す（retry_on_deadlock。#264）。
 	"""
@@ -190,6 +193,13 @@ def upsert_student_profile_and_promote(
 				# member / sub垢 の人がこの経路に入っても、member と sub垢 の両方を持つ状態にしない（#264）
 				if is_member_or_sub_user(cur, discord_id, sub_user_role_ids):
 					raise RegistrationNotEligibleError(NOT_ELIGIBLE_ALREADY_MEMBER)
+			else:
+				cur.execute(
+					"SELECT 1 FROM user_memberships WHERE discord_id = %s AND membership_type = 'sub_user'",
+					(discord_id,),
+				)
+				if cur.fetchone() is not None:
+					raise RegistrationNotEligibleError(NOT_ELIGIBLE_SUB_USER)
 
 			# 既存プロフィールを確認
 			cur.execute(
@@ -229,7 +239,7 @@ def upsert_student_profile_and_promote(
 				final_profile_id = profile_id
 
 			# ロール変更：pre_memberからmemberへ。
-			# 新規入会（require_eligibility）のときだけ行う。登録済みの会員（sub_user・obog など）に
+			# 新規入会（require_eligibility）のときだけ行う。登録済みの会員（obog など）に
 			# pre_member の行が残っていても、プロフィール更新で member にはしない（#251）。
 			# member の行がすでにある場合に主キーが衝突しないよう、UPDATE ではなく DELETE と INSERT で変える
 			promoted = False

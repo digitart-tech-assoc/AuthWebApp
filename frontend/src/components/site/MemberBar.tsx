@@ -1,7 +1,7 @@
 // 役割: ヘッダーの 2 段目。ログイン中の会員向けのナビと、自分の権限の表示（ui-design-policy.md 原則 3）
 
 import { getSessionRole } from "@/lib/backendAuth";
-import { hasMemberPrivilege, isAdmin, roleLabel } from "@/lib/permissions";
+import { canEditStudentProfile, hasMemberPrivilege, isAdmin, roleLabel } from "@/lib/permissions";
 import NavLink from "./NavLink";
 
 export type MemberNavKey = "roles" | "members" | "profile";
@@ -35,7 +35,7 @@ export default async function MemberBar({ current }: MemberBarProps) {
   const items: { key: MemberNavKey; href: string; label: string; visible: boolean }[] = [
     { key: "roles", href: "/roles", label: admin ? "ロール管理" : "マイロール", visible: hasMemberPrivilege(role) },
     { key: "members", href: "/members", label: "会員管理", visible: admin },
-    { key: "profile", href: "/profile", label: "プロフィール", visible: hasMemberPrivilege(role) },
+    { key: "profile", href: "/profile", label: "プロフィール", visible: canEditStudentProfile(role) },
   ];
   const visibleItems = items.filter((item) => item.visible);
 

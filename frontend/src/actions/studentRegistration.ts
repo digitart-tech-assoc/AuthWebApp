@@ -92,6 +92,12 @@ const SUBMIT_PROFILE_ERROR_MESSAGES: StatusMessages = {
   default: "プロフィールの保存に失敗しました。時間をおいて再度お試しください。",
 };
 
+// 登録済みの会員のプロフィール更新では、サブアカウントのときだけ 403 になる（#341）
+const UPDATE_PROFILE_ERROR_MESSAGES: StatusMessages = {
+  ...SUBMIT_PROFILE_ERROR_MESSAGES,
+  403: "サブアカウントでは学生情報を登録できません。本アカウントでログインして登録・修正してください。",
+};
+
 const SURVEY_MATCH_ERROR_MESSAGES: StatusMessages = {
   401: NOT_AUTHENTICATED_MESSAGE,
   403: NOT_ELIGIBLE_MESSAGE,
@@ -143,9 +149,19 @@ export async function verifyOTP(code: string): Promise<ActionResult<{ verified: 
   return postToBackend("/api/v1/student/otp/verify", { code }, VERIFY_OTP_ERROR_MESSAGES);
 }
 
-export async function submitStudentProfile(
-  data: StudentProfile
-): Promise<ActionResult<{ profile_id: string; message: string }>> {
+type SaveProfileResult = ActionResult<{ profile_id: string; message: string }>;
+
+/** 本入会フォーム（/join/member）から学生プロフィールを保存する */
+export async function submitStudentProfile(data: StudentProfile): Promise<SaveProfileResult> {
+  return saveStudentProfile(data, SUBMIT_PROFILE_ERROR_MESSAGES);
+}
+
+/** 登録済みの会員が /profile から学生プロフィールを保存する */
+export async function updateStudentProfile(data: StudentProfile): Promise<SaveProfileResult> {
+  return saveStudentProfile(data, UPDATE_PROFILE_ERROR_MESSAGES);
+}
+
+async function saveStudentProfile(data: StudentProfile, messages: StatusMessages): Promise<SaveProfileResult> {
   return postToBackend(
     "/api/v1/student/profile",
     {
@@ -156,7 +172,7 @@ export async function submitStudentProfile(
       gender: data.gender || null,
       phone: data.phone,
     },
-    SUBMIT_PROFILE_ERROR_MESSAGES,
+    messages,
   );
 }
 
