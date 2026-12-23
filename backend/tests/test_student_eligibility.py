@@ -157,7 +157,7 @@ async def test_create_profile_promotes_eligible_verified_user(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("app_role", ["member", "sub_user", "obog", "admin"])
+@pytest.mark.parametrize("app_role", ["member", "obog", "admin"])
 async def test_create_profile_allows_registered_user_update(monkeypatch, app_role):
 	# 既存会員のプロフィール更新は入会資格・OTP 検証の対象外
 	monkeypatch.setattr(student_api, "_is_pre_member", _forbid("_is_pre_member"))
@@ -176,7 +176,7 @@ async def test_create_profile_allows_registered_user_update(monkeypatch, app_rol
 		"upsert_student_profile_and_promote",
 		lambda **kwargs: promote_calls.append(kwargs) or PromotionResult("prof_test", False),
 	)
-	# 本会員化しないプロフィール更新では、Discord の member ロールも付けない（sub_user・obog に付けない, #251）
+	# 本会員化しないプロフィール更新では、Discord の member ロールも付けない（obog に付けない, #251）
 	monkeypatch.setattr(student_api, "add_role_to_member", _forbid("add_role_to_member"))
 
 	response = await student_api.create_student_profile(
@@ -187,6 +187,31 @@ async def test_create_profile_allows_registered_user_update(monkeypatch, app_rol
 
 	assert response.profile_id == "prof_test"
 	assert promote_calls[0]["require_eligibility"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("app_role", ["sub_user", "member", "admin"])
+async def test_create_profile_returns_403_for_sub_user(monkeypatch, app_role):
+	# app_role が member / admin でも、sub_user の行があれば保存時に拒否される（#341）
+	monkeypatch.setenv("DISCORD_TOKEN", "dummy-token")
+	monkeypatch.setenv("DISCORD_GUILD_ID", "dummy-guild")
+	monkeypatch.setenv("MEMBER_ROLE_IDS", "member-role")
+
+	def reject_sub_user(**kwargs):
+		raise RegistrationNotEligibleError(student_api.student_repository.NOT_ELIGIBLE_SUB_USER)
+
+	monkeypatch.setattr(student_api.student_repository, "upsert_student_profile_and_promote", reject_sub_user)
+	monkeypatch.setattr(student_api, "add_role_to_member", _forbid("add_role_to_member"))
+
+	with pytest.raises(HTTPException) as error:
+		await student_api.create_student_profile(
+			_profile_request(),
+			principal={**PRINCIPAL, "app_role": app_role},
+			audit=TEST_AUDIT,
+		)
+
+	assert error.value.status_code == 403
+	assert error.value.detail == "サブアカウントは学生プロフィールを登録できません"
 
 
 @pytest.mark.asyncio

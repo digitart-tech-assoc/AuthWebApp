@@ -395,7 +395,7 @@ async def create_student_profile(
 
 	logger.info("create_student_profile called: user=%s", principal.get("sub"))
 	# 新規入会者は入会資格と OTP 検証済みであることを確認する
-	# （既に会員向け機能を利用できる場合はプロフィール更新とみなしスキップ）
+	# （既に会員向け機能を利用できる場合はプロフィール更新とみなしスキップ。サブアカウントは保存時に拒否する。#341）
 	is_registered = has_member_privilege(principal.get("app_role"))
 
 	if not is_registered:
@@ -431,11 +431,11 @@ async def create_student_profile(
 			sub_user_role_ids=sub_user_role_ids,
 		)
 	except RegistrationNotEligibleError as e:
-		# 自前の例外で、文言は固定（student_repository で定めた入会資格の不足理由）
+		# 自前の例外で、文言は固定（student_repository で定めた、入会資格の不足・サブアカウントの拒否理由）
 		raise HTTPException(status_code=403, detail=str(e))
 
 	# DB commit 直後に Discord 側の会員ロールを当該学生に直接付与する。
-	# 本会員化しなかった場合（登録済みの会員のプロフィール更新）は付与しない（sub_user・obog に member ロールを付けない, #251）
+	# 本会員化しなかった場合（登録済みの会員のプロフィール更新）は付与しない（obog に member ロールを付けない, #251）
 	token = os.getenv("DISCORD_TOKEN") or os.getenv("DISCORD_BOT_TOKEN")
 	guild_id = os.getenv("DISCORD_GUILD_ID")
 	if promoted and token and guild_id and member_role_ids:

@@ -7,6 +7,7 @@
 - 学生プロフィール情報の表示・編集
 - ユーザー認証チェック（未認証時はログインへリダイレクト）
 - バックエンド認可チェック（`app_role` が member/sub_user/obog/admin であることを確認）
+- サブアカウント（sub_user）には学生情報を登録させない（本アカウントと重複するため。保存 API も 403 で拒否する）
 - プロフィール情報の取得・更新
 - フォームベースのUI（ProfileForm コンポーネント）
 
@@ -45,7 +46,8 @@ UI 刷新済みの画面です（[UI 設計方針](../../frontend/ui-design-poli
 |-----------|------|
 | 未認証 | `/login?callbackUrl=%2Fprofile` へリダイレクト |
 | 認証済みだが member/sub_user/obog/admin ではない | `/login?callbackUrl=%2Fprofile` へリダイレクト |
-| member/sub_user/obog/admin | ページ表示、プロフィール編集可能 |
+| member/obog/admin | ページ表示、プロフィール編集可能 |
+| sub_user | フォームを出さず、本アカウントで登録・修正するよう案内する。会員向けのナビにも「プロフィール」を出さない（#341） |
 
 ## 操作
 
@@ -54,6 +56,7 @@ UI 刷新済みの画面です（[UI 設計方針](../../frontend/ui-design-poli
    - 未認証の場合：ログインページへリダイレクト
    - バックエンド `/api/v1/auth/me` より `app_role` を取得
    - `app_role` が member/sub_user/obog/admin でない場合：ログインページへリダイレクト
+   - `app_role` が sub_user の場合：プロフィールを取得せず、案内だけを表示
 
 2. **プロフィール表示**
    - 既存プロフィールがあれば取得して表示

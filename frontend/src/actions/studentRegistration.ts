@@ -87,7 +87,8 @@ const VERIFY_OTP_ERROR_MESSAGES: StatusMessages = {
 const SUBMIT_PROFILE_ERROR_MESSAGES: StatusMessages = {
   400: "メール認証が完了していません。認証コードを入力してください。",
   401: NOT_AUTHENTICATED_MESSAGE,
-  403: NOT_ELIGIBLE_MESSAGE,
+  // 登録済みの会員では、サブアカウントのときだけ 403 になる（#341）
+  403: `${NOT_ELIGIBLE_MESSAGE}サブアカウントでは学生情報を登録できません。`,
   422: "入力内容を確認してください。",
   default: "プロフィールの保存に失敗しました。時間をおいて再度お試しください。",
 };

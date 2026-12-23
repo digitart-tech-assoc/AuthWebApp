@@ -3,8 +3,9 @@
 import type { Metadata } from "next";
 import { createSupabaseServer } from "@/lib/supabase";
 import { getBackendAuthorizationHeader } from "@/lib/backendAuth";
-import { hasMemberPrivilege } from "@/lib/permissions";
+import { canEditStudentProfile, hasMemberPrivilege } from "@/lib/permissions";
 import { getStudentProfile } from "@/actions/studentRegistration";
+import { alertNeutral } from "@/components/site/siteStyles";
 import ProfileForm from "./_components/ProfileForm";
 import { redirect } from "next/navigation";
 
@@ -49,6 +50,17 @@ export default async function ProfilePage() {
   if (!hasMemberPrivilege(role)) {
     // not allowed
     redirect(`/login?callbackUrl=%2Fprofile`);
+  }
+
+  if (!canEditStudentProfile(role)) {
+    return (
+      <main className="mx-auto flex w-full max-w-6xl flex-col gap-7 px-6 pt-12 pb-18">
+        <h1 className="text-3xl leading-snug font-bold">プロフィール</h1>
+        <p className={alertNeutral}>
+          サブアカウントでは学生情報を登録できません。学生情報の登録・修正は、本アカウントでログインして行ってください。
+        </p>
+      </main>
+    );
   }
 
   // Fetch existing profile (may be null)

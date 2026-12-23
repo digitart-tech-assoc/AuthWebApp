@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hasMemberPrivilege, isAdmin, roleLabel } from "./permissions.ts";
+import { canEditStudentProfile, hasMemberPrivilege, isAdmin, roleLabel } from "./permissions.ts";
 
 test("管理者と判定するのは admin だけ", () => {
   assert.equal(isAdmin("admin"), true);
@@ -15,6 +15,15 @@ test("会員向け機能は member / sub_user / obog / admin が使える", () =
   }
   for (const role of ["pre_member", "none", "unknown", null, undefined]) {
     assert.equal(hasMemberPrivilege(role), false, String(role));
+  }
+});
+
+test("学生プロフィールは member / obog / admin が編集でき、sub_user は編集できない", () => {
+  for (const role of ["member", "obog", "admin"]) {
+    assert.equal(canEditStudentProfile(role), true, role);
+  }
+  for (const role of ["sub_user", "pre_member", "none", "unknown", null, undefined]) {
+    assert.equal(canEditStudentProfile(role), false, String(role));
   }
 });
 
