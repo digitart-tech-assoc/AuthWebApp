@@ -191,6 +191,17 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
     fetchMembers();
   }, [fetchMembers]);
 
+  // 同期はロールの割当を変えないため、メンバーの名前・アイコンと付与候補だけを取り直す。
+  // 割当まで置き換えると、保存していない割当の変更が消える
+  const refreshMemberProfiles = useCallback(async () => {
+    try {
+      const data = await fetchRoleMembers();
+      if (data.members) setAllMembers(data.members);
+    } catch (e) {
+      console.error("Failed to refresh members after sync", e);
+    }
+  }, []);
+
   const normalizedQuery = query.trim().toLowerCase();
   const filteredRoles = useMemo(() => {
     if (!normalizedQuery) return allRoles;
@@ -716,7 +727,7 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
       )}
 
       {/* Members management panel */}
-      <MembersPanel />
+      <MembersPanel onSynced={refreshMemberProfiles} />
 
       {/* Diff confirmation modal */}
       {showDiffModal && diffData && (

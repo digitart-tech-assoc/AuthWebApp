@@ -16,6 +16,7 @@ import {
 import { CircleAlert, Info } from "lucide-react";
 import { alertError, alertNeutral, panel, panelTitle } from "@/components/site/siteStyles";
 import { btnPrimary, btnSecondary } from "./roleStyles";
+import { syncAndNotify } from "./memberSync";
 
 /** 同期に失敗したときの文言（Backend のエラー文言は表示せず、固定文言を使う） */
 const SYNC_ERROR_MESSAGES: Record<SyncMembersFailureReason, string> = {
@@ -89,7 +90,12 @@ function MembershipDiffSummary({ diff }: { diff: MemberListResponse["diff"] }) {
 	);
 }
 
-export default function MembersPanel() {
+type Props = {
+	/** 同期に成功し、ロール一覧側のメンバー情報を取り直せるときに呼ぶ */
+	onSynced: () => void;
+};
+
+export default function MembersPanel({ onSynced }: Props) {
 	const router = useRouter();
 	const [loading, setLoading] = useState(false);
 	const [syncing, setSyncing] = useState(false);
@@ -122,7 +128,7 @@ export default function MembersPanel() {
 		try {
 			setSyncing(true);
 			setError(null);
-			const result = await syncMembers();
+			const result = await syncAndNotify(syncMembers, onSynced);
 			if (!result.ok) {
 				setError(SYNC_ERROR_MESSAGES[result.reason]);
 				return;
@@ -137,7 +143,7 @@ export default function MembersPanel() {
 		} finally {
 			setSyncing(false);
 		}
-	}, []);
+	}, [onSynced]);
 
 	if (loading) {
 		return <div className="p-4 text-sm text-slate-600">メンバーリストを読み込み中...</div>;
