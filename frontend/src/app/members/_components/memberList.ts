@@ -66,3 +66,12 @@ export function toCsv(members: PreMember[]): string {
   ]);
   return "\uFEFF" + [["Discord 名", "仮入会日", "入会費", "本入会"], ...lines].map((line) => line.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }
+
+/**
+ * CSV に書き出す人。選択した人を対象にし、何も選択していないときだけ絞り込んだ一覧の全員にする。
+ * 選択した人が清算などで絞り込みから外れたときは 0 件とし、意図しない全員の書き出しを防ぐ
+ */
+export function exportTargetsOf(filtered: PreMember[], selectedIds: ReadonlySet<string>): PreMember[] {
+  if (selectedIds.size === 0) return filtered;
+  return filtered.filter((member) => selectedIds.has(member.discord_id));
+}
