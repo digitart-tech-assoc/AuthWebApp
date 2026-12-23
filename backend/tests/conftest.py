@@ -16,7 +16,8 @@ def reset_rate_limiters():
 	"""レート制限のカウントはモジュール変数に残るため、テストごとに消す"""
 	limiters = [
 		student._otp_send_limiter, join._request_limiter, join._relaxed_request_limiter, contact._contact_limiter,
-		roles._self_create_limiter,
+		roles._self_create_limiter, student._otp_verify_limiter,
+		join._verify_limiter, join._relaxed_verify_limiter, join._verify_per_request_limiter,
 	]
 	for limiter in limiters:
 		limiter.reset()

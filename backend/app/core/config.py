@@ -50,6 +50,11 @@ JOIN_REQUEST_RATE_WINDOW_SECONDS: int = 600
 # 大学のネットワークからの入会申請の上限。学内 Wi-Fi は多くの利用者が同じグローバル IP を共有するため大幅に緩める
 JOIN_REQUEST_RELAXED_RATE_LIMIT: int = 50
 RATE_LIMIT_RELAXED_NETWORKS: tuple[str, ...] = ("133.2.0.0/16",)
+# OTP 検証: 並行リクエストによるコネクションプールの枯渇を防ぐ（#126）。窓は送信と同じ秒数。
+# 送信できる回数だけコードを取り直し、毎回「試行回数の上限 + 上限に達した応答の 1 回」まで入力しても超えない値にする
+OTP_VERIFY_RATE_LIMIT: int = OTP_SEND_RATE_LIMIT * (OTP_MAX_ATTEMPTS + 1)
+JOIN_VERIFY_RATE_LIMIT: int = JOIN_REQUEST_RATE_LIMIT * (OTP_MAX_ATTEMPTS + 1)
+JOIN_VERIFY_RELAXED_RATE_LIMIT: int = JOIN_REQUEST_RELAXED_RATE_LIMIT * (OTP_MAX_ATTEMPTS + 1)
 # お問い合わせ送信（Discord チャンネルへの投稿）: IP ごとに窓の秒数あたり最大回数
 CONTACT_RATE_LIMIT: int = 5
 CONTACT_RATE_WINDOW_SECONDS: int = 3600

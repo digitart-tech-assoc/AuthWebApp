@@ -98,7 +98,8 @@ async def test_join_verify_does_not_put_stored_name_in_invite_email(monkeypatch)
 	monkeypatch.setattr(join_api, "BrevoClient", lambda: make_client(captured))
 
 	response = await join_api.verify_otp(
-		join_api.JoinVerifyRequest(join_request_id="request-id", otp_code="000000")
+		join_api.JoinVerifyRequest(join_request_id="request-id", otp_code="000000"),
+		make_request(),
 	)
 
 	assert response.discord_invite_url == "https://discord.gg/invite-code"
