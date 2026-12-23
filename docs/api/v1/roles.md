@@ -48,7 +48,7 @@ DB のマニフェスト（`role_manifests`）を Desired State として読み�
 | `ok` | `errors` が空のとき `true` |
 | `guild_id` | 対象のギルド ID |
 | `updated` | 定義を更新したロールの数（変更がないロールは数えない） |
-| `created` | Discord に新しく作成したロールの数 |
+| `created` | Discord に新しく作成したロールの数（Discord で消えていたため作り直したロールを含む） |
 | `deleted` | マニフェストにないため Discord から削除したロールの数（managed ロールと `@everyone` は削除しない） |
 | `reordered` | 並び順が変わったロールの数。push 前の Discord の並び順と比べ、ほかのロールとの相対的な順序が変わったロールを数える（1 件を別の位置へ移動した場合は、ほかのロールの `position` の値が変わっても `1`）。今回作成したロールは `created` で数えるため含めない。並び替えのリクエストは変更の有無にかかわらず毎回送る。並び替えに失敗した場合は `0` |
 | `skipped_managed` | managed ロールまたは `@everyone` のため更新しなかったロールの数 |
@@ -69,11 +69,13 @@ DB のマニフェスト（`role_manifests`）を Desired State として読み�
 
 * 文面は `backend/app/core/constants.py` の `ROLE_CREATED_MESSAGE` で定義します。Embed は使わず、通常のメッセージとして投稿します。
 * 作成したロールをメンションします。@silent と同じフラグ（`SUPPRESS_NOTIFICATIONS`）を付けるため、プッシュ通知・デスクトップ通知は出ません。割り当ての反映後に投稿するため、作成と同時に付与されたメンバーはメンションの対象になります。
-* push で対象になるのは、メンバーが自分で付けられるロール（`is_restricted: false` かつ予約カテゴリ以外のカテゴリにあり、`permissions` が `0`）だけです。複数作成した場合は 1 通にまとめます（50 個を超える分は次のメッセージに分けます）。
+* push で対象になるのは、メンバーが自分で付けられるロール（`is_restricted: false` かつ予約カテゴリ以外のカテゴリにあり、`permissions` が `0`）だけです。Discord で消えていたため作り直したロールは、新規ロールではないため通知しません。複数作成した場合は 1 通にまとめます（50 個を超える分は次のメッセージに分けます）。
 * `ROLE_NOTIFY_CHANNEL_ID` が未設定の場合は投稿しません。投稿に失敗した場合は警告ログだけを残し、レスポンス（`ok`・`errors` を含む）は変えません。
 
 ### Discord への反映方式
 * **ロール定義**: マニフェストにないロールの削除を先に行い、そのあとでロールの作成・更新を行います（#235）。ロール数が Discord の上限ちょうどのときに、1 つ削除して 1 つ追加する保存を、削除前の作成が上限（`30005`）で失敗せずに反映するためです。
+  * マニフェストにあって Discord にないロールは作成し、DB のロール ID（`role_manifests` / `role_member_assignments`）を作成したロールの ID に置き換えます。仮 ID（`draft-…`）の新規ロールも、Discord で直接削除されたロールも同じです。同じ push の中で並び替えと割り当ても反映するため、作り直したロールは元のメンバーに付きます（#322）。
+  * 会員種別のロール（`ADMIN_ROLE_IDS` / `MEMBER_ROLE_IDS` / `OBOG_ROLE_IDS` / `SUB_USER_ROLE_IDS` / `PRE_MEMBER_ROLE_ID` で指定したロール）が Discord にない場合は作り直しません。作り直すと環境変数の ID と一致しなくなるためです。`errors` に `Failed to create role <role_id> (membership role is missing in Discord; restore it and update the role ID settings)` が入り、`ok` は `false` になります。Discord でロールを作り直し、環境変数と DB のロール ID を新しい ID に更新してください。DB にないロールは push で削除されるため、更新が終わるまで push しないでください。
 * **メンバーのロール割り当て**: DB の割り当てと Discord 上の現在のロールの差分をメンバーごとにまとめて反映します。
   * 各メンバーへの反映の直前に、そのメンバーの DB の割り当てを読み直して差分を計算し直します。push の途中で self-batch などにより変わった割り当てを、開始時の DB の情報で巻き戻さないためです。読み直したあと反映するまでの短い間に割り当てが変わった場合は、巻き戻ることがあります。
   * 差分が 1 件だけのメンバーは、ほかのロールに触れない `PUT` / `DELETE /guilds/{guild_id}/members/{user_id}/roles/{role_id}` で反映します。

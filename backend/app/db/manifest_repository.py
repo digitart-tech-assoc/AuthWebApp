@@ -273,7 +273,7 @@ def replace_manifest(
 
 
 def update_role_id(old_id: str, new_id: str, audit: AuditContext | None = None) -> None:
-	"""PushでDiscord側に作成されたロールの、DB上の仮IDを正規のDiscord IDに更新する。
+	"""PushでDiscord側に作成されたロールの、DB上のID（仮ID、またはDiscordで削除された古いID）を正規のDiscord IDに更新する。
 
 	audit を渡すと、置き換えを1行（割り当ての置き換えも含む）で記録する。記録に失敗したら置き換えも失敗させる。
 	"""

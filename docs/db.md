@@ -97,7 +97,7 @@ CREATE INDEX idx_role_audit_logs_occurred_at ON role_audit_logs (occurred_at DES
 | | `member_roles` | `target_id` = Discord ユーザー ID（メンバー単位で見たロールの付け外し。push・self-batch・入会・pre-member 登録・本会員の承認（`member/add`）・保守用スクリプトで使う） |
 | | `membership` | `target_id` = Discord ユーザー ID（`user_memberships` の会員種別の追加・削除。マニフェスト保存・保守用スクリプトで使う） |
 | `action` | `create` / `update` / `delete` | 作成・更新・削除 |
-| | `rename_id` | 仮 ID（`draft-…`）を正式な ID に置き換え |
+| | `rename_id` | 仮 ID（`draft-…`）、または Discord で削除されたロールの古い ID を、push で作成したロールの ID に置き換え（#322） |
 | | `reorder` | 並び順の変更 |
 | | `rollback` | self-batch・self-create の DB 更新に失敗したため、Discord の変更を元に戻した（self-create では、作成したロールの削除と作成者への付与の取り消し） |
 
@@ -122,7 +122,7 @@ CREATE INDEX idx_role_audit_logs_occurred_at ON role_audit_logs (occurred_at DES
 #### 記録のタイミングと失敗時の動作
 - **DB への変更（`system = 'db'`）:** 変更と同じトランザクションで記録します。記録に失敗したら、その変更も失敗します。
   - 例外: `POST /api/v1/student/otp/verify` は、割り当ての更新（と記録）に失敗しても OTP 検証は成功として返します（従来どおり）。
-  - `rename_id` の記録に失敗すると、DB のロールは `draft-…` のまま残ります。次の push でロールが作り直され、前回作ったロール（DB にないロール）は削除されます。前回作ったロールの ID は、Discord 側の `create` の行から追えます。
+  - `rename_id` の記録に失敗すると、DB のロールは元の ID（`draft-…` または古い ID）のまま残ります。次の push でロールが作り直され、前回作ったロール（DB にないロール）は削除されます。前回作ったロールの ID は、Discord 側の `create` の行から追えます。
 - **Discord への変更（`system = 'discord'`）:** Discord API の呼び出しが成功するたびに、その場で記録します。記録に失敗しても元の処理は続け、Backend のログにエラーを出します。
 
 #### 確認用の SQL
