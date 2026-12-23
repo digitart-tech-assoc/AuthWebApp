@@ -3,7 +3,7 @@
 import StudentProfileForm from "@/components/forms/StudentProfileForm";
 import PrivacyConsentNotice from "@/components/site/PrivacyConsentNotice";
 import { panel, panelTitle } from "@/components/site/siteStyles";
-import { submitStudentProfile } from "@/actions/studentRegistration";
+import { updateStudentProfile } from "@/actions/studentRegistration";
 import { DisplayableError } from "@/lib/errorMessages";
 import type { StudentProfile } from "@/types/join";
 
@@ -13,7 +13,7 @@ interface Props {
 
 export default function ProfileForm({ initial }: Props) {
   const handleSubmit = async (data: StudentProfile) => {
-    const result = await submitStudentProfile(data);
+    const result = await updateStudentProfile(data);
     if (!result.ok) {
       throw new DisplayableError(result.error);
     }

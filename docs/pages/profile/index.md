@@ -66,7 +66,7 @@ UI 刷新済みの画面です（[UI 設計方針](../../frontend/ui-design-poli
    - フォーム入力フィールドで編集
    - 保存ボタン直上にプライバシーポリシー同意文面（`PrivacyConsentNotice`、`action="保存"`、`/privacy` を別タブで開くリンク付き）を表示
    - 保存ボタン クリック
-   - `ProfileForm` コンポーネントがバックエンド へ POST/PUT 送信
+   - `ProfileForm` コンポーネントが Server Action `updateStudentProfile` で `POST /api/v1/student/profile` へ送信（403 のときは、サブアカウントでは登録できないことを表示）
 
 ## 仕様API
 
