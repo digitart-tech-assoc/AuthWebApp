@@ -319,6 +319,7 @@ Discord のギルドメンバーを取り込み、admin の会員種別を Disco
 
 Bot が操作できないロール（Bot の最上位ロール以上の位置にあるロールと managed ロール。上の表の ③）は、割当（`role_member_assignments`）を Discord に合わせて差分で更新します（#239）。これらは push で反映しないため、同期しないと Discord で直接付け外しした結果とずれたままになるためです。
 * 対象は `role_manifests` に登録済みのロールだけです。`@everyone` と仮 ID（`draft-…`）のロールは対象外です。
+* 会員種別のロール（member / sub垢 / OBOG / pre-member）は、Bot の最上位ロール以上の位置にあっても対象外です。`user_memberships` を正とするため（#251）、割当だけを Discord に合わせると両者が食い違います。該当するロールがあるときは警告ログを出すので、Discord で Bot のロールの位置を見直してください。
 * Bot が操作できるロールの割当は、Discord と違っていても変更しません（DB を正とし、push で反映します）。
 * `user_memberships` と同じトランザクションで更新し、実際に変わった割当だけを監査ログ（`operation = 'members_sync'`、`target_type = 'role_assignment'`）に記録します。
 * Bot メンバーの取得に失敗した場合など、Bot の最上位ロールを特定できないときは、割当を更新せずに警告ログを出します。`user_memberships` の同期は続けます。

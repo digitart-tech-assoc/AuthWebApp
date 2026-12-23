@@ -2,6 +2,7 @@
 
 - Bot より上のロールと managed ロールの割当だけを、Discord に合わせる
 - Bot が操作できるロールは DB を正とし、Discord と違っていても変えない
+- 会員種別のロール（admin 以外）は user_memberships を正とし、Bot より上にあっても変えない
 - Bot の最上位ロールが分からないときは割当に触れず、user_memberships の同期は続ける
 """
 from __future__ import annotations
@@ -99,6 +100,45 @@ async def test_does_not_change_roles_bot_can_manage(db):
 	assert db.members_of(GAME) == {"2"}
 	assert db.members_of(MEMBER) == {"2"}
 	assert not {GAME, MEMBER, PRE} & set(result["assignment_sync"]["role_ids"])
+
+
+@pytest.mark.asyncio
+async def test_does_not_change_membership_roles_above_bot(db, monkeypatch, caplog):
+	# Bot のロールが会員種別のロールより下に移動した状態。user_memberships は Discord に合わせないため、割当も変えない
+	obog, sub = "63", "64"
+	monkeypatch.setenv("OBOG_ROLE_IDS", obog)
+	monkeypatch.setenv("SUB_USER_ROLE_IDS", sub)
+	types = {MEMBER: "member", PRE: "pre_member", obog: "obog", sub: "sub_user"}
+	db.add_role(obog)
+	db.add_role(sub)
+	for i, (role_id, m_type) in enumerate(types.items()):
+		db.assign(role_id, f"2{i}")
+		db.add_membership(f"2{i}", m_type)
+	db.assign(ADMIN, "2")
+	memberships_before = {(d, t) for d, t in db.memberships}
+	roles = [
+		_role(GUILD_ID, 0), _role(GAME, 1), _role(BOT, 2, managed=True),
+		*(_role(role_id, 3 + i) for i, role_id in enumerate(types)), _role(ADMIN, 9),
+	]
+
+	with caplog.at_level(logging.WARNING, logger=roles_api.logger.name):
+		result = await _sync({"3": [*types], "1": [ADMIN]}, roles=roles)
+
+	for i, role_id in enumerate(types):
+		assert db.members_of(role_id) == {f"2{i}"}
+	assert {(d, t) for d, t in db.memberships if t != "admin"} == memberships_before
+	# admin は Discord を正とするため、今までどおり合わせる
+	assert db.members_of(ADMIN) == {"1"}
+	assert result["assignment_sync"]["role_ids"] == sorted([ADMIN, BOT])
+	assert "skipped assignments of membership roles" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_does_not_warn_when_bot_can_manage_membership_roles(db, caplog):
+	with caplog.at_level(logging.WARNING, logger=roles_api.logger.name):
+		await _sync({"1": [ADMIN]})
+
+	assert "skipped assignments of membership roles" not in caplog.text
 
 
 @pytest.mark.asyncio

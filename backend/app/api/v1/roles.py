@@ -59,6 +59,7 @@ from app.db.manifest_repository import (
 	insert_member_created_role,
 	normalize_role_name,
 )
+from app.db.membership_assignment_repository import save_managed_role_types
 from app.db.repository import (
 	batch_update_user_roles,
 	fetch_guild_members,
@@ -765,6 +766,8 @@ async def _discord_managed_assignments(
 
 	これらは Discord で直接付け外しし、push で反映しないため、Discord を正として DB に取り込む。
 	Bot が操作できるロールは DB を正とするため含めない。@everyone も含めない。
+	admin 以外の会員種別のロールは user_memberships を正とするため（#251）、Bot が操作できない位置にあっても含めない。
+	割当だけを Discord に合わせると user_memberships と食い違うので、警告ログを出して Bot のロールの位置の見直しを促す。
 	Bot の最上位ロールを特定できない場合は None を返す（全ロールが「操作できない」扱いになり、
 	DB を正とするロールまで上書きしてしまうため）。
 	"""
@@ -777,10 +780,14 @@ async def _discord_managed_assignments(
 		logger.warning("sync_members: skipped role assignments because the bot's highest role could not be determined")
 		return None
 	manageable = _manageable_role_ids(roles, bot_member)
-	assignments: dict[str, list[str]] = {
-		role["role_id"]: [] for role in roles
-		if role["role_id"] not in manageable and role["role_id"] != DISCORD_GUILD_ID
-	}
+	unmanageable = {role["role_id"] for role in roles} - manageable - {DISCORD_GUILD_ID}
+	membership_ids = unmanageable & save_managed_role_types().keys()
+	if membership_ids:
+		logger.warning(
+			"sync_members: skipped assignments of membership roles the bot cannot manage: %s (check the bot role position)",
+			", ".join(sorted(membership_ids)),
+		)
+	assignments: dict[str, list[str]] = {role_id: [] for role_id in unmanageable - membership_ids}
 	for member in guild_members:
 		for role_id in member.get("role_ids", []):
 			if role_id in assignments:
