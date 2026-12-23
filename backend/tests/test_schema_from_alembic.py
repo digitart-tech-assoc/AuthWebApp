@@ -82,15 +82,67 @@ CREATE VIEW v_users_with_app_role AS
 	SELECT u.id, u.user_id, u.discord_id, 'none'::TEXT AS app_role, u.created_at, u.updated_at FROM users u;
 """
 
+# 本番の構造（2026-12-23 に確認）のうち、0007 までの Alembic と異なるもの。
+# 構造は 0007 相当だが、alembic_version は 0003 のままで、Alembic にない旧テーブルも残っている
+PRODUCTION_DIFFERENCES = """
+ALTER TABLE role_categories
+	ALTER display_order DROP NOT NULL, ALTER is_collapsed DROP NOT NULL, ADD permissions BIGINT DEFAULT 0,
+	ADD is_restricted BOOLEAN NOT NULL DEFAULT TRUE, ADD created_at TIMESTAMPTZ DEFAULT now();
+ALTER TABLE role_manifests
+	ALTER color DROP NOT NULL, ALTER hoist DROP NOT NULL, ALTER mentionable DROP NOT NULL, ALTER permissions DROP NOT NULL,
+	ALTER is_managed_by_app DROP NOT NULL, ALTER updated_at DROP NOT NULL, ADD is_our_bot BOOLEAN DEFAULT FALSE;
+CREATE INDEX idx_role_manifests_category ON role_manifests (category_id);
+CREATE TABLE users (
+	id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::TEXT, user_id TEXT UNIQUE NOT NULL, discord_id TEXT UNIQUE,
+	created_at TIMESTAMPTZ DEFAULT now(), updated_at TIMESTAMPTZ DEFAULT now()
+);
+CREATE INDEX idx_users_user_id ON users (user_id);
+CREATE TABLE paid_invitations (
+	id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::TEXT, discord_id TEXT UNIQUE NOT NULL, user_id TEXT, note TEXT,
+	expires_at TIMESTAMPTZ, assigned_by TEXT NOT NULL, assigned_at TIMESTAMPTZ DEFAULT now(), created_at TIMESTAMPTZ DEFAULT now()
+);
+CREATE TABLE guild_members (
+	user_id TEXT PRIMARY KEY, username TEXT NOT NULL, display_name TEXT, avatar TEXT, updated_at TIMESTAMPTZ DEFAULT now()
+);
+CREATE TABLE user_memberships (
+	discord_id TEXT NOT NULL,
+	membership_type TEXT NOT NULL CHECK (membership_type IN ('member', 'admin', 'pre_member', 'obog', 'sub_user')),
+	assigned_by TEXT, assigned_at TIMESTAMPTZ DEFAULT now(), created_at TIMESTAMPTZ DEFAULT now(),
+	PRIMARY KEY (discord_id, membership_type)
+);
+CREATE INDEX idx_user_memberships_discord_id ON user_memberships (discord_id);
+CREATE INDEX idx_user_memberships_membership_type ON user_memberships (membership_type);
+CREATE TABLE role_member_assignments (role_id TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (role_id, user_id));
+CREATE TABLE role_assignments (
+	user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+	role_id TEXT NOT NULL REFERENCES role_manifests(role_id) ON DELETE CASCADE,
+	assigned_by TEXT, assigned_at TIMESTAMPTZ DEFAULT now(), source TEXT DEFAULT 'self', PRIMARY KEY (user_id, role_id)
+);
+CREATE VIEW v_users_with_app_role WITH (security_invoker = on) AS
+	SELECT u.id, u.user_id, u.discord_id,
+		CASE WHEN EXISTS (SELECT 1 FROM user_memberships WHERE discord_id = u.discord_id AND membership_type = 'member')
+			THEN 'member' ELSE 'none' END AS app_role,
+		u.created_at, u.updated_at
+	FROM users u;
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE paid_invitations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE guild_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE user_memberships ENABLE ROW LEVEL SECURITY;
+ALTER TABLE role_member_assignments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE role_assignments ENABLE ROW LEVEL SECURITY;
+UPDATE alembic_version SET version_num = '0003_add_student_registration';
+"""
+
 SAMPLE_ROWS = """
 INSERT INTO role_categories (id, name, permissions, is_restricted) VALUES ('c1', '学年', 8, FALSE);
 INSERT INTO role_manifests (role_id, name, position, category_id, is_our_bot) VALUES ('r1', 'role', 1, 'c1', TRUE);
 INSERT INTO users (user_id, discord_id) VALUES ('u1', '100');
 INSERT INTO guild_members (user_id, username) VALUES ('100', 'sample');
 INSERT INTO user_memberships (discord_id, membership_type) VALUES ('100', 'sub_user');
-INSERT INTO paid_invitations (discord_id) VALUES ('100');
+INSERT INTO paid_invitations (discord_id, assigned_by) VALUES ('100', 'sample');
 INSERT INTO role_member_assignments VALUES ('r1', '100');
 """
+VIEW_DEFINITION = "SELECT pg_get_viewdef('v_users_with_app_role'::regclass)"
 SAMPLE_TABLES = [
 	"role_categories", "role_manifests", "users", "guild_members",
 	"user_memberships", "paid_invitations", "role_member_assignments",
@@ -258,12 +310,10 @@ def test_view_resolves_app_role(migrated_db_url, memberships, expected):
 
 
 def test_existing_db_keeps_data_and_matches_fresh_db(db_url, migrated_db_url):
-	"""init_db() で作られたテーブルがある DB（本番の想定）に適用しても、失敗せずデータが変わらない"""
+	"""init_db() で作られたテーブルがある DBに適用しても、失敗せずデータが変わらない"""
 	_alembic(db_url, "upgrade", "0009_member_survey_answers")
 	_query(db_url, LEGACY_INIT_DB + SAMPLE_ROWS)
 	rows = _rows(db_url, SAMPLE_TABLES)
-	view_sql = "SELECT pg_get_viewdef('v_users_with_app_role'::regclass)"
-	view = _query(db_url, view_sql)
 
 	_alembic(db_url, "upgrade", "head")
 
@@ -271,8 +321,25 @@ def test_existing_db_keeps_data_and_matches_fresh_db(db_url, migrated_db_url):
 	assert _columns(db_url) == _columns(migrated_db_url)
 	assert _constraints_and_indexes(db_url) == _constraints_and_indexes(migrated_db_url)
 	assert _tables_without_rls(db_url) == []
-	# 既存のビューは、定義を変えずに security_invoker だけを付ける
-	assert _query(db_url, view_sql) == view
+	assert _query(db_url, VIEW_DEFINITION) == _query(migrated_db_url, VIEW_DEFINITION)
+	assert _view_options(db_url) == ["security_invoker=on"]
+
+
+def test_production_structure_can_be_upgraded_after_stamp(db_url, migrated_db_url):
+	"""本番と同じ構造に docs/backend.md の手順（stamp 0007 → upgrade head）で適用しても、失敗せずデータが変わらない"""
+	tables = [*SAMPLE_TABLES, "role_assignments"]
+	_alembic(db_url, "upgrade", "0007_add_role_audit_logs")
+	_query(db_url, PRODUCTION_DIFFERENCES + SAMPLE_ROWS + "INSERT INTO role_assignments (user_id, role_id) VALUES ('u1', 'r1');")
+	rows = _rows(db_url, tables)
+
+	_alembic(db_url, "stamp", "0007_add_role_audit_logs")
+	_alembic(db_url, "upgrade", "head")
+
+	assert _rows(db_url, tables) == rows
+	missing = {row[:2] for row in _columns(migrated_db_url)} - {row[:2] for row in _columns(db_url)}
+	assert missing == set()
+	assert _tables_without_rls(db_url) == []
+	assert _query(db_url, VIEW_DEFINITION) == _query(migrated_db_url, VIEW_DEFINITION)
 	assert _view_options(db_url) == ["security_invoker=on"]
 
 

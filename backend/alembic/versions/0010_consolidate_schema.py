@@ -8,8 +8,8 @@ Create Date: 2026-12-23
 空の DB に `alembic upgrade head` を実行するだけで Backend が動くようにする。
 
 本番などにはすでに存在するため、次の方針で書く。
-- ない場合だけ作る。既存の行・列・ビューの定義は変えない
-- 例外は、init_db() と同じ user_memberships の外部キーの削除、RLS の有効化、ビューの security_invoker の指定
+- テーブル・列・索引は、ない場合だけ作る。既存の行と列は変えない
+- 既存のものを変えるのは、ビューの定義の置き換え、RLS の有効化、user_memberships の古い外部キーの削除だけ
 
 downgrade では何もしない。この migration が作ったものか、元からあったものかを見分けられず、
 消すと本番に元からあるテーブルとデータを失うため。upgrade は何度適用しても失敗しない。
@@ -77,33 +77,30 @@ CREATE_TABLES = {
     """,
 }
 
-# 既存のビューは権限判定に使われているため、定義を置き換えない（なければ作る）
-CREATE_VIEW_IF_MISSING = """
-DO $$
-BEGIN
-    IF to_regclass('v_users_with_app_role') IS NULL THEN
-        CREATE VIEW v_users_with_app_role
-        WITH (security_invoker = on) AS
-        SELECT
-            u.id,
-            u.user_id,
-            u.discord_id,
-            CASE
-                WHEN EXISTS (SELECT 1 FROM user_memberships WHERE discord_id = u.discord_id AND membership_type = 'admin')
-                    THEN 'admin'
-                WHEN EXISTS (SELECT 1 FROM user_memberships WHERE discord_id = u.discord_id AND membership_type IN ('member', 'sub_user'))
-                    THEN 'member'
-                WHEN EXISTS (SELECT 1 FROM user_memberships WHERE discord_id = u.discord_id AND membership_type = 'obog')
-                    THEN 'obog'
-                WHEN EXISTS (SELECT 1 FROM user_memberships WHERE discord_id = u.discord_id AND membership_type = 'pre_member')
-                    THEN 'pre_member'
-                ELSE 'none'
-            END AS app_role,
-            u.created_at,
-            u.updated_at
-        FROM users u;
-    END IF;
-END $$
+# 本番のビューは sub_user を member として扱わない古い定義だったため、既存のビューも置き換えて定義をそろえる
+# （アプリはこのビューを参照せず、user_memberships から直接 app_role を求める）。
+# ビューは既定で所有者権限で動き RLS を素通りする。CREATE OR REPLACE はオプションも上書きするため、security_invoker を必ず指定する
+CREATE_VIEW = """
+CREATE OR REPLACE VIEW v_users_with_app_role
+WITH (security_invoker = on) AS
+SELECT
+    u.id,
+    u.user_id,
+    u.discord_id,
+    CASE
+        WHEN EXISTS (SELECT 1 FROM user_memberships WHERE discord_id = u.discord_id AND membership_type = 'admin')
+            THEN 'admin'
+        WHEN EXISTS (SELECT 1 FROM user_memberships WHERE discord_id = u.discord_id AND membership_type IN ('member', 'sub_user'))
+            THEN 'member'
+        WHEN EXISTS (SELECT 1 FROM user_memberships WHERE discord_id = u.discord_id AND membership_type = 'obog')
+            THEN 'obog'
+        WHEN EXISTS (SELECT 1 FROM user_memberships WHERE discord_id = u.discord_id AND membership_type = 'pre_member')
+            THEN 'pre_member'
+        ELSE 'none'
+    END AS app_role,
+    u.created_at,
+    u.updated_at
+FROM users u
 """
 
 
@@ -122,9 +119,7 @@ def upgrade() -> None:
     op.execute("CREATE INDEX IF NOT EXISTS idx_user_memberships_discord_id ON user_memberships (discord_id)")
     op.execute("CREATE INDEX IF NOT EXISTS idx_user_memberships_membership_type ON user_memberships (membership_type)")
 
-    op.execute(CREATE_VIEW_IF_MISSING)
-    # ビューは既定で所有者権限で動き RLS を素通りするため、既存のビューにも指定する
-    op.execute("ALTER VIEW v_users_with_app_role SET (security_invoker = on)")
+    op.execute(CREATE_VIEW)
 
 
 def downgrade() -> None:
