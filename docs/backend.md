@@ -20,6 +20,7 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
 2. **認証・動的 RBAC 認可**:
    - Supabase Auth の JWT（RS256 / ES256 / HS256）を署名検証。
    - `v_users_with_app_role` ビューによるロール（`admin`, `member`, `obog`, `pre_member`, `none`）の動的判定。
+   - 権限の正は DB。JWT に `app_role` クレーム（ルート・`app_metadata`）が入っていても使わない（DB で外した権限が JWT の更新まで残るのを防ぐ。#269）。DB から取得できない場合は `none` として扱う。
    - 内部連携用 `SHARED_SECRET` によるベアラートークン認証。
 3. **入会・認証ロジック**:
    - ワンタイムパスワード（OTP）の生成、bcrypt ハッシュ化、試行回数制限（最大5回）、有効期限管理。

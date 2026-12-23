@@ -77,7 +77,8 @@ async def test_join_otp_limit_uses_thread_and_returns_429(monkeypatch):
 
 	with pytest.raises(HTTPException) as error:
 		await join_api.verify_otp(
-			join_api.JoinVerifyRequest(join_request_id="request-id", otp_code="000000")
+			join_api.JoinVerifyRequest(join_request_id="request-id", otp_code="000000"),
+			make_request(),
 		)
 
 	assert error.value.status_code == 429

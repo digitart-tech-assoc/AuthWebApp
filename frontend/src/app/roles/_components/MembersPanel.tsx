@@ -91,8 +91,8 @@ function MembershipDiffSummary({ diff }: { diff: MemberListResponse["diff"] }) {
 }
 
 type Props = {
-	/** 同期に成功し、ロール一覧側のメンバー情報を取り直せるときに呼ぶ */
-	onSynced: () => void;
+	/** 同期に成功し、ロール一覧側のメンバー情報を取り直せるときに、同期の結果を渡して呼ぶ */
+	onSynced: (data: MemberListResponse) => void;
 };
 
 export default function MembersPanel({ onSynced }: Props) {

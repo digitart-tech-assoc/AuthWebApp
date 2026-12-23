@@ -16,6 +16,8 @@ from app.core.config import (
 	JOIN_REQUEST_RATE_LIMIT,
 	JOIN_REQUEST_RATE_WINDOW_SECONDS,
 	JOIN_REQUEST_RELAXED_RATE_LIMIT,
+	JOIN_VERIFY_RATE_LIMIT,
+	JOIN_VERIFY_RELAXED_RATE_LIMIT,
 	RATE_LIMIT_RELAXED_NETWORKS,
 )
 from app.core.errors import log_exception_without_message
@@ -35,6 +37,10 @@ router = APIRouter(prefix="/api/v1/join", tags=["join"])
 # 大学のネットワークからは、同じ IP を多くの利用者が共有するため緩めた上限で別に数える
 _request_limiter = SlidingWindowRateLimiter(JOIN_REQUEST_RATE_LIMIT, JOIN_REQUEST_RATE_WINDOW_SECONDS)
 _relaxed_request_limiter = SlidingWindowRateLimiter(JOIN_REQUEST_RELAXED_RATE_LIMIT, JOIN_REQUEST_RATE_WINDOW_SECONDS)
+# OTP 検証の並行リクエストによるコネクションプールの枯渇を防ぐ（#126）。IP 単位と申請単位の両方で数える
+_verify_limiter = SlidingWindowRateLimiter(JOIN_VERIFY_RATE_LIMIT, JOIN_REQUEST_RATE_WINDOW_SECONDS)
+_relaxed_verify_limiter = SlidingWindowRateLimiter(JOIN_VERIFY_RELAXED_RATE_LIMIT, JOIN_REQUEST_RATE_WINDOW_SECONDS)
+_verify_per_request_limiter = SlidingWindowRateLimiter(JOIN_VERIFY_RATE_LIMIT, JOIN_REQUEST_RATE_WINDOW_SECONDS)
 _relaxed_networks = [ipaddress.ip_network(network) for network in RATE_LIMIT_RELAXED_NETWORKS]
 
 
@@ -181,13 +187,19 @@ async def request_otp(req: JoinRequestCreate, request: Request) -> JoinRequestRe
 
 
 @router.post("/verify", response_model=JoinVerifyResponse)
-async def verify_otp(req: JoinVerifyRequest) -> JoinVerifyResponse:
+async def verify_otp(req: JoinVerifyRequest, request: Request) -> JoinVerifyResponse:
 	"""OTP検証エンドポイント
 	
 	1. OTP コード検証（有効期限、試行回数、コード値）
 	2. 検証成功時: join_request status を "verified" に更新
 	3. Discord 招待 URL を生成（スタブ）
 	"""
+	client_ip = get_client_ip(request)
+	limiter = _relaxed_verify_limiter if is_in_networks(client_ip, _relaxed_networks) else _verify_limiter
+	# IP 単位を先に確認する。join_request_id は呼び出し側が自由に決められるため、記録するキーの数を IP の上限で抑える
+	await enforce_rate_limit(limiter, f"ip:{client_ip}", "join verify")
+	await enforce_rate_limit(_verify_per_request_limiter, f"join_request_id:{req.join_request_id}", "join verify")
+
 	try:
 		# OTP 検証
 		await asyncio.to_thread(

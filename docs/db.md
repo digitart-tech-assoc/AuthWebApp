@@ -88,16 +88,17 @@ CREATE INDEX idx_role_audit_logs_occurred_at ON role_audit_logs (occurred_at DES
 | | `student_profile` | `POST /api/v1/student/profile` |
 | | `pre_member_register` | `POST /api/v1/members/pre_member/register`（Bot からの内部呼び出し） |
 | | `member_add` | `POST /api/v1/members/member/add` |
+| | `members_sync` | `POST /api/v1/roles/members/sync`（Bot が操作できないロールの割当。#239） |
 | | `membership_backfill` | 保守用スクリプト `python -m app.scripts.fix_membership_assignments --apply`（[backend.md](backend.md) の「保守用スクリプト」） |
 | `system` | `db` | DB への変更 |
 | | `discord` | Discord への変更 |
 | `target_type` | `category` | `target_id` = カテゴリ ID |
 | | `role` | `target_id` = ロール ID（ロール定義の変更） |
-| | `role_assignment` | `target_id` = ロール ID（ロール単位で見た割り当ての変更。マニフェスト保存で使う） |
+| | `role_assignment` | `target_id` = ロール ID（ロール単位で見た割り当ての変更。マニフェスト保存・メンバーの同期で使う） |
 | | `member_roles` | `target_id` = Discord ユーザー ID（メンバー単位で見たロールの付け外し。push・self-batch・入会・pre-member 登録・本会員の承認（`member/add`）・保守用スクリプトで使う） |
 | | `membership` | `target_id` = Discord ユーザー ID（`user_memberships` の会員種別の追加・削除。マニフェスト保存・保守用スクリプトで使う） |
 | `action` | `create` / `update` / `delete` | 作成・更新・削除 |
-| | `rename_id` | 仮 ID（`draft-…`）を正式な ID に置き換え |
+| | `rename_id` | 仮 ID（`draft-…`）、または Discord で削除されたロールの古い ID を、push で作成したロールの ID に置き換え（#322） |
 | | `reorder` | 並び順の変更 |
 | | `rollback` | self-batch・self-create の DB 更新に失敗したため、Discord の変更を元に戻した（self-create では、作成したロールの削除と作成者への付与の取り消し） |
 
@@ -122,7 +123,7 @@ CREATE INDEX idx_role_audit_logs_occurred_at ON role_audit_logs (occurred_at DES
 #### 記録のタイミングと失敗時の動作
 - **DB への変更（`system = 'db'`）:** 変更と同じトランザクションで記録します。記録に失敗したら、その変更も失敗します。
   - 例外: `POST /api/v1/student/otp/verify` は、割り当ての更新（と記録）に失敗しても OTP 検証は成功として返します（従来どおり）。
-  - `rename_id` の記録に失敗すると、DB のロールは `draft-…` のまま残ります。次の push でロールが作り直され、前回作ったロール（DB にないロール）は削除されます。前回作ったロールの ID は、Discord 側の `create` の行から追えます。
+  - `rename_id` の記録に失敗すると、DB のロールは元の ID（`draft-…` または古い ID）のまま残ります。次の push でロールが作り直され、前回作ったロール（DB にないロール）は削除されます。前回作ったロールの ID は、Discord 側の `create` の行から追えます。
 - **Discord への変更（`system = 'discord'`）:** Discord API の呼び出しが成功するたびに、その場で記録します。記録に失敗しても元の処理は続け、Backend のログにエラーを出します。
 
 #### 確認用の SQL
@@ -404,7 +405,7 @@ CREATE TABLE pre_member_removal_log (
    - `student_profiles`（氏名、電話番号、学生番号、メールアドレス）、`join_requests`（氏名、メールアドレス）、`guild_members`（ユーザー名、表示名）、`member_survey_responses`（学生番号）などは個人情報（PII）です。ログ出力やエラーレスポンスに生値を含めないこと。
    - `discord_id` は個人情報として扱いません。個人情報の範囲とログ・エラーの出力規約の詳細は [logging-and-errors.md](./logging-and-errors.md) を参照してください。
 2. **権限判定の原則**:
-   - アプリケーション側の権限判定は `v_users_with_app_role` ビューを参照して行います（テーブル直接操作による不整合を防ぐため）。
+   - アプリケーション側の権限判定は `v_users_with_app_role` ビューを参照して行います（テーブル直接操作による不整合を防ぐため）。JWT の `app_role` クレームは使いません（#269）。
 3. **ロール優先度（Position）**:
    - `role_manifests.position` は Discord のロール階層順序と連動します。Bot による差分同期時に利用されます。
 4. **マイグレーション運用**:

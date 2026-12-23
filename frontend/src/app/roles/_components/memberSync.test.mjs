@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { syncAndNotify } from "./memberSync.ts";
+import { replaceSyncedAssignments, syncAndNotify } from "./memberSync.ts";
 
 /** 同期の結果を渡して実行し、知らせた回数と戻り値を返す */
 async function run(result) {
@@ -39,4 +39,27 @@ test("同期に失敗したら知らせない", async () => {
     ),
   );
   assert.equal(notified, 0);
+});
+
+test("同期の結果を、ロール一覧側へ渡す", async () => {
+  const data = { operator_is_admin: true, assignment_sync: { role_ids: ["admin"], added: 0, removed: 1 } };
+  let received;
+  await syncAndNotify(
+    async () => ({ ok: true, data }),
+    (value) => {
+      received = value;
+    },
+  );
+  assert.equal(received, data);
+});
+
+test("同期したロールの割当だけを置き換え、保存していない変更は残す", () => {
+  const current = { admin: ["1", "2"], bot: ["9"], game: ["1", "unsaved"] };
+  const fetched = { admin: ["2"], game: ["1"], other: ["5"] };
+
+  const next = replaceSyncedAssignments(current, fetched, ["admin", "bot"]);
+
+  // 全員が外れたロールは、取り直した割当に含まれない
+  assert.deepEqual(next, { admin: ["2"], bot: [], game: ["1", "unsaved"] });
+  assert.deepEqual(current.admin, ["1", "2"]);
 });

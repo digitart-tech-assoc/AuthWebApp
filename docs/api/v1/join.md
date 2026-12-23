@@ -113,6 +113,7 @@ Backend（`app/services/provisional_survey.py` の `sanitize_join_metadata`）�
 メールで受信した 6 桁の OTP コードを検証し、認証が成功した場合はサークルの Discord サーバーへの招待リンクを返却します。
 
 * **認可レベル**: `Public`（未認証でアクセス可能）
+* **レート制限**: クライアント IP ごとに 30 回 / 10 分（大学のネットワーク `133.2.0.0/16` からは 300 回 / 10 分）、かつ `join_request_id` ごとに 30 回 / 10 分（[README](../README.md#レート制限)）。
 * **リクエストボディ**:
 ```json
 {
@@ -138,4 +139,6 @@ Backend（`app/services/provisional_survey.py` の `sanitize_join_metadata`）�
   * コードの有効期限（15分）が切れている。
   * 未検証の OTP が存在しない。
 * `409 Conflict`: 同じ OTP の検証が同時に行われており、行ロック（`SELECT ... FOR UPDATE`）の待ち時間が上限（`OTP_LOCK_TIMEOUT_MS` = 3 秒）を超えた場合。試行回数は消費しない。`detail` は `"同じ認証コードの確認が同時に行われています。しばらく待ってから再度お試しください。"`。
-* `429 Too Many Requests`: 試行回数上限（`attempt_count >= 5`）に達している場合（`"Maximum OTP attempts exceeded"`）。5 回目の誤入力の時点でコードは失効する。
+* `429 Too Many Requests`: 次のいずれかの場合。
+  * 試行回数上限（`attempt_count >= 5`）に達している（`"Maximum OTP attempts exceeded"`）。5 回目の誤入力の時点でコードは失効する。
+  * レート制限の上限に達した（`"Too many requests. Please try again later."`）。OTP の照合（試行回数の消費）は行わない。`Retry-After` ヘッダーに待ち秒数が入る。

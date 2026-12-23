@@ -12,6 +12,7 @@ import {
 import { useCategoryDnd } from "./useCategoryDnd";
 import RoleList from "./RoleList";
 import MembersPanel from "./MembersPanel";
+import { replaceSyncedAssignments } from "./memberSync";
 import PermissionEditorPanel from "./PermissionEditor";
 import NewRoleModal from "./NewRoleModal";
 import RoleMemberModal from "./RoleMemberModal";
@@ -33,6 +34,7 @@ import {
 import StatusBanner, { type Status } from "./StatusBanner";
 import { choiceClass, inputClass } from "@/components/forms/FormField";
 import { isAdmin } from "@/lib/permissions";
+import type { MemberListResponse } from "@/actions/members";
 import type { Category, Role, Member } from "@/types/roles";
 
 /** Discord 送信（push）の結果件数。送信後のリロードでクエリパラメータから復元する */
@@ -191,12 +193,18 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
     fetchMembers();
   }, [fetchMembers]);
 
-  // 同期はロールの割当を変えないため、メンバーの名前・アイコンと付与候補だけを取り直す。
-  // 割当まで置き換えると、保存していない割当の変更が消える
-  const refreshMemberProfiles = useCallback(async () => {
+  // メンバーの名前・アイコンと付与候補を取り直す。割当は、同期で Discord に合わせたロール（Bot が操作できないロール）だけを
+  // 置き換える（#239）。すべて置き換えると、保存していない割当の変更が消える
+  const refreshAfterSync = useCallback(async (synced: MemberListResponse) => {
     try {
       const data = await fetchRoleMembers();
       if (data.members) setAllMembers(data.members);
+      const fetched = data.assignments;
+      const syncedRoleIds = synced.assignment_sync?.role_ids ?? [];
+      if (!fetched || syncedRoleIds.length === 0) return;
+      setMembersByRole((prev) => replaceSyncedAssignments(prev, fetched, syncedRoleIds));
+      setBaseMembersByRole((prev) => replaceSyncedAssignments(prev, fetched, syncedRoleIds));
+      initialAssignmentsRef.current = replaceSyncedAssignments(initialAssignmentsRef.current, fetched, syncedRoleIds);
     } catch (e) {
       console.error("Failed to refresh members after sync", e);
     }
@@ -727,7 +735,7 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
       )}
 
       {/* Members management panel */}
-      <MembersPanel onSynced={refreshMemberProfiles} />
+      <MembersPanel onSynced={refreshAfterSync} />
 
       {/* Diff confirmation modal */}
       {showDiffModal && diffData && (

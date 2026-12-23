@@ -20,6 +20,7 @@ from app.db.audit_repository import (
 	ACTION_REORDER,
 	ACTION_ROLLBACK,
 	ACTION_UPDATE,
+	OP_MEMBERS_SYNC,
 	OP_PUSH,
 	OP_SELF_BATCH,
 	OP_SELF_CREATE,
@@ -58,6 +59,7 @@ from app.db.manifest_repository import (
 	insert_member_created_role,
 	normalize_role_name,
 )
+from app.db.membership_assignment_repository import save_managed_role_types
 from app.db.repository import (
 	batch_update_user_roles,
 	fetch_guild_members,
@@ -101,6 +103,8 @@ _self_create_limiter = SlidingWindowRateLimiter(ROLE_SELF_CREATE_RATE_LIMIT, ROL
 
 # Push の errors で、Discord のロール数の上限によるロール作成の失敗を表す文言
 PUSH_ERROR_ROLE_LIMIT_REACHED = "Discord guild role limit reached"
+# Push の errors で、Discord にない会員種別のロールを作り直さなかったことを表す文言（#322）
+PUSH_ERROR_MEMBERSHIP_ROLE_MISSING = "membership role is missing in Discord; restore it and update the role ID settings"
 
 
 def _is_role_limit_error(exc: BaseException) -> bool:
@@ -158,7 +162,11 @@ async def _sync_role_definitions(
 	"""ロール定義の同期（Delete → Create / Update）
 
 	Discord のロールを変更するたびに、その場で監査ログに記録する（記録に失敗しても続行する）。
+	DB にあって Discord にないロールは作成し、DB の ID を作成したロールの ID に置き換える（仮 ID のロールも、
+	Discord で直接削除されたロールも同じ）。置き換えないと、次の push で作成したロールを削除してまた作り直す（#322）。
+	会員種別のロール（環境変数で ID を指定するもの）は作り直さず、errors に入れる。作り直すと環境変数の ID と一致しなくなるため。
 	"""
+	membership_ids = {role_id for ids in membership_role_ids().values() for role_id in ids}
 	actual_by_id = {role["role_id"]: role for role in actual_roles}
 	desired_by_id = {role["role_id"]: role for role in desired_roles}
 
@@ -195,6 +203,10 @@ async def _sync_role_definitions(
 		role_id = role["role_id"]
 		actual = actual_by_id.get(role_id)
 		if actual is None:
+			if role_id in membership_ids:
+				logger.error("Discord role push: membership role %s is missing in Discord; not recreated", role_id)
+				errors.append(f"Failed to create role {role_id} ({PUSH_ERROR_MEMBERSHIP_ROLE_MISSING})")
+				continue
 			try:
 				new_role_discord = await create_guild_role(
 					DISCORD_GUILD_ID, token, build_role_create_payload(role), wait_for_bucket_reset=True
@@ -205,12 +217,11 @@ async def _sync_role_definitions(
 					SYSTEM_DISCORD, TARGET_ROLE, real_id, ACTION_CREATE,
 					None, {f: new_role_discord.get(f) for f in DISCORD_ROLE_AUDIT_FIELDS},
 				)])
-				if str(role_id).startswith("draft-"):
-					await asyncio.to_thread(update_role_id, role_id, real_id, audit)
-					desired_by_id[real_id] = role
-					role["role_id"] = real_id
-					actual_by_id[real_id] = new_role_discord
-					created_real_ids.add(real_id)
+				await asyncio.to_thread(update_role_id, role_id, real_id, audit)
+				desired_by_id[real_id] = role
+				role["role_id"] = real_id
+				actual_by_id[real_id] = new_role_discord
+				created_real_ids.add(real_id)
 			except Exception as exc:
 				# ロール数の上限による失敗は、画面で固定文言を出せるよう決まった文言にする（#235）
 				reason = PUSH_ERROR_ROLE_LIMIT_REACHED if _is_role_limit_error(exc) else describe_exception(exc)
@@ -644,11 +655,17 @@ async def push_roles_to_discord(
 		logger.exception("Discord role push: fetch guild roles failed")
 		raise HTTPException(status_code=502, detail="Failed to fetch roles from Discord") from exc
 
+	ids_before_sync = [str(r["role_id"]) for r in desired_roles]
 	(
 		updated, created, deleted, skipped_managed,
 		created_real_ids, deleted_role_ids, sync_errors,
 		actual_by_id, desired_by_id
 	) = await _sync_role_definitions(desired_roles, actual_roles, token, audit)
+	# Discord で消えていたため作り直したロール（新規ロールではないため、作成の通知の対象にしない）
+	recreated_ids = {
+		r["role_id"] for old_id, r in zip(ids_before_sync, desired_roles)
+		if r["role_id"] != old_id and not old_id.startswith("draft-")
+	}
 
 	reordered, reorder_errors = await _reorder_roles(
 		desired_roles, actual_by_id, created_real_ids, token, audit
@@ -663,7 +680,7 @@ async def push_roles_to_discord(
 	await notify_roles_created(
 		[
 			r["role_id"] for r in desired_roles
-			if r["role_id"] in created_real_ids
+			if r["role_id"] in created_real_ids - recreated_ids
 			and r.get("category_id") in assignable_category_ids
 			and not int(r.get("permissions") or 0)
 		],
@@ -755,11 +772,53 @@ def _match_role_ids(roles: list[dict]) -> dict[str, Any]:
 	}
 
 
+async def _discord_managed_assignments(
+	roles: list[dict],
+	guild_members: list[dict],
+	token: str,
+) -> dict[str, list[str]] | None:
+	"""Bot が操作できないロール（Bot より上のロール・managed ロール）の、Discord 上の割当を返す（#239）。
+
+	これらは Discord で直接付け外しし、push で反映しないため、Discord を正として DB に取り込む。
+	Bot が操作できるロールは DB を正とするため含めない。@everyone も含めない。
+	admin 以外の会員種別のロールは user_memberships を正とするため（#251）、Bot が操作できない位置にあっても含めない。
+	割当だけを Discord に合わせると user_memberships と食い違うので、警告ログを出して Bot のロールの位置の見直しを促す。
+	Bot の最上位ロールを特定できない場合は None を返す（全ロールが「操作できない」扱いになり、
+	DB を正とするロールまで上書きしてしまうため）。
+	"""
+	try:
+		bot_member = await fetch_bot_guild_member(DISCORD_GUILD_ID, token)
+	except Exception as exc:
+		logger.warning("sync_members: failed to fetch the bot member (%s)", describe_exception(exc))
+		bot_member = None
+	if _bot_top_role_position(roles, bot_member) is None:
+		logger.warning("sync_members: skipped role assignments because the bot's highest role could not be determined")
+		return None
+	manageable = _manageable_role_ids(roles, bot_member)
+	unmanageable = {role["role_id"] for role in roles} - manageable - {DISCORD_GUILD_ID}
+	membership_ids = unmanageable & save_managed_role_types().keys()
+	if membership_ids:
+		logger.warning(
+			"sync_members: skipped assignments of membership roles the bot cannot manage: %s (check the bot role position)",
+			", ".join(sorted(membership_ids)),
+		)
+	assignments: dict[str, list[str]] = {role_id: [] for role_id in unmanageable - membership_ids}
+	for member in guild_members:
+		for role_id in member.get("role_ids", []):
+			if role_id in assignments:
+				assignments[role_id].append(member["user_id"])
+	return assignments
+
+
 @router.post("/members/sync")
-async def sync_members_from_discord(_principal: dict = Depends(require_admin)) -> dict:
+async def sync_members_from_discord(
+	_principal: dict = Depends(require_admin),
+	audit: AuditContext = Depends(get_audit_context),
+) -> dict:
 	"""Discord ギルドメンバーを guild_members に保存し、admin の user_memberships を差分同期する。
 
 	member / sub_user / obog / pre_member は書き込まず、Discord との差分（diff）を返すだけにする（#251）。
+	Bot が操作できないロールの割当（role_member_assignments）は、Discord に合わせて更新する（#239）。
 	同期の結果、操作者自身が admin でなくなったかを画面で示せるよう、operator_is_admin を返す（#210）。
 	"""
 	token = _get_token()
@@ -810,6 +869,8 @@ async def sync_members_from_discord(_principal: dict = Depends(require_admin)) -
 				if role_id in members_data:
 					members_data[role_id].append(m)
 
+		discord_managed_assignments = await _discord_managed_assignments(roles, guild_members, token)
+
 		logger.debug("Saving %d guild members metadata", len(guild_members))
 		await asyncio.to_thread(save_guild_members, guild_members)
 		
@@ -823,8 +884,9 @@ async def sync_members_from_discord(_principal: dict = Depends(require_admin)) -
 			pre_member_role_id,
 			members_data,
 			sub_user_role_ids,
+			discord_managed_assignments,
+			audit.with_operation(OP_MEMBERS_SYNC),
 		)
-		logger.debug("Sync result: %s", {key: len(rows) for key, rows in result.items()})
 
 		# 内部サービスの呼び出しなど、操作者の Discord ID がない場合は判定できないため None にする
 		operator_id = _principal.get("discord_id")
@@ -841,6 +903,7 @@ async def sync_members_from_discord(_principal: dict = Depends(require_admin)) -
 			"pre_member_list": result["pre_member_list"],
 			"obog_list": result["obog_list"],
 			"diff": result["diff"],
+			"assignment_sync": result["assignment_sync"],
 			"operator_is_admin": operator_is_admin,
 		}
 	except HTTPException:

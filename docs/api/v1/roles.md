@@ -2,7 +2,7 @@
 
 本ドキュメントは、Discord ロールの取得、Discord への同期（Push）、セルフロール付与・解除・作成、権限変更に関する API 仕様です。
 
-ロール定義とロール割り当ては DB（`role_manifests` / `role_member_assignments`）を Desired State とし、Discord への反映は Push で行います。Discord 側で直接変更した内容は、次回の Push で DB の状態に戻ります。ただし、下の表の ③（Bot が操作できないロール）は Push の対象外で、Discord で直接付け外しします。`POST /members/sync` で Discord から `user_memberships` に取り込むのは admin だけです。ほかの会員種別（①）は取り込まず、Discord との差分を返すだけです（#251）。
+ロール定義とロール割り当ては DB（`role_manifests` / `role_member_assignments`）を Desired State とし、Discord への反映は Push で行います。Discord 側で直接変更した内容は、次回の Push で DB の状態に戻ります。ただし、下の表の ③（Bot が操作できないロール）は Push の対象外で、Discord で直接付け外しします。`POST /members/sync` で、③ の割り当てを `role_member_assignments` に取り込みます（#239）。`user_memberships` に取り込むのは admin だけです。ほかの会員種別（①）は取り込まず、Discord との差分を返すだけです（#251）。
 
 ロールは次の 3 つに分け、区分ごとに正とするデータを 1 つにします（#251）。
 
@@ -10,7 +10,7 @@
 |---|---|---|---|---|
 | ① 会員種別 | member / sub垢 / OBOG / pre-member | `user_memberships` | 管理画面の割当の保存（[マニフェスト API](manifest.md)）、入会フロー | push、Bot の reconcile |
 | ② 一般ロール | ゲーム・スキルなど | `role_member_assignments` | 管理画面の割当の保存、self-batch | push |
-| ③ Discord 管理 | admin ロール、Bot に付けるロール（Bot より上のロール・managed ロール） | Discord | Discord で直接操作する | なし（admin は `POST /members/sync` で `user_memberships` に取り込む） |
+| ③ Discord 管理 | admin ロール、Bot に付けるロール（Bot より上のロール・managed ロール） | Discord | Discord で直接操作する | なし（`POST /members/sync` で割当を `role_member_assignments` に、admin は `user_memberships` にも取り込む） |
 
 ① のロールの割当を管理画面で保存すると、`user_memberships` も同じトランザクションで更新します。
 
@@ -48,7 +48,7 @@ DB のマニフェスト（`role_manifests`）を Desired State として読み�
 | `ok` | `errors` が空のとき `true` |
 | `guild_id` | 対象のギルド ID |
 | `updated` | 定義を更新したロールの数（変更がないロールは数えない） |
-| `created` | Discord に新しく作成したロールの数 |
+| `created` | Discord に新しく作成したロールの数（Discord で消えていたため作り直したロールを含む） |
 | `deleted` | マニフェストにないため Discord から削除したロールの数（managed ロールと `@everyone` は削除しない） |
 | `reordered` | 並び順が変わったロールの数。push 前の Discord の並び順と比べ、ほかのロールとの相対的な順序が変わったロールを数える（1 件を別の位置へ移動した場合は、ほかのロールの `position` の値が変わっても `1`）。今回作成したロールは `created` で数えるため含めない。並び替えのリクエストは変更の有無にかかわらず毎回送る。並び替えに失敗した場合は `0` |
 | `skipped_managed` | managed ロールまたは `@everyone` のため更新しなかったロールの数 |
@@ -69,11 +69,13 @@ DB のマニフェスト（`role_manifests`）を Desired State として読み�
 
 * 文面は `backend/app/core/constants.py` の `ROLE_CREATED_MESSAGE` で定義します。Embed は使わず、通常のメッセージとして投稿します。
 * 作成したロールをメンションします。@silent と同じフラグ（`SUPPRESS_NOTIFICATIONS`）を付けるため、プッシュ通知・デスクトップ通知は出ません。割り当ての反映後に投稿するため、作成と同時に付与されたメンバーはメンションの対象になります。
-* push で対象になるのは、メンバーが自分で付けられるロール（`is_restricted: false` かつ予約カテゴリ以外のカテゴリにあり、`permissions` が `0`）だけです。複数作成した場合は 1 通にまとめます（50 個を超える分は次のメッセージに分けます）。
+* push で対象になるのは、メンバーが自分で付けられるロール（`is_restricted: false` かつ予約カテゴリ以外のカテゴリにあり、`permissions` が `0`）だけです。Discord で消えていたため作り直したロールは、新規ロールではないため通知しません。複数作成した場合は 1 通にまとめます（50 個を超える分は次のメッセージに分けます）。
 * `ROLE_NOTIFY_CHANNEL_ID` が未設定の場合は投稿しません。投稿に失敗した場合は警告ログだけを残し、レスポンス（`ok`・`errors` を含む）は変えません。
 
 ### Discord への反映方式
 * **ロール定義**: マニフェストにないロールの削除を先に行い、そのあとでロールの作成・更新を行います（#235）。ロール数が Discord の上限ちょうどのときに、1 つ削除して 1 つ追加する保存を、削除前の作成が上限（`30005`）で失敗せずに反映するためです。
+  * マニフェストにあって Discord にないロールは作成し、DB のロール ID（`role_manifests` / `role_member_assignments`）を作成したロールの ID に置き換えます。仮 ID（`draft-…`）の新規ロールも、Discord で直接削除されたロールも同じです。同じ push の中で並び替えと割り当ても反映するため、作り直したロールは元のメンバーに付きます（#322）。
+  * 会員種別のロール（`ADMIN_ROLE_IDS` / `MEMBER_ROLE_IDS` / `OBOG_ROLE_IDS` / `SUB_USER_ROLE_IDS` / `PRE_MEMBER_ROLE_ID` で指定したロール）が Discord にない場合は作り直しません。作り直すと環境変数の ID と一致しなくなるためです。`errors` に `Failed to create role <role_id> (membership role is missing in Discord; restore it and update the role ID settings)` が入り、`ok` は `false` になります。Discord でロールを作り直し、環境変数と DB のロール ID を新しい ID に更新してください。DB にないロールは push で削除されるため、更新が終わるまで push しないでください。
 * **メンバーのロール割り当て**: DB の割り当てと Discord 上の現在のロールの差分をメンバーごとにまとめて反映します。
   * 各メンバーへの反映の直前に、そのメンバーの DB の割り当てを読み直して差分を計算し直します。push の途中で self-batch などにより変わった割り当てを、開始時の DB の情報で巻き戻さないためです。読み直したあと反映するまでの短い間に割り当てが変わった場合は、巻き戻ることがあります。
   * 差分が 1 件だけのメンバーは、ほかのロールに触れない `PUT` / `DELETE /guilds/{guild_id}/members/{user_id}/roles/{role_id}` で反映します。
@@ -317,6 +319,14 @@ Discord のギルドメンバーを取り込み、admin の会員種別を Disco
 
 `member` / `sub_user` / `obog` / `pre_member` の行は変更しません。これらは `user_memberships` を正とし、管理画面の割当の保存（[マニフェスト API](manifest.md) の「会員種別のロールの割当」）で変更します。sync で書き込むと、push が失敗して Discord にロールが残っているときに、失効した行が復活するためです。代わりに、種別ごとの差分をレスポンスの `diff` で返します。
 
+Bot が操作できないロール（Bot の最上位ロール以上の位置にあるロールと managed ロール。上の表の ③）は、割当（`role_member_assignments`）を Discord に合わせて差分で更新します（#239）。これらは push で反映しないため、同期しないと Discord で直接付け外しした結果とずれたままになるためです。
+* 対象は `role_manifests` に登録済みのロールだけです。`@everyone` と仮 ID（`draft-…`）のロールは対象外です。
+* 会員種別のロール（member / sub垢 / OBOG / pre-member）は、Bot の最上位ロール以上の位置にあっても対象外です。`user_memberships` を正とするため（#251）、割当だけを Discord に合わせると両者が食い違います。該当するロールがあるときは警告ログを出すので、Discord で Bot のロールの位置を見直してください。
+* Bot が操作できるロールの割当は、Discord と違っていても変更しません（DB を正とし、push で反映します）。
+* `user_memberships` と同じトランザクションで更新し、実際に変わった割当だけを監査ログ（`operation = 'members_sync'`、`target_type = 'role_assignment'`）に記録します。
+* Bot メンバーの取得に失敗した場合など、Bot の最上位ロールを特定できないときは、割当を更新せずに警告ログを出します。`user_memberships` の同期は続けます。
+* 結果は `assignment_sync` で返します。`role_ids` は割当を Discord に合わせたロール（変更がなかったロールを含む）、`added` / `removed` は追加・削除した割当の数です。割当を更新しなかった場合は `null` です。
+
 種別の判定には、環境変数で設定したロール ID を使います（ロール名では判定しません。ロールをリネームしても判定は変わらず、予約名と同じ名前のロールがあっても種別は付与されません）。
 
 | 種別 | 環境変数 | 必須 |
@@ -331,9 +341,9 @@ Discord のギルドメンバーを取り込み、admin の会員種別を Disco
 
 `sub垢` と member の両方のロールを Discord で持つユーザーは、`member` の差分（`discord_only`）に含まれます。sync で書き込まなくなったため、#187 の「member から除外する」扱いはなくなりました。
 
-Discord から取得したギルドメンバーが 0 件の場合は、取得に失敗したものとみなして同期を中止し、`502` を返します（`guild_members` / `user_memberships` は変更しません）。
+Discord から取得したギルドメンバーが 0 件の場合は、取得に失敗したものとみなして同期を中止し、`502` を返します（`guild_members` / `user_memberships` / `role_member_assignments` は変更しません）。
 
-次の場合は同期を中止し、`400` を返します（`guild_members` / `user_memberships` は変更しません）。
+次の場合は同期を中止し、`400` を返します（`guild_members` / `user_memberships` / `role_member_assignments` は変更しません）。
 - 必須の種別のロール ID が設定されていない場合
 - 設定したロール ID が Discord のロール一覧に存在しない場合（ロールの削除や ID の設定誤りのまま同期して、その種別の行を消さないため）
 
@@ -374,6 +384,7 @@ Discord から取得したギルドメンバーが 0 件の場合は、取得に
     "obog": null,
     "pre_member": { "discord_only": ["234567890123456789"], "db_only": [] }
   },
+  "assignment_sync": { "role_ids": ["345678901234567890"], "added": 0, "removed": 1 },
   "operator_is_admin": true
 }
 ```
