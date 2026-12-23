@@ -18,7 +18,11 @@ from app.core.config import (
 	CONTACT_RATE_LIMIT,
 	JOIN_REQUEST_RATE_LIMIT,
 	JOIN_REQUEST_RELAXED_RATE_LIMIT,
+	JOIN_VERIFY_RATE_LIMIT,
+	JOIN_VERIFY_RELAXED_RATE_LIMIT,
+	OTP_MAX_ATTEMPTS,
 	OTP_SEND_RATE_LIMIT,
+	OTP_VERIFY_RATE_LIMIT,
 )
 from app.core.rate_limit import (
 	RateLimitExceededError,
@@ -286,3 +290,100 @@ async def test_contact_submit_is_limited_per_forwarded_ip(monkeypatch):
 
 	assert error.value.status_code == 429
 	assert len(sent) == CONTACT_RATE_LIMIT
+
+
+# ==================== OTP 検証（#126） ====================
+
+@pytest.fixture
+def join_verify_calls(monkeypatch):
+	"""DB での検証が呼ばれた join_request_id を記録し、常に不一致として失敗させる"""
+	calls = []
+
+	def reject(**kwargs):
+		calls.append(kwargs["join_request_id"])
+		raise ValueError("invalid")
+
+	monkeypatch.setattr(join_api.repository, "verify_otp", reject)
+	return calls
+
+
+async def _verify_join(join_request_id: str, ip: str) -> HTTPException:
+	with pytest.raises(HTTPException) as error:
+		await join_api.verify_otp(
+			join_api.JoinVerifyRequest(join_request_id=join_request_id, otp_code="000000"),
+			make_request(headers={"X-Forwarded-For": ip}),
+		)
+	return error.value
+
+
+@pytest.mark.asyncio
+async def test_join_verify_is_limited_per_ip(join_verify_calls):
+	# 申請 ID を変えながら送っても、IP の上限で止める
+	for i in range(JOIN_VERIFY_RATE_LIMIT):
+		assert (await _verify_join(f"request-{i}", CLIENT_IP)).status_code == 400
+
+	error = await _verify_join("request-other", CLIENT_IP)
+
+	assert error.status_code == 429
+	assert "Retry-After" in error.headers
+	# 上限に達したら DB に接続しない
+	assert len(join_verify_calls) == JOIN_VERIFY_RATE_LIMIT
+	assert (await _verify_join("request-other", "198.51.100.7")).status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_join_verify_is_limited_per_join_request_id(join_verify_calls):
+	# IP を変えながら同じ申請に送っても、申請の上限で止める
+	for i in range(JOIN_VERIFY_RATE_LIMIT):
+		assert (await _verify_join("request-1", f"198.51.100.{i}")).status_code == 400
+
+	assert (await _verify_join("request-1", CLIENT_IP)).status_code == 429
+	assert len(join_verify_calls) == JOIN_VERIFY_RATE_LIMIT
+	assert (await _verify_join("request-2", CLIENT_IP)).status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_join_verify_from_university_network_uses_relaxed_limit(join_verify_calls):
+	campus_ip = "133.2.10.20"
+	for i in range(JOIN_VERIFY_RELAXED_RATE_LIMIT):
+		assert (await _verify_join(f"request-{i}", campus_ip)).status_code == 400
+
+	assert (await _verify_join("request-other", campus_ip)).status_code == 429
+
+
+@pytest.mark.asyncio
+async def test_student_verify_is_limited_per_discord_id(student_ready, monkeypatch):
+	calls = []
+	monkeypatch.setattr(
+		student_api.student_repository,
+		"verify_otp_transactional",
+		lambda discord_id, code: calls.append(discord_id) or student_api.student_repository.OTPVerificationResult.INVALID,
+	)
+
+	async def verify(discord_id: str) -> HTTPException:
+		with pytest.raises(HTTPException) as error:
+			await student_api.verify_otp(
+				student_api.VerifyOTPRequest(code="000000"),
+				principal={"discord_id": discord_id, "sub": f"user-{discord_id}"},
+			)
+		return error.value
+
+	for _ in range(OTP_VERIFY_RATE_LIMIT):
+		assert (await verify("discord-1")).status_code == 400
+
+	# 上限に達したら、入会資格の確認を含めて DB に接続しない
+	monkeypatch.setattr(student_api, "_is_pre_member", lambda discord_id: pytest.fail("must not access DB"))
+	error = await verify("discord-1")
+	assert error.status_code == 429
+	assert "Retry-After" in error.headers
+	assert len(calls) == OTP_VERIFY_RATE_LIMIT
+
+	monkeypatch.setattr(student_api, "_is_pre_member", lambda discord_id: True)
+	assert (await verify("discord-other")).status_code == 400
+
+
+def test_verify_limits_allow_all_attempts_of_every_resent_code():
+	# 再送信できる回数だけコードを取り直し、毎回上限まで入力する正規の利用者を止めない
+	assert OTP_VERIFY_RATE_LIMIT > OTP_SEND_RATE_LIMIT * OTP_MAX_ATTEMPTS
+	assert JOIN_VERIFY_RATE_LIMIT > JOIN_REQUEST_RATE_LIMIT * OTP_MAX_ATTEMPTS
+	assert JOIN_VERIFY_RELAXED_RATE_LIMIT > JOIN_REQUEST_RELAXED_RATE_LIMIT * OTP_MAX_ATTEMPTS

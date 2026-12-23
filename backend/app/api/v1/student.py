@@ -22,6 +22,7 @@ from app.core.config import (
 	OTP_EXPIRY_SECONDS,
 	OTP_SEND_RATE_LIMIT,
 	OTP_SEND_RATE_WINDOW_SECONDS,
+	OTP_VERIFY_RATE_LIMIT,
 	MembershipType,
 )
 from app.core.errors import log_exception_without_message
@@ -53,6 +54,8 @@ logger = logging.getLogger(__name__)
 # OTP メール送信の連打による Brevo クレジットの枯渇・メール爆撃を防ぐ（#82）。
 # キーは discord_id だけにする（同じネットワークの利用者どうしが上限を共有しないよう、IP は使わない）
 _otp_send_limiter = SlidingWindowRateLimiter(OTP_SEND_RATE_LIMIT, OTP_SEND_RATE_WINDOW_SECONDS)
+# OTP 検証の並行リクエストによるコネクションプールの枯渇を防ぐ（#126）
+_otp_verify_limiter = SlidingWindowRateLimiter(OTP_VERIFY_RATE_LIMIT, OTP_SEND_RATE_WINDOW_SECONDS)
 
 
 # ============================================================================
@@ -339,6 +342,9 @@ async def verify_otp(
 	discord_id = principal.get("discord_id")
 	if not discord_id:
 		raise HTTPException(status_code=401, detail="Discord account not linked")
+
+	# 入会資格の確認も DB を使うため、その前に制限する
+	await enforce_rate_limit(_otp_verify_limiter, f"discord_id:{discord_id}", "student otp verify")
 
 	# OTP 試行回数を消費させないよう、検証前に入会資格を確認する
 	await _ensure_registration_eligible(discord_id)
