@@ -126,7 +126,7 @@ Discord Bot が新規参加者を検知した際に呼び出す内部登録エ�
 
 同じトランザクションで、`user_memberships` に `pre_member` の行を作り、`PRE_MEMBER_ROLE_ID` のロールの割当（`role_member_assignments`）を追加します。確認より前に、会員種別を変える全経路で共通のアドバイザリーロックを取り、管理画面の保存などと直列化します。デッドロックで失敗した場合は 1 回だけやり直します（[db.md](../../db.md) の `user_memberships`。#276）。
 
-`member` / `sub_user` の行、または sub垢 ロール（`SUB_USER_ROLE_IDS`）の割当がある人は、pre-member と同時に持てない種別のため登録しません（サーバーを抜けて再参加した会員など）。何も変更せず、`200 OK` で `created: false` を返します。`obog` の行だけの人は登録します。Bot が参加時に Discord で付けた pre-member ロールは、割当がないため次の push で外れます。
+`member` / `sub_user` の行、または sub垢 ロール（`SUB_USER_ROLE_IDS`）の割当がある人は、pre-member と同時に持てない種別のため登録しません（サーバーを抜けて再参加した会員など）。何も変更せず、`200 OK` で `created: false` を返します。`obog` の行だけの人は登録します。Bot は応答の `membership_type` を見て、参加時に付けるロールを決めます（[discord-bot.md](../../discord-bot.md)。#342）。
 
 ### レスポンス (200 OK)
 ```json
@@ -136,6 +136,7 @@ Discord Bot が新規参加者を検知した際に呼び出す内部登録エ�
   "result": {
     "discord_id": "123456789012345678",
     "created": true,
+    "membership_type": "pre_member",
     "message": null,
     "assigned_at": "2026-04-01T12:00:00+00:00",
     "assigned_by": "P",
@@ -144,6 +145,8 @@ Discord Bot が新規参加者を検知した際に呼び出す内部登録エ�
   }
 }
 ```
+
+`membership_type` は処理後の会員種別です。`pre_member` のほか、登録しなかった人では `member`（`member` の行がある）または `sub_user`（`member` の行がなく、`sub_user` の行か sub垢 ロールの割当がある）になります。
 
 登録しなかった場合の `result` は `created` が `false` になり、`message` に理由が入ります。
 

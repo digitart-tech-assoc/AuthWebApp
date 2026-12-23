@@ -22,7 +22,16 @@ discord.py (Python 3.11+) をベースに、FastAPI による内部受信用 HTT
      - `pre_member_list`（メンバー・sub_user を除く）: `PRE_MEMBER_ROLE_ID` を付与する。
    - リストにいないユーザーのロールは外さない。DB の割り当て（`role_member_assignments`）に合わせて外すのは `POST /api/v1/roles/push` の役割（Bot が操作できないロールは対象外で、`POST /api/v1/roles/members/sync` が Discord の状態を DB の割り当てに取り込む。#239）。
    - 処理結果（成功・失敗件数、エラー理由）を JSON レスポンスとして返却・ログ出力。
-4. **制約・例外処理**:
+4. **サーバー参加時の登録とロール付与 (`on_member_join`)**:
+   - 先に `POST /api/v1/members/pre_member/register` を呼び、応答の `result.membership_type` で付けるロールを決める（#342）。
+
+     | `membership_type` | 付けるロール |
+     | :--- | :--- |
+     | `pre_member` | `PRE_MEMBER_ROLE_ID` |
+     | `sub_user`（登録済みのサブアカウント。手作業で sub垢 を付けた人の再参加を含む） | `SUB_USER_ROLE_IDS`。pre-member ロールは付けない |
+     | `member`（再参加した会員） | 付けない。会員のロールは次の push で、割当に合わせて付く |
+     | 確認できない（Backend のエラー・タイムアウトなど） | `PRE_MEMBER_ROLE_ID` |
+5. **制約・例外処理**:
    - Bot 自身の最上位ロールより上位のロールは Discord の仕様上操作不可。
    - レート制限（HTTP 429）や Discord API エラー時は適切にハンドリングし、サマリーにエラー詳細を記録。
 

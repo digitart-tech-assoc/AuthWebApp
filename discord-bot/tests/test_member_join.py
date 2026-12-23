@@ -1,0 +1,110 @@
+"""サーバー参加時に、会員種別に合うロールを付けることのテスト（#342）
+
+- 先に Backend に登録し、応答の会員種別で付けるロールを決める
+- 登録済みのサブアカウントには、pre-member ではなく sub垢 ロールを付ける
+- Backend に確認できなかったときは、これまでどおり pre-member ロールを付ける
+"""
+
+import asyncio
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+import httpx
+
+from app import main
+
+GUILD_ID = "100000000000000001"
+PRE_ROLE_ID = "200000000000000002"
+SUB_ROLE_ID = "200000000000000003"
+SUB_ROLE_ID_2 = "200000000000000004"
+MEMBER_ID = 300000000000000003
+
+
+class _FakeMember:
+	def __init__(self, events: list[str], missing_role_ids: tuple[str, ...]) -> None:
+		self.id = MEMBER_ID
+		self.assigned: list[str] = []
+		self._events = events
+		self.guild = SimpleNamespace(
+			id=int(GUILD_ID),
+			get_role=lambda role_id: None if str(role_id) in missing_role_ids else SimpleNamespace(id=role_id),
+		)
+
+	async def add_roles(self, *roles) -> None:
+		self._events.append("add_roles")
+		self.assigned.extend(str(role.id) for role in roles)
+
+
+def _registered(membership_type: str | None) -> httpx.Response:
+	result = {"discord_id": str(MEMBER_ID), "created": membership_type == "pre_member"}
+	if membership_type is not None:
+		result["membership_type"] = membership_type
+	return httpx.Response(200, json={"ok": True, "result": result})
+
+
+class OnMemberJoinTest(unittest.TestCase):
+	def _join(self, backend, sub_role_ids: str = SUB_ROLE_ID, missing_role_ids: tuple[str, ...] = ()):
+		"""参加を処理し、付けたロール・処理の順序・ログを返す。backend は Backend の応答、または送出する例外。"""
+		events: list[str] = []
+
+		def handle(request: httpx.Request) -> httpx.Response:
+			events.append("register")
+			if isinstance(backend, Exception):
+				raise backend
+			return backend
+
+		client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+		member = _FakeMember(events, missing_role_ids)
+		with mock.patch.multiple(
+			main, DISCORD_GUILD_ID=GUILD_ID, PRE_MEMBER_ROLE_ID=PRE_ROLE_ID, SUB_USER_ROLE_IDS=sub_role_ids,
+		), mock.patch.object(main.httpx, "AsyncClient", return_value=client), \
+			self.assertLogs(main.logger, level="INFO") as logs:
+			asyncio.run(main.on_member_join(member))
+		return member.assigned, events, "\n".join(logs.output)
+
+	def test_new_member_gets_pre_member_role_after_registration(self) -> None:
+		assigned, events, output = self._join(_registered("pre_member"))
+
+		self.assertEqual(assigned, [PRE_ROLE_ID])
+		self.assertEqual(events, ["register", "add_roles"])
+		self.assertIn(f"Registered {MEMBER_ID}", output)
+
+	def test_sub_user_gets_only_sub_user_roles(self) -> None:
+		assigned, _, output = self._join(_registered("sub_user"), sub_role_ids=f"{SUB_ROLE_ID}, {SUB_ROLE_ID_2}")
+
+		self.assertEqual(assigned, [SUB_ROLE_ID, SUB_ROLE_ID_2])
+		self.assertNotIn(f"Registered {MEMBER_ID}", output)
+
+	def test_sub_user_without_configured_role_gets_no_role(self) -> None:
+		assigned, _, output = self._join(_registered("sub_user"), sub_role_ids="")
+
+		self.assertEqual(assigned, [])
+		self.assertIn("SUB_USER_ROLE_IDS is not configured", output)
+
+	def test_sub_user_role_missing_in_guild_is_logged(self) -> None:
+		assigned, _, output = self._join(_registered("sub_user"), missing_role_ids=(SUB_ROLE_ID,))
+
+		self.assertEqual(assigned, [])
+		self.assertIn(f"sub-user role {SUB_ROLE_ID} not found", output)
+
+	def test_rejoined_member_does_not_get_pre_member_role(self) -> None:
+		assigned, _, output = self._join(_registered("member"))
+
+		self.assertEqual(assigned, [])
+		self.assertNotIn(f"Registered {MEMBER_ID}", output)
+
+	def test_falls_back_to_pre_member_role_when_type_is_unknown(self) -> None:
+		cases = {
+			"backend error": httpx.Response(400, json={"detail": "Failed to register pre-member"}),
+			"timeout": httpx.ConnectTimeout("timeout"),
+			"response without membership_type": _registered(None),
+		}
+		for name, backend in cases.items():
+			with self.subTest(name):
+				assigned, _, _ = self._join(backend)
+				self.assertEqual(assigned, [PRE_ROLE_ID])
+
+
+if __name__ == "__main__":
+	unittest.main()

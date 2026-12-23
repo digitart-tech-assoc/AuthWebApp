@@ -435,12 +435,16 @@ def test_register_pre_member_takes_lock_first(db):
 	assert db.executed[0] == LOCK_SQL
 	assert db.advisory_locks == ["membership"]
 	assert result["created"] is True
+	assert result["membership_type"] == "pre_member"
 	assert db.membership_types_of(USER) == {"pre_member"}
 	assert db.members_of(PRE) == {USER}
 
 
-@pytest.mark.parametrize("setup", ["member-row", "sub_user-row", "sub-assignment"])
-def test_register_pre_member_skips_member_or_sub_user(db, setup):
+@pytest.mark.parametrize(
+	("setup", "membership_type"),
+	[("member-row", "member"), ("sub_user-row", "sub_user"), ("sub-assignment", "sub_user")],
+)
+def test_register_pre_member_skips_member_or_sub_user(db, setup, membership_type):
 	if setup == "member-row":
 		db.add_membership(USER, "member")
 	elif setup == "sub_user-row":
@@ -453,6 +457,8 @@ def test_register_pre_member_skips_member_or_sub_user(db, setup):
 
 	assert (result["created"], result["role_assignment_created"]) == (False, False)
 	assert result["message"] == "Already member or sub_user"
+	# Bot が参加時に付けるロールを決めるのに使う（#342）
+	assert result["membership_type"] == membership_type
 	assert _state(db) == before
 	assert db.writes() == []
 
