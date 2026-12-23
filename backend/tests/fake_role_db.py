@@ -218,6 +218,15 @@ class FakeCursor:
 			row["after"] = json.loads(row["after"]) if row["after"] is not None else None
 			db.audit_logs.append(row)
 			self.rowcount = 1
+		elif q == "SELECT role_id FROM role_manifests WHERE role_id = ANY(%s)":
+			self._rows = [(role_id,) for role_id in db.roles if role_id in params[0]]
+		elif q == "SELECT discord_id FROM user_memberships WHERE membership_type = %s":
+			self._rows = [(d,) for d, t in sorted(db.memberships) if t == params[0]]
+		elif q.startswith("SELECT discord_id, membership_type, assigned_by, assigned_at, created_at FROM user_memberships"):
+			self._rows = [(d, t, by, None, None) for (d, t), by in sorted(db.memberships.items()) if t == params[0]]
+		elif q == "DELETE FROM user_memberships WHERE membership_type = %s AND discord_id = ANY(%s)":
+			for discord_id in params[1]:
+				db.memberships.pop((discord_id, params[0]), None)
 		elif q == "SELECT count(*) FROM role_manifests":
 			self._rows = [(len(db.roles),)]
 		elif q.startswith("SELECT pg_advisory_xact_lock"):
@@ -270,7 +279,7 @@ class FakeCursor:
 			if literal is not None:
 				key, assigned_by = (params[0], literal), params[1]
 			else:
-				key, assigned_by = (params[0], params[1]), params[2]
+				key, assigned_by = (params[0], params[1]), params[2] if len(params) > 2 else None
 			if key not in db.memberships:
 				db.memberships[key] = assigned_by
 				self.rowcount = 1

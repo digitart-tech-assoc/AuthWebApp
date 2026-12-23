@@ -19,6 +19,7 @@ from app.api.v1 import roles as roles_api
 from app.core.config import MembershipType
 from app.db import membership_repository
 from app.db.membership_assignment_repository import SAVE_MANAGED_TYPES
+from tests.request_factory import TEST_AUDIT
 
 OLD_ASSIGNED_AT = datetime(2025, 4, 1, tzinfo=timezone.utc)
 
@@ -224,8 +225,9 @@ class TestSyncMemberListsResult:
 
 		assert {row["discord_id"] for row in result["member_list"]} == {"user-a"}
 		assert result["admin_list"] == []
-		assert set(result) == {"member_list", "sub_user_list", "admin_list", "pre_member_list", "obog_list", "diff"}
+		assert set(result) == {"member_list", "sub_user_list", "admin_list", "pre_member_list", "obog_list", "diff", "assignment_sync"}
 		assert set(result["diff"]) == set(DIFF_ONLY_TYPES)
+		assert result["assignment_sync"] is None
 		assert all(isinstance(row["assigned_at"], str) for row in result["member_list"])
 
 	def test_every_type_is_either_written_or_diffed(self, run_sync):
@@ -275,13 +277,15 @@ class TestMembersSyncPassesSubUser:
 			"pre_member_list": [],
 			"obog_list": [],
 			"diff": {"member": {"discord_only": [], "db_only": []}},
+			"assignment_sync": None,
 		}
 		with patch.object(roles_api, "_get_token", return_value="token"), \
 			patch.object(roles_api, "fetch_guild_roles", new_callable=AsyncMock, return_value=discord_roles), \
 			patch.object(roles_api, "fetch_all_guild_members", new_callable=AsyncMock, return_value=guild_members), \
+			patch.object(roles_api, "fetch_bot_guild_member", new_callable=AsyncMock, return_value=None), \
 			patch.object(roles_api, "save_guild_members"), \
 			patch.object(roles_api, "sync_member_lists", return_value=sync_result) as mock_sync:
-			result = await roles_api.sync_members_from_discord({"app_role": "admin"})
+			result = await roles_api.sync_members_from_discord({"app_role": "admin"}, audit=TEST_AUDIT)
 
 		args = mock_sync.call_args.args
 		assert args[5] == ["role-sub"]
@@ -300,7 +304,7 @@ class TestMembersSyncAbortsOnEmptyGuild:
 			patch.object(roles_api, "save_guild_members") as mock_save, \
 			patch.object(roles_api, "sync_member_lists") as mock_sync:
 			with pytest.raises(HTTPException) as exc_info:
-				await roles_api.sync_members_from_discord({"app_role": "admin"})
+				await roles_api.sync_members_from_discord({"app_role": "admin"}, audit=TEST_AUDIT)
 
 		assert exc_info.value.status_code == 502
 		mock_save.assert_not_called()

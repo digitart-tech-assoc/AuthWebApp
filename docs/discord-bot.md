@@ -20,7 +20,7 @@ discord.py (Python 3.11+) をベースに、FastAPI による内部受信用 HTT
      - `member_list`: `MEMBER_ROLE_IDS` を付与し、`PRE_MEMBER_ROLE_ID` を外す。
      - `sub_user_list`: `SUB_USER_ROLE_IDS`（sub垢 ロール）を付与し、`PRE_MEMBER_ROLE_ID` を外す。`MEMBER_ROLE_IDS` は付与しない（member と sub垢 の両方を持つ状態は正常ではないものとして扱う。#251）。
      - `pre_member_list`（メンバー・sub_user を除く）: `PRE_MEMBER_ROLE_ID` を付与する。
-   - リストにいないユーザーのロールは外さない。DB の割り当て（`role_member_assignments`）に合わせて外すのは `POST /api/v1/roles/push` の役割。
+   - リストにいないユーザーのロールは外さない。DB の割り当て（`role_member_assignments`）に合わせて外すのは `POST /api/v1/roles/push` の役割（Bot が操作できないロールは対象外で、`POST /api/v1/roles/members/sync` が Discord の状態を DB の割り当てに取り込む。#239）。
    - 処理結果（成功・失敗件数、エラー理由）を JSON レスポンスとして返却・ログ出力。
 4. **制約・例外処理**:
    - Bot 自身の最上位ロールより上位のロールは Discord の仕様上操作不可。
