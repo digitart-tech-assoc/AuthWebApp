@@ -4,8 +4,8 @@
 # 使用方法: ./deploy.sh [version]
 # 例: ./deploy.sh v0.1.0
 #
-# DB スキーマは変更しません。未適用のマイグレーションがある場合は、
-# デプロイの前に適用してください（docs/backend.md の「DB マイグレーション」）。
+# DB スキーマは変更しません。未適用のマイグレーションがある場合は、イメージのビルド後に中止します。
+# 表示されるコマンドで適用してから、もう一度実行してください（docs/backend.md の「DB マイグレーション」）。
 
 set -e
 
@@ -50,6 +50,11 @@ docker build -t authwebapp-backend:$VERSION -t authwebapp-backend:latest -f back
 
 echo "  - Building discord-bot..."
 docker build -t authwebapp-discord-bot:$VERSION -t authwebapp-discord-bot:latest -f discord-bot/Dockerfile discord-bot/
+
+# 1.5 未適用の DB マイグレーションがあれば、本番を変える前に中止する（set -e により、失敗するとここで終わる）
+echo ""
+echo "[1.5/6] Checking database migrations..."
+bash ./check-migrations.sh "authwebapp-backend:$VERSION"
 
 # 2. ディスク容量チェック
 echo ""
