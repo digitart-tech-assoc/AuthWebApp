@@ -8,7 +8,7 @@
 - 1 種別に複数のロールがある場合（MEMBER_ROLE_IDS など）、すべてを持つときだけその種別とし、一部だけ持つ状態にする保存は拒否する
 - member と sub垢 の両方、または pre-member と member / sub垢 の両方を持つ状態にする保存は拒否する
 
-会員種別を変える経路（保存・/members/member/add・本会員化）は、トランザクションの最初に共通のロック（lock_memberships）を取る（#264）。
+会員種別を変える経路（保存・/members/member/add・本会員化・pre_member の登録）は、トランザクションの最初に共通のロック（lock_memberships）を取る（#264・#276）。
 """
 
 from __future__ import annotations
@@ -63,6 +63,28 @@ def lock_memberships(cur: Any) -> None:
 	同じトランザクションで取り直しても待たない。
 	"""
 	cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (MEMBERSHIP_LOCK_KEY,))
+
+
+def is_member_or_sub_user(cur: Any, discord_id: str, sub_user_role_ids: Iterable[str]) -> bool:
+	"""member / sub_user の行、または sub垢 ロールの割当があるか（呼び出し元のトランザクションで読む）。"""
+	cur.execute(
+		"""
+		SELECT 1 FROM user_memberships
+		WHERE discord_id = %s AND membership_type IN ('member', 'sub_user')
+		LIMIT 1
+		""",
+		(discord_id,),
+	)
+	if cur.fetchone() is not None:
+		return True
+	sub_user_role_ids = list(sub_user_role_ids)
+	if not sub_user_role_ids:
+		return False
+	cur.execute(
+		"SELECT 1 FROM role_member_assignments WHERE user_id = %s AND role_id = ANY(%s)",
+		(discord_id, sub_user_role_ids),
+	)
+	return cur.fetchone() is not None
 
 
 def assignments_change_membership(role_ids: Iterable[str]) -> bool:

@@ -1,6 +1,7 @@
 """会員種別を変える経路の共通ロック・デッドロック時のリトライ・本会員化の入会資格のテスト（#264）
 
 - 保存（PUT / PATCH）・/members/member/add・本会員化は、トランザクションの最初の文として共通のロックを取る
+- pre_member の登録も同じロックを取り、member / sub垢 の人は登録しない（#276）
 - デッドロック（DeadlockDetected）で失敗したら、関数全体を 1 回だけ呼び直す
 - 本会員化で、member / sub_user の行または sub垢 の割当がある人は 403 にし、何も変えない
 
@@ -420,3 +421,90 @@ async def test_create_profile_returns_403_for_sub_user_in_registration_path(db, 
 	assert error.value.status_code == 403
 	assert error.value.detail == student_repository.NOT_ELIGIBLE_ALREADY_MEMBER
 	assert _state(db) == before
+
+
+# --- pre_member の登録（#276） ---
+
+def _register():
+	return membership_repository.register_pre_member(USER, "P", AUDIT)
+
+
+def test_register_pre_member_takes_lock_first(db):
+	result = _register()
+
+	assert db.executed[0] == LOCK_SQL
+	assert db.advisory_locks == ["membership"]
+	assert result["created"] is True
+	assert db.membership_types_of(USER) == {"pre_member"}
+	assert db.members_of(PRE) == {USER}
+
+
+@pytest.mark.parametrize("setup", ["member-row", "sub_user-row", "sub-assignment"])
+def test_register_pre_member_skips_member_or_sub_user(db, setup):
+	if setup == "member-row":
+		db.add_membership(USER, "member")
+	elif setup == "sub_user-row":
+		db.add_membership(USER, "sub_user")
+	else:
+		db.assign(SUB, USER)
+	before = _state(db)
+
+	result = _register()
+
+	assert (result["created"], result["role_assignment_created"]) == (False, False)
+	assert result["message"] == "Already member or sub_user"
+	assert _state(db) == before
+	assert db.writes() == []
+
+
+def test_register_pre_member_allows_obog(db):
+	# obog は同時に持てない種別ではないため、判定に含めない（本会員化と同じ）
+	db.add_membership(USER, "obog")
+
+	assert _register()["created"] is True
+
+	assert db.membership_types_of(USER) == {"obog", "pre_member"}
+	assert db.members_of(PRE) == {USER}
+
+
+def test_register_pre_member_retries_deadlock_once(db):
+	db.deadlock_on = "INSERT INTO role_member_assignments"
+	db.deadlocks = 1
+
+	assert _register()["created"] is True
+
+	assert db.rollbacks == 1
+	assert db.membership_types_of(USER) == {"pre_member"}
+	assert db.members_of(PRE) == {USER}
+	assert [(log["target_type"], log["target_id"]) for log in db.audit_logs] == [("member_roles", USER)]
+
+
+@pytest.mark.asyncio
+async def test_register_pre_member_endpoint_returns_400_when_deadlock_persists(db, monkeypatch):
+	monkeypatch.setattr(members_api, "verify_internal_authorization", lambda authorization: None)
+	db.deadlock_on = "INSERT INTO role_member_assignments"
+	db.deadlocks = 2
+	before = _state(db)
+
+	with pytest.raises(HTTPException) as error:
+		await members_api.register_pre_member_endpoint(
+			members_api.PreMemberRequest(discord_id=USER, source="P"), authorization=None,
+		)
+
+	assert (error.value.status_code, error.value.detail) == (400, "Failed to register pre-member")
+	assert db.rollbacks == 2
+	assert _state(db) == before
+
+
+@pytest.mark.asyncio
+async def test_register_pre_member_endpoint_returns_200_for_member(db, monkeypatch):
+	# 再参加した会員のたびに Bot がエラーログを出さないよう、エラーにはしない
+	monkeypatch.setattr(members_api, "verify_internal_authorization", lambda authorization: None)
+	db.add_membership(USER, "member")
+
+	response = await members_api.register_pre_member_endpoint(
+		members_api.PreMemberRequest(discord_id=USER, source="P"), authorization=None,
+	)
+
+	assert response["ok"] is True
+	assert response["result"]["created"] is False

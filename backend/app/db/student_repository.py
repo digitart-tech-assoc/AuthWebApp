@@ -12,7 +12,7 @@ from app.core.exceptions import OTPTooManyAttemptsError, OTPVerificationBusyErro
 from app.db.audit_repository import AuditContext, insert_audit_logs
 from app.db.connection import _connect, _log_db_access, limit_lock_wait, retry_on_deadlock
 from app.db.guild_repository import member_roles_audit_logs
-from app.db.membership_assignment_repository import lock_memberships
+from app.db.membership_assignment_repository import is_member_or_sub_user, lock_memberships
 from app.utils.otp import verify_otp_code
 
 logger = logging.getLogger(__name__)
@@ -123,27 +123,6 @@ def get_latest_verified_otp(discord_id: str) -> dict[str, Any] | None:
 			}
 
 
-def _is_member_or_sub_user(cur: Any, discord_id: str, sub_user_role_ids: list[str]) -> bool:
-	"""member / sub_user の行、または sub垢 ロールの割当があるか（呼び出し元のトランザクションで読む）。"""
-	cur.execute(
-		"""
-		SELECT 1 FROM user_memberships
-		WHERE discord_id = %s AND membership_type IN ('member', 'sub_user')
-		LIMIT 1
-		""",
-		(discord_id,),
-	)
-	if cur.fetchone() is not None:
-		return True
-	if not sub_user_role_ids:
-		return False
-	cur.execute(
-		"SELECT 1 FROM role_member_assignments WHERE user_id = %s AND role_id = ANY(%s)",
-		(discord_id, list(sub_user_role_ids)),
-	)
-	return cur.fetchone() is not None
-
-
 @retry_on_deadlock
 def upsert_student_profile_and_promote(
 	profile_id: str,
@@ -209,7 +188,7 @@ def upsert_student_profile_and_promote(
 
 				# 新規入会かどうかはトランザクションの外（認証時の app_role）で判断しているため、
 				# member / sub垢 の人がこの経路に入っても、member と sub垢 の両方を持つ状態にしない（#264）
-				if _is_member_or_sub_user(cur, discord_id, sub_user_role_ids):
+				if is_member_or_sub_user(cur, discord_id, sub_user_role_ids):
 					raise RegistrationNotEligibleError(NOT_ELIGIBLE_ALREADY_MEMBER)
 
 			# 既存プロフィールを確認

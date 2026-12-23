@@ -13,7 +13,7 @@ from app.core.membership_roles import membership_role_ids
 from app.db.audit_repository import AuditContext, insert_audit_logs
 from app.db.connection import _connect, _log_db_access, retry_on_deadlock
 from app.db.guild_repository import member_roles_audit_logs, replace_role_assignments, role_assignment_audit_logs
-from app.db.membership_assignment_repository import SAVE_MANAGED_TYPES, lock_memberships
+from app.db.membership_assignment_repository import SAVE_MANAGED_TYPES, is_member_or_sub_user, lock_memberships
 
 logger = logging.getLogger(__name__)
 
@@ -405,8 +405,16 @@ def get_pre_member_user_count() -> int:
 	return get_membership_count(MembershipType.PRE_MEMBER)
 
 
+@retry_on_deadlock
 def register_pre_member(discord_id: str, source: str | None = None, audit: AuditContext | None = None) -> dict[str, Any]:
 	"""新しい参加者を user_memberships (pre_member) に登録.
+
+	member / sub_user の行、または sub垢 ロールの割当がある人（サーバーを抜けて再参加した会員など）は、
+	pre-member と同時に持てない種別のため、行も割当も作らずに created=False を返す（#276）。
+	obog は同時に持てない種別ではないため、判定に含めない。
+
+	トランザクションの最初に lock_memberships を取り、確認から書き込みまでを、種別を変えるほかの経路と直列化する。
+	デッドロックで失敗した場合は、1 回だけ呼び直す（retry_on_deadlock。#264）。
 	
 	Args:
 		discord_id: Discord user ID
@@ -417,8 +425,23 @@ def register_pre_member(discord_id: str, source: str | None = None, audit: Audit
 		{"discord_id": "...", "created": True/False}
 	"""
 	pre_member_role_id = os.getenv("PRE_MEMBER_ROLE_ID", "").strip()
+	sub_user_role_ids = membership_role_ids()[MembershipType.SUB_USER]
 	with _connect() as conn:
 		with conn.cursor() as cur:
+			lock_memberships(cur)
+
+			if is_member_or_sub_user(cur, discord_id, sub_user_role_ids):
+				logger.info("register_pre_member: skipped (already member or sub_user)")
+				return {
+					"discord_id": discord_id,
+					"created": False,
+					"message": "Already member or sub_user",
+					"assigned_at": None,
+					"assigned_by": None,
+					"pre_member_role_id": pre_member_role_id or None,
+					"role_assignment_created": False,
+				}
+
 			# Check if already registered as pre_member
 			cur.execute(
 				"""
