@@ -811,7 +811,9 @@ async def sync_members_from_discord(_principal: dict = Depends(require_admin)) -
 					members_data[role_id].append(m)
 
 		logger.debug("Saving %d guild members metadata", len(guild_members))
-		await asyncio.to_thread(save_guild_members, guild_members)
+		# サーバーを退出したメンバーの行は、付与候補に残らないよう同時に削除する（#188）
+		deleted_count = await asyncio.to_thread(save_guild_members, guild_members)
+		logger.debug("Deleted %d guild members who left the server", deleted_count)
 		
 		# Sync to DB
 		logger.debug("Syncing role memberships to DB with members_data keys: %s", list(members_data.keys()))

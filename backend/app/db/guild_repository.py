@@ -30,8 +30,15 @@ def member_roles_audit_logs(user_id: str, added: list[str], removed: list[str]) 
 	return [AuditLog(SYSTEM_DB, TARGET_MEMBER_ROLES, user_id, ACTION_UPDATE, None, after)]
 
 
-def save_guild_members(members: list[dict[str, Any]]) -> None:
-	"""Discordから取得したギルドメンバーを一括で保存/更新する。"""
+def save_guild_members(members: list[dict[str, Any]]) -> int:
+	"""Discord から取得したギルドの全メンバーで guild_members を置き換え、削除した行数を返す。
+
+	members にいないユーザーはサーバーを退出したとみなし、行を削除する（#188）。
+	そのため、members には必ず全メンバーを渡すこと。
+	空の場合は取得の失敗とみなし、全行が消えないよう何もしない。
+	"""
+	if not members:
+		return 0
 	# 同じ文に同じ user_id が複数あると ON CONFLICT DO UPDATE が失敗するため、後の行を残して1行にまとめる
 	rows = {
 		m["user_id"]: (m["user_id"], m["username"], m.get("display_name"), m.get("avatar"))
@@ -52,7 +59,10 @@ def save_guild_members(members: list[dict[str, Any]]) -> None:
 				""",
 				list(rows.values()),
 			)
+			cur.execute("DELETE FROM guild_members WHERE user_id <> ALL(%s)", (list(rows),))
+			deleted = cur.rowcount
 		conn.commit()
+	return deleted
 
 
 def replace_role_assignments(cur: Any, assignments: dict[str, list[str]]) -> dict[str, tuple[list[str], list[str]]]:

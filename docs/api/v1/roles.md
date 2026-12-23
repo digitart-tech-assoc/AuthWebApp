@@ -311,7 +311,7 @@ Discord にはサーバーあたりのロール数の上限があります（250
 
 Discord のギルドメンバーを取り込み、admin の会員種別を Discord から同期します。ほかの会員種別（member / sub_user / obog / pre_member）は書き込まず、Discord との差分を返します（#251）。
 
-同期時に Discord のギルドメンバーを全件取得し、同期対象のロールを持たないメンバー（Bot を含む）も含めた全員の名前・アイコンを `guild_members` に保存します。
+同期時に Discord のギルドメンバーを全件取得し、同期対象のロールを持たないメンバー（Bot を含む）も含めた全員の名前・アイコンを `guild_members` に保存します。取得結果にいないユーザーはサーバーを退出したものとして、`guild_members` の行を同じトランザクションで削除します（#188）。`user_memberships` と `role_member_assignments` の行は、この削除では変わりません。
 
 `user_memberships` の `admin` の行は、差分で同期します。Discord で admin ロールを持たなくなったユーザーの行だけを削除し、新しくロールを持ったユーザーの行だけを追加します。既存の行の `assigned_by` / `assigned_at` は変更しません。
 
