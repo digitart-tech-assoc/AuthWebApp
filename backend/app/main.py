@@ -20,7 +20,6 @@ from app.api.v1.student import router as student_router
 from app.api.v1.members import router as members_router
 from app.api.v1.survey import router as survey_router
 from app.db.connection import dispose_pool, ping_database
-from app.db.repository import init_db
 
 
 from app.core.constants import DEV_ENVS
@@ -50,12 +49,6 @@ async def lifespan(app: FastAPI):
 	validate_shared_secret(_fastapi_env)
 	# 会員種別のロール ID が未設定なら、本番では起動を止める（#234）
 	validate_membership_role_ids(_fastapi_env)
-	# DB初期化を環境変数 SKIP_DB_INIT でスキップ可能
-	# SKIP_DB_INIT が "true" または未設定の場合は初期化をスキップ（デフォルト）
-	# SKIP_DB_INIT が "false" の場合のみ初期化を実行
-	skip_db_init = os.getenv("SKIP_DB_INIT", "true").lower() in ("true", "1", "yes")
-	if not skip_db_init:
-		init_db()
 	yield
 	# コネクションプールは初回の DB アクセス時に生成され、終了時にここで破棄する
 	dispose_pool()

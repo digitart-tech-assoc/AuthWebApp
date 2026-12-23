@@ -1,7 +1,7 @@
 # DB 設計（PostgreSQL / Supabase）
 
 本ドキュメントは、**Digitart サークル認証システム** で使用されているデータベーススキーマ（テーブル、ビュー、インデックス、運用ルール）の公式仕様です。
-スキーマ定義およびマイグレーションは `backend/app/db/schema.py` および Alembic（`backend/alembic/versions/`）で管理されています。
+スキーマの正本は Alembic（`backend/alembic/versions/`）です。適用の手順は [backend.md](backend.md) の「DB マイグレーション」を参照してください。
 
 ---
 
@@ -14,11 +14,10 @@ Discord ロールをグループ化して画面上にアコーディオン表示
 CREATE TABLE role_categories (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  display_order INTEGER DEFAULT 0,
-  is_collapsed BOOLEAN DEFAULT FALSE,
+  display_order INTEGER NOT NULL DEFAULT 0,
+  is_collapsed BOOLEAN NOT NULL DEFAULT FALSE,
   permissions BIGINT DEFAULT 0,
   is_restricted BOOLEAN DEFAULT FALSE  -- 管理者のみ編集可能なカテゴリフラグ
-  created_at TIMESTAMPTZ DEFAULT now()
 );
 ```
 
@@ -29,15 +28,15 @@ CREATE TABLE role_categories (
 CREATE TABLE role_manifests (
   role_id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  color TEXT DEFAULT '#000000',
-  hoist BOOLEAN DEFAULT FALSE,
-  mentionable BOOLEAN DEFAULT FALSE,
-  permissions BIGINT DEFAULT 0,
+  color TEXT NOT NULL DEFAULT '#000000',
+  hoist BOOLEAN NOT NULL DEFAULT FALSE,
+  mentionable BOOLEAN NOT NULL DEFAULT FALSE,
+  permissions BIGINT NOT NULL DEFAULT 0,
   position INTEGER NOT NULL,
   category_id TEXT REFERENCES role_categories(id) ON DELETE SET NULL,
-  is_managed_by_app BOOLEAN DEFAULT TRUE,
+  is_managed_by_app BOOLEAN NOT NULL DEFAULT TRUE,
   is_our_bot BOOLEAN DEFAULT FALSE,
-  updated_at TIMESTAMPTZ DEFAULT now()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ```
 
@@ -207,7 +206,7 @@ CREATE INDEX idx_user_memberships_membership_type ON user_memberships (membershi
 ```
 
 ### `v_users_with_app_role`（VIEW）
-`users` と `user_memberships` を結合し、アプリケーション上で有効な `app_role` を動的に算出する PostgreSQL ビュー。
+`users` と `user_memberships` を結合し、`app_role` を動的に算出する PostgreSQL ビュー。Supabase の SQL エディタなどでの確認用で、アプリケーションのコードは参照しません（権限判定は「運用・セキュリティルール」を参照）。`sub_user` は `member` として表示します。
 ビューは既定では所有者の権限で動き元テーブルの RLS を素通りするため、`security_invoker = on` を必ず指定する。
 
 ```sql
@@ -239,7 +238,7 @@ CREATE TABLE paid_invitations (
   user_id TEXT,
   note TEXT,
   expires_at TIMESTAMPTZ,
-  assigned_by TEXT DEFAULT 'unknown',
+  assigned_by TEXT,
   assigned_at TIMESTAMPTZ DEFAULT now(),
   created_at TIMESTAMPTZ DEFAULT now()
 );
@@ -299,7 +298,7 @@ CREATE TABLE join_requests (
   name TEXT NOT NULL,
   form_type TEXT NOT NULL,           -- prospective-student, contact 等
   status TEXT NOT NULL DEFAULT 'pending', -- pending, verified, completed, failed
-  metadata JSONB,                    -- フォーム固有の追加項目
+  metadata JSON,                     -- フォーム固有の追加項目
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -355,23 +354,26 @@ CREATE INDEX idx_otp_records_expires_at ON otp_records (expires_at);
 ```sql
 CREATE TABLE member_survey_responses (
   id BIGSERIAL PRIMARY KEY,
-  student_number VARCHAR(32) NOT NULL,
-  digitart_channels JSONB DEFAULT '[]'::jsonb,
+  profile_id TEXT REFERENCES student_profiles(id) ON DELETE SET NULL,
+  student_number TEXT NOT NULL,
+  join_request_id TEXT,              -- 照合した仮入会の申請の id（外部キーではない）
+  digitart_channels JSONB NOT NULL DEFAULT '[]'::jsonb,
   digitart_channels_other TEXT,
-  circle_search_channels JSONB DEFAULT '[]'::jsonb,
+  circle_search_channels JSONB NOT NULL DEFAULT '[]'::jsonb,
   circle_search_other TEXT,
   discord_invite_source TEXT,
-  interested_fields JSONB DEFAULT '[]'::jsonb,
+  discord_invite_other TEXT,
+  interested_fields JSONB NOT NULL DEFAULT '[]'::jsonb,
   interested_fields_other TEXT,
-  motivations JSONB DEFAULT '[]'::jsonb,
+  motivations JSONB NOT NULL DEFAULT '[]'::jsonb,
   motivations_other TEXT,
   raw_payload JSONB,
   -- 以下は 2027 年度版（#310、Alembic 0009）から
   survey_version TEXT,               -- 設問の版（例: 2027-v1）。NULL は 2026 年度の回答
   match_method TEXT CHECK (match_method IS NULL OR match_method IN ('email', 'name_department', 'none')), -- 仮入会の申請との照合の方法
   answers JSONB,                     -- 設問キーごとの回答（版ごとの定義は docs/api/v1/survey.md）
-  created_at TIMESTAMPTZ DEFAULT now(),
-  updated_at TIMESTAMPTZ DEFAULT now()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE INDEX idx_member_survey_student_number ON member_survey_responses(student_number);
@@ -405,7 +407,7 @@ CREATE TABLE pre_member_removal_log (
    - `student_profiles`（氏名、電話番号、学生番号、メールアドレス）、`join_requests`（氏名、メールアドレス）、`guild_members`（ユーザー名、表示名）、`member_survey_responses`（学生番号）などは個人情報（PII）です。ログ出力やエラーレスポンスに生値を含めないこと。
    - `discord_id` は個人情報として扱いません。個人情報の範囲とログ・エラーの出力規約の詳細は [logging-and-errors.md](./logging-and-errors.md) を参照してください。
 2. **権限判定の原則**:
-   - アプリケーション側の権限判定は `v_users_with_app_role` ビューを参照して行います（テーブル直接操作による不整合を防ぐため）。JWT の `app_role` クレームは使いません（#269）。
+   - アプリケーション側の権限判定は、`user_memberships` から求めた `app_role` で行います（優先順位: admin > member > sub_user > obog > pre_member。`backend/app/db/user_repository.py`）。`v_users_with_app_role` ビューは使いません。JWT の `app_role` クレームは使いません（#269）。
 3. **ロール優先度（Position）**:
    - `role_manifests.position` は Discord のロール階層順序と連動します。Bot による差分同期時に利用されます。
 4. **マイグレーション運用**:

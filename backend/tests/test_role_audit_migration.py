@@ -53,10 +53,3 @@ def test_downgrade_drops_table(monkeypatch):
 	migration.downgrade()
 
 	assert recorder.statements == ["DROP TABLE IF EXISTS role_audit_logs"]
-
-
-def test_local_schema_defines_same_table():
-	text = (BACKEND_DIR / "app" / "db" / "schema.py").read_text()
-
-	assert "CREATE TABLE IF NOT EXISTS role_audit_logs" in text
-	assert "CHECK (system IN ('db', 'discord'))" in text

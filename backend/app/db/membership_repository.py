@@ -546,25 +546,6 @@ def cleanup_expired_prospective_members() -> dict[str, int]:
 				if expiry is not None and expiry < now:
 					to_remove.append((discord_id, expiry))
 
-			# Ensure removal log table exists (best-effort)
-			try:
-				cur.execute(
-					"""
-					CREATE TABLE IF NOT EXISTS pre_member_removal_log (
-						id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::TEXT,
-						discord_id TEXT NOT NULL,
-						source_flow TEXT,
-						expired_at TIMESTAMPTZ,
-						removed_at TIMESTAMPTZ DEFAULT now(),
-						reason TEXT,
-						created_at TIMESTAMPTZ DEFAULT now()
-					);
-				"""
-			)
-			except Exception:
-				# If creation fails, continue without log
-				pass
-
 			for discord_id, expiry in to_remove:
 				cur.execute("DELETE FROM user_memberships WHERE discord_id = %s AND membership_type = 'pre_member'", (discord_id,))
 				try:

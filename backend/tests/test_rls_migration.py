@@ -1,13 +1,11 @@
-"""RLS 有効化とビューの security_invoker がリポジトリに記録されていることのテスト"""
+"""RLS 有効化のマイグレーション（0006）のテスト"""
 
 import importlib.util
-import re
 import sys
 import types
 from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
-REPO_ROOT = BACKEND_DIR.parent
 VERSIONS_DIR = BACKEND_DIR / "alembic" / "versions"
 
 
@@ -49,14 +47,3 @@ def test_downgrade_does_not_disable_rls(monkeypatch):
 	migration.downgrade()
 
 	assert not any("DISABLE ROW LEVEL SECURITY" in sql for sql in recorder.statements)
-
-
-def test_view_definitions_use_security_invoker():
-	view_definitions = [
-		BACKEND_DIR / "alembic" / "migration_view_users_with_app_role.sql",
-		REPO_ROOT / "setup_migration.py",
-		BACKEND_DIR / "app" / "db" / "schema.py",
-	]
-	for path in view_definitions:
-		text = path.read_text()
-		assert re.search(r"CREATE OR REPLACE VIEW v_users_with_app_role\s+WITH \(security_invoker = on\) AS", text), path
