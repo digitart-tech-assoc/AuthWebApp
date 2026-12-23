@@ -12,17 +12,15 @@ from app.db.audit_repository import (
 	SYSTEM_DB,
 	TARGET_CATEGORY,
 	TARGET_ROLE,
-	TARGET_ROLE_ASSIGNMENT,
 	AuditContext,
 	AuditLog,
-	assignment_diff,
 	diff_fields,
 	insert_audit_logs,
 )
 from app.core.config import DISCORD_GUILD_ROLE_LIMIT, ROLE_SELF_CREATE_TOTAL_LIMIT
 from app.core.exceptions import ProtectedRoleAssignmentError, RoleLimitExceededError
 from app.db.connection import _connect, retry_on_deadlock
-from app.db.guild_repository import apply_role_assignment_changes, replace_role_assignments
+from app.db.guild_repository import apply_role_assignment_changes, replace_role_assignments, role_assignment_audit_logs
 from app.db.membership_assignment_repository import (
 	apply_membership_changes,
 	assignments_change_membership,
@@ -202,15 +200,6 @@ def _row_audit_logs(
 	return logs
 
 
-def _assignment_audit_logs(changes: dict[str, tuple[list[str], list[str]]]) -> list[AuditLog]:
-	logs: list[AuditLog] = []
-	for role_id, (added, removed) in sorted(changes.items()):
-		after = assignment_diff(added, removed)
-		if after is not None:
-			logs.append(AuditLog(SYSTEM_DB, TARGET_ROLE_ASSIGNMENT, role_id, ACTION_UPDATE, None, after))
-	return logs
-
-
 def _reject_protected_assignment_changes(
 	changes: dict[str, tuple[list[str], list[str]]],
 	protected_role_ids: frozenset[str],
@@ -267,13 +256,13 @@ def replace_manifest(
 				insert_audit_logs(cur, audit, [
 					*_row_audit_logs(TARGET_CATEGORY, CATEGORY_AUDIT_FIELDS, before_categories, _snapshot_categories(cur, None, lock=False)),
 					*_row_audit_logs(TARGET_ROLE, ROLE_AUDIT_FIELDS, before_roles, _snapshot_roles(cur, None, lock=False)),
-					*_assignment_audit_logs(changes),
+					*role_assignment_audit_logs(changes),
 				])
 		conn.commit()
 
 
 def update_role_id(old_id: str, new_id: str, audit: AuditContext | None = None) -> None:
-	"""PushでDiscord側に作成されたロールの、DB上の仮IDを正規のDiscord IDに更新する。
+	"""PushでDiscord側に作成されたロールの、DB上のID（仮ID、またはDiscordで削除された古いID）を正規のDiscord IDに更新する。
 
 	audit を渡すと、置き換えを1行（割り当ての置き換えも含む）で記録する。記録に失敗したら置き換えも失敗させる。
 	"""
@@ -358,7 +347,7 @@ def patch_manifest_db(
 				insert_audit_logs(cur, audit, [
 					*_row_audit_logs(TARGET_CATEGORY, CATEGORY_AUDIT_FIELDS, before_categories, after_categories),
 					*_row_audit_logs(TARGET_ROLE, ROLE_AUDIT_FIELDS, before_roles, after_roles),
-					*_assignment_audit_logs(changes),
+					*role_assignment_audit_logs(changes),
 				])
 		conn.commit()
 

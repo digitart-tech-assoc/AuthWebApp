@@ -11,6 +11,7 @@ from app.db.audit_repository import (
 	ACTION_UPDATE,
 	SYSTEM_DB,
 	TARGET_MEMBER_ROLES,
+	TARGET_ROLE_ASSIGNMENT,
 	AuditContext,
 	AuditLog,
 	assignment_diff,
@@ -28,6 +29,16 @@ def member_roles_audit_logs(user_id: str, added: list[str], removed: list[str]) 
 	if after is None:
 		return []
 	return [AuditLog(SYSTEM_DB, TARGET_MEMBER_ROLES, user_id, ACTION_UPDATE, None, after)]
+
+
+def role_assignment_audit_logs(changes: dict[str, tuple[list[str], list[str]]]) -> list[AuditLog]:
+	"""ロール単位の割り当ての変更（実際に追加・削除したもの）を監査ログにする。変更のないロールは含めない。"""
+	logs: list[AuditLog] = []
+	for role_id, (added, removed) in sorted(changes.items()):
+		after = assignment_diff(added, removed)
+		if after is not None:
+			logs.append(AuditLog(SYSTEM_DB, TARGET_ROLE_ASSIGNMENT, role_id, ACTION_UPDATE, None, after))
+	return logs
 
 
 def save_guild_members(members: list[dict[str, Any]]) -> int:

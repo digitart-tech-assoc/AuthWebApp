@@ -12,7 +12,7 @@ from app.core.config import MEMBERSHIP_PRIORITY_SQL, MembershipType
 from app.core.membership_roles import membership_role_ids
 from app.db.audit_repository import AuditContext, insert_audit_logs
 from app.db.connection import _connect, _log_db_access, retry_on_deadlock
-from app.db.guild_repository import member_roles_audit_logs
+from app.db.guild_repository import member_roles_audit_logs, replace_role_assignments, role_assignment_audit_logs
 from app.db.membership_assignment_repository import SAVE_MANAGED_TYPES, lock_memberships
 
 logger = logging.getLogger(__name__)
@@ -49,6 +49,8 @@ def sync_member_lists(
 	pre_member_role_id: str | None,
 	members: dict[str, list[dict[str, Any]]],
 	sub_user_role_ids: list[str] | None = None,
+	discord_managed_assignments: dict[str, list[str]] | None = None,
+	audit: AuditContext | None = None,
 ) -> dict[str, Any]:
 	"""
 	Discord ロール情報と user_memberships を比べる。admin の行だけを差分同期し、ほかの種別は差分を返すだけにする。
@@ -70,6 +72,10 @@ def sync_member_lists(
 	- pre_member_role_id: pre-member ロール ID（持っている場合）
 	- members: role_id -> [members] のマッピング（fetch_all_guild_members の結果から組み立てる）
 	- sub_user_role_ids: sub_user（sub垢）ロール ID のリスト
+	- discord_managed_assignments: Bot が操作できないロールの role_id -> [Discord でそのロールを持つ Discord ID]。
+	  role_manifests に登録済みのロールだけ、割当（role_member_assignments）を同じトランザクションで Discord に合わせる（#239）。
+	  None なら割当に触れない
+	- audit: 渡すと、割当の変更を監査ログに記録する
 
 	Returns:
 	- 同期後の種別ごとの全行と、書き込まない種別の差分
@@ -85,6 +91,11 @@ def sync_member_lists(
 				'db_only': [行があるが Discord でロールを持たない Discord ID],
 			} | None（ロールが見つからない種別）
 		},
+		'assignment_sync': {
+			'role_ids': [割当を Discord に合わせたロール ID],
+			'added': 追加した割当の数,
+			'removed': 削除した割当の数,
+		} | None（discord_managed_assignments が None の場合）
 	  }
 	"""
 	# Validation: すべての role_id がメンバーデータを持つことを確認
@@ -130,6 +141,10 @@ def sync_member_lists(
 					_sync_membership_type(cur, m_type, _role_member_ids(role_ids, members))
 				result[list_key] = _fetch_membership_rows(cur, m_type)
 			result['diff'] = diff
+			result['assignment_sync'] = (
+				_sync_discord_managed_assignments(cur, discord_managed_assignments, audit)
+				if discord_managed_assignments is not None else None
+			)
 
 			conn.commit()
 
@@ -140,6 +155,31 @@ def sync_member_lists(
 			)
 
 			return result
+
+
+def _sync_discord_managed_assignments(
+	cur: Any,
+	assignments: dict[str, list[str]],
+	audit: AuditContext | None,
+) -> dict[str, Any]:
+	"""Bot が操作できないロールの割当を、呼び出し元のトランザクションで Discord の状態に合わせる（#239）。
+
+	role_manifests にないロールの割当は作らない。
+	"""
+	cur.execute("SELECT role_id FROM role_manifests WHERE role_id = ANY(%s)", (sorted(assignments),))
+	role_ids = sorted(row[0] for row in cur.fetchall())
+	changes = replace_role_assignments(cur, {role_id: assignments[role_id] for role_id in role_ids})
+	insert_audit_logs(cur, audit, role_assignment_audit_logs(changes))
+	summary = {
+		"role_ids": role_ids,
+		"added": sum(len(added) for added, _ in changes.values()),
+		"removed": sum(len(removed) for _, removed in changes.values()),
+	}
+	logger.info(
+		"sync_member_lists: discord-managed role assignments: roles=%d added=%d removed=%d",
+		len(role_ids), summary["added"], summary["removed"],
+	)
+	return summary
 
 
 def _role_member_ids(role_ids: list[str], members: dict[str, list[dict[str, Any]]]) -> set[str]:

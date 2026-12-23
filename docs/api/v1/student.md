@@ -68,6 +68,7 @@
 ロールの割当（`role_member_assignments`）と会員種別（`user_memberships`）は変更しません。本会員化（`POST /api/v1/student/profile`）までは `pre_member` のままです（#251）。
 
 * **認可レベル**: `Authenticated`
+* **レート制限**: `discord_id` ごとに 18 回 / 10 分（[README](../README.md#レート制限)）。
 * **リクエストボディ**:
 ```json
 {
@@ -102,7 +103,9 @@ Discord アカウントが連携されていない場合（`"Discord account not
 同じ OTP の検証が同時に行われており、行ロック（`SELECT ... FOR UPDATE`）の待ち時間が上限（`OTP_LOCK_TIMEOUT_MS` = 3 秒）を超えた場合。試行回数は消費しない。`detail` は `"同じ認証コードの確認が同時に行われています。しばらく待ってから再度お試しください。"`。
 
 ### エラーレスポンス (429 Too Many Requests)
-試行回数上限（`attempt_count >= 5`）に達している場合（`"Too many attempts. Please request a new OTP."`）。5 回目の誤入力の時点でコードは失効する。
+次のいずれかの場合。
+* 試行回数上限（`attempt_count >= 5`）に達している（`"Too many attempts. Please request a new OTP."`）。5 回目の誤入力の時点でコードは失効する。
+* レート制限の上限に達した（`"Too many requests. Please try again later."`）。入会資格の確認と OTP の照合（試行回数の消費）は行わない。`Retry-After` ヘッダーに待ち秒数が入る。
 
 ---
 

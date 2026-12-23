@@ -202,29 +202,23 @@ def get_current_principal(authorization: str | None = Header(default=None)) -> d
 	# 改ざん不可能な安全な方法で Discord ID を解決する
 	discord_id_raw = _extract_verified_discord_id(claims)
 
-	# DBからroleを取得（DBになければ upsert で 'none' で登録）
+	# app_role は常に DB（user_memberships）から決める（DBになければ upsert で 'none' で登録）。
+	# JWT の app_role クレームは使わない。使うと、DB で外した権限が JWT の更新まで残るため（#269）
 	try:
 		user = upsert_user(user_id=sub, discord_id=discord_id_raw)
 		db_app_role = user.get("app_role", "none")
 		discord_id_effective = user.get("discord_id") or discord_id_raw
 	except Exception:
-		# DBアクセスに失敗してもJWT検証済みとして処理は通すが、role は none とする
+		# DBアクセスに失敗してもJWT検証済みとして処理は通すが、role は none とする（JWT の app_role で代用しない）
 		db_app_role = "none"
 		discord_id_effective = discord_id_raw
-
-	# JWTクレーム（ルートまたは app_metadata内）に app_role があればそれを優先する
-	jwt_app_role = claims.get("app_role")
-	if not jwt_app_role and isinstance(claims.get("app_metadata"), dict):
-		jwt_app_role = claims["app_metadata"].get("app_role")
-
-	final_app_role = jwt_app_role if jwt_app_role else db_app_role
 
 	return {
 		**claims,
 		"auth_type": "user",
 		"sub": sub,
 		"discord_id": discord_id_effective,
-		"app_role": final_app_role,
+		"app_role": db_app_role,
 	}
 
 

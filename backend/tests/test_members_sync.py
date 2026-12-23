@@ -15,6 +15,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.api.v1 import roles as roles_api
+from tests.request_factory import TEST_AUDIT
 
 GUILD_ID = "guild-1"
 
@@ -51,6 +52,7 @@ EMPTY_RESULT = {
 	"pre_member_list": [],
 	"obog_list": [],
 	"diff": {},
+	"assignment_sync": None,
 }
 
 
@@ -79,9 +81,10 @@ def run_sync():
 			patch.object(roles_api, "DISCORD_GUILD_ID", GUILD_ID), \
 			patch.object(roles_api, "fetch_guild_roles", new_callable=AsyncMock, return_value=DISCORD_ROLES), \
 			patch.object(roles_api, "fetch_all_guild_members", new_callable=AsyncMock, return_value=GUILD_MEMBERS) as mock_fetch_all, \
+			patch.object(roles_api, "fetch_bot_guild_member", new_callable=AsyncMock, return_value=None), \
 			patch.object(roles_api, "save_guild_members") as mock_save, \
 			patch.object(roles_api, "sync_member_lists", return_value=sync_result) as mock_sync:
-			result = await roles_api.sync_members_from_discord(principal or {"app_role": "admin"})
+			result = await roles_api.sync_members_from_discord(principal or {"app_role": "admin"}, audit=TEST_AUDIT)
 		return result, mock_fetch_all, mock_save, mock_sync
 
 	return _run
@@ -272,7 +275,7 @@ async def test_sync_aborts_before_saving_when_required_ids_are_missing(monkeypat
 		patch.object(roles_api, "save_guild_members") as mock_save, \
 		patch.object(roles_api, "sync_member_lists") as mock_sync:
 		with pytest.raises(HTTPException) as exc_info:
-			await roles_api.sync_members_from_discord({"app_role": "admin"})
+			await roles_api.sync_members_from_discord({"app_role": "admin"}, audit=TEST_AUDIT)
 
 	assert exc_info.value.status_code == 400
 	mock_save.assert_not_called()

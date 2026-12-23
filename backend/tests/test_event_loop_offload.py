@@ -132,7 +132,8 @@ async def test_join_verify_offloads_join_request_lookup(monkeypatch, recorder):
 	monkeypatch.setattr(join_api, "BrevoClient", FakeBrevoClient)
 
 	response = await join_api.verify_otp(
-		join_api.JoinVerifyRequest(join_request_id="request-id", otp_code="000000")
+		join_api.JoinVerifyRequest(join_request_id="request-id", otp_code="000000"),
+		make_request(),
 	)
 
 	assert response.discord_invite_url == "https://discord.gg/invite-code"
