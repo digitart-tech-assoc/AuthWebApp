@@ -16,7 +16,7 @@ API リクエスト時は、`Authorization` ヘッダーに以下のいずれか
    ```
    - Supabase Auth のセッション JWT を検証します（JWKS 公開鍵または `SUPABASE_JWT_SECRET` による検証）。
    - JWT のクレーム（`sub`、`identities`、`app_metadata`）から安全に `discord_id` を特定します。
-   - `v_users_with_app_role` ビューを参照し、有効な `app_role`（`admin`, `member`, `obog`, `pre_member`, `none`）を動的に解決します。
+   - `v_users_with_app_role` ビューを参照し、有効な `app_role`（`admin`, `member`, `obog`, `pre_member`, `none`）を動的に解決します。JWT の `app_role` クレームは使いません（#269）。
 
 2. **内部・サービス間認証（Discord Bot / 内部バッチ -> Backend）**:
    ```http
