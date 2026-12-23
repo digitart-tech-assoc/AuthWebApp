@@ -123,3 +123,34 @@ Discord Bot が新規参加者を検知した際に呼び出す内部登録エ�
   "source": "P"
 }
 ```
+
+同じトランザクションで、`user_memberships` に `pre_member` の行を作り、`PRE_MEMBER_ROLE_ID` のロールの割当（`role_member_assignments`）を追加します。確認より前に、会員種別を変える全経路で共通のアドバイザリーロックを取り、管理画面の保存などと直列化します。デッドロックで失敗した場合は 1 回だけやり直します（[db.md](../../db.md) の `user_memberships`。#276）。
+
+`member` / `sub_user` の行、または sub垢 ロール（`SUB_USER_ROLE_IDS`）の割当がある人は、pre-member と同時に持てない種別のため登録しません（サーバーを抜けて再参加した会員など）。何も変更せず、`200 OK` で `created: false` を返します。`obog` の行だけの人は登録します。Bot が参加時に Discord で付けた pre-member ロールは、割当がないため次の push で外れます。
+
+### レスポンス (200 OK)
+```json
+{
+  "ok": true,
+  "discord_id": "123456789012345678",
+  "result": {
+    "discord_id": "123456789012345678",
+    "created": true,
+    "message": null,
+    "assigned_at": "2026-04-01T12:00:00+00:00",
+    "assigned_by": "P",
+    "pre_member_role_id": "234567890123456789",
+    "role_assignment_created": true
+  }
+}
+```
+
+登録しなかった場合の `result` は `created` が `false` になり、`message` に理由が入ります。
+
+| `message` | 理由 |
+|---|---|
+| `"Already in pre_member"` | すでに `pre_member` の行がある（割当がなければ追加し、`role_assignment_created` が `true` になる） |
+| `"Already member or sub_user"` | `member` / `sub_user` の行、または sub垢 ロールの割当がある（`assigned_at` / `assigned_by` は `null`） |
+
+### エラーレスポンス
+* `400 Bad Request`: 登録に失敗した場合（`"Failed to register pre-member"`。やり直してもデッドロックした場合を含む）。何も変更しません。

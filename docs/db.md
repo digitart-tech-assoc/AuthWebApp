@@ -186,8 +186,9 @@ CREATE TABLE users (
 - 管理画面の割当の保存（`PUT` / `PATCH /api/v1/manifest`）: 会員種別のロールの割当を送るときだけ
 - `POST /api/v1/members/member/add`
 - 本会員化（`POST /api/v1/student/profile` の新規入会）
+- 仮入会の登録（`POST /api/v1/members/pre_member/register`。Bot が参加者ごとに呼ぶ。#276）
 
-これらの経路は、デッドロック（`DeadlockDetected`）で失敗した場合にトランザクション全体を 1 回だけやり直します（`retry_on_deadlock`。WARNING ログには関数名だけを出します）。2 回目も失敗した場合は 500 になります。
+これらの経路は、デッドロック（`DeadlockDetected`）で失敗した場合にトランザクション全体を 1 回だけやり直します（`retry_on_deadlock`。WARNING ログには関数名だけを出します）。2 回目も失敗した場合は 500 になります（`pre_member/register` は 400）。
 `POST /api/v1/roles/members/sync` はこのロックを取りません。会員種別のロールを含まない割当の保存（`PUT` / `PATCH`）同士が並行した場合のデッドロック（`replace_role_assignments` がロールを送られた順に行ロックするため）は、この対応の範囲外です（起きた場合も 1 回だけやり直します）。
 
 ```sql
