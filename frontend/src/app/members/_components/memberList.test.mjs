@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { filterMembers, fiscalYear, formatDate, memberName, paginate, sortByNewest, toCsv } from "./memberList.ts";
+import { exportTargetsOf, filterMembers, fiscalYear, formatDate, memberName, paginate, sortByNewest, toCsv } from "./memberList.ts";
 
 const member = (discord_id, discord_username, discord_display_name, is_paid, assigned_at = null) => ({
   discord_id,
@@ -61,4 +61,16 @@ test("CSV は引用符を重ね、数式になる値を無効にする", () => {
     csv,
     '\uFEFF"Discord 名","仮入会日","入会費","本入会"\r\n"見本 一","2026-04-01","支払済み","未申請"\r\n"\'=1+""a""","","未払い","未申請"\r\n',
   );
+});
+
+test("書き出すのは選択した人で、選択がなければ絞り込んだ全員", () => {
+  assert.deepEqual(ids(exportTargetsOf(members, new Set())), ["1001", "1002", "2003"]);
+  assert.deepEqual(ids(exportTargetsOf(members, new Set(["1002"]))), ["1002"]);
+});
+
+test("選択した人が清算で絞り込みから外れても、残りの全員を書き出さない", () => {
+  const settled = members.map((m) => (m.discord_id === "1002" ? { ...m, is_paid: true } : m));
+  const unpaid = filterMembers(settled, "", "unpaid");
+  assert.deepEqual(ids(unpaid), ["2003"]);
+  assert.deepEqual(ids(exportTargetsOf(unpaid, new Set(["1002"]))), []);
 });

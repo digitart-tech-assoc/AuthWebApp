@@ -82,7 +82,10 @@ CSV は画面の中で作り、サーバーには送らない。Excel 向けに 
    - メモを送信
    - `registerPaidInvitation()` 実行
    - 成功メッセージ表示 → 1秒後モーダル自動閉じ
-   - リスト再読み込み
+   - 成功したら `loadMembers()` でリスト再読み込み（失敗したときは読み込み直さない）。モーダルが閉じるのを待たずに始める
+   - 検索・絞り込みの条件とページ番号は残す。ページ数が減って範囲外になったときは、最後のページを表示する
+   - 読み込み直した一覧で絞り込みから外れた人は、選択中の件数と CSV の対象に含めない。選んだ人が全員外れたときは「0 件を選択中」とし、CSV は書き出せない（絞り込んだ全員の書き出しには切り替えない）。検索・絞り込みを変えると選択は解除される
+   - 再読み込みに失敗したときは、清算の成功メッセージとは別に、一覧の取得エラーを画面に表示する（一覧は前の内容のまま）
 
 6. **キャンセルボタン クリック**
    - モーダルを閉じる
@@ -149,6 +152,7 @@ async function registerPaidInvitation(
 
 - `useState` で members, loading, error, selectedMember, noteInput などを管理
 - 並び順・絞り込み・ページ送り・CSV の処理は `members/_components/memberList.ts` にまとめ、同じ階層の `memberList.test.mjs` でテストする
+- 清算と一覧の再読み込みの順序は `members/_components/settlePayment.ts` にまとめ、`settlePayment.test.mjs` でテストする
 - `useCallback` で `loadMembers` 関数をメモ化（依存関係管理）
 - `useEffect` で マウント時に自動的に `loadMembers()` 呼び出し
 - エラーメッセージは赤色パネル表示（`siteStyles.ts` の `alertError`、`role="alert"`）。清算の失敗は、モーダルを開いているあいだはモーダルの中に表示する
