@@ -246,6 +246,27 @@ def test_match_role_ids_rejects_ids_not_found_in_discord():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+	"fetch_result",
+	[{"return_value": []}, {"side_effect": Exception("Discord API error 500")}],
+	ids=["empty", "failed"],
+)
+async def test_sync_aborts_before_saving_when_members_are_not_fetched(fetch_result):
+	# 取得できていない一覧で保存すると、在籍しているメンバーまで退出扱いで削除される（#188）
+	with patch.object(roles_api, "_get_token", return_value="token"), \
+		patch.object(roles_api, "fetch_guild_roles", new_callable=AsyncMock, return_value=DISCORD_ROLES), \
+		patch.object(roles_api, "fetch_all_guild_members", new_callable=AsyncMock, **fetch_result), \
+		patch.object(roles_api, "save_guild_members") as mock_save, \
+		patch.object(roles_api, "sync_member_lists") as mock_sync:
+		with pytest.raises(HTTPException) as exc_info:
+			await roles_api.sync_members_from_discord({"app_role": "admin"})
+
+	assert exc_info.value.status_code == 502
+	mock_save.assert_not_called()
+	mock_sync.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_sync_aborts_before_saving_when_required_ids_are_missing(monkeypatch):
 	monkeypatch.delenv("ADMIN_ROLE_IDS")
 	with patch.object(roles_api, "_get_token", return_value="token"), \

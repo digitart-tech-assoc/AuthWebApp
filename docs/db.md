@@ -246,7 +246,7 @@ CREATE TABLE paid_invitations (
 ```
 
 ### `guild_members`
-Discord サーバーに所属するメンバーのキャッシュ情報。
+Discord サーバーに所属するメンバーのキャッシュ情報。`POST /api/v1/roles/members/sync` で全メンバーを保存し、サーバーを退出したユーザーの行は削除します（#188）。
 
 ```sql
 CREATE TABLE guild_members (
