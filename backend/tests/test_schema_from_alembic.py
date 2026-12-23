@@ -1,0 +1,289 @@
+"""Alembic だけで DB を構築できることを、実際の PostgreSQL で確かめるテスト（#361）
+
+MIGRATION_TEST_DATABASE_URL（データベースを作成できるユーザーの接続先）があるときだけ実行する。
+接続先の DB には触れず、同じサーバーに一時的な DB を作って使い、終わったら消す。
+"""
+
+import os
+import subprocess
+import sys
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import psycopg2
+import pytest
+
+from app.db import connection
+from app.db.guild_repository import fetch_guild_members, save_guild_members
+from app.db.manifest_repository import fetch_manifest
+from app.db.membership_repository import cleanup_expired_prospective_members
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+SERVER_URL = os.getenv("MIGRATION_TEST_DATABASE_URL", "")
+
+pytestmark = pytest.mark.skipif(not SERVER_URL, reason="MIGRATION_TEST_DATABASE_URL が未設定")
+
+# 列を追加するときは、マイグレーションと合わせてここも更新する
+EXPECTED_COLUMNS = {
+	"role_categories": "id name display_order is_collapsed permissions is_restricted",
+	"role_manifests": "role_id name color hoist mentionable permissions position category_id is_managed_by_app is_our_bot updated_at",
+	"role_member_assignments": "role_id user_id",
+	"role_audit_logs": "id occurred_at request_id operation system target_type target_id action before after actor_sub actor_discord_id",
+	"users": "id user_id discord_id created_at updated_at",
+	"user_memberships": "discord_id membership_type assigned_by assigned_at created_at",
+	"paid_invitations": "id discord_id user_id note expires_at assigned_by assigned_at created_at",
+	"guild_members": "user_id username display_name avatar updated_at",
+	"student_profiles": (
+		"id discord_id student_number name furigana department gender phone email_aoyama email_verified email_verified_at "
+		"otp_verified otp_verified_at profile_submitted_at updated_at created_at"
+	),
+	"join_requests": "id email name form_type status metadata created_at updated_at",
+	"otp_codes": "id join_request_id code_hash expires_at verified_at attempt_count created_at",
+	"otp_records": "id discord_id email_aoyama code attempt_count verified verified_at expires_at created_at",
+	"member_survey_responses": (
+		"id profile_id student_number join_request_id digitart_channels digitart_channels_other circle_search_channels "
+		"circle_search_other discord_invite_source discord_invite_other interested_fields interested_fields_other motivations "
+		"motivations_other raw_payload created_at updated_at survey_version match_method answers"
+	),
+	"pre_member_removal_log": "id discord_id source_flow expired_at removed_at reason created_at",
+	"alembic_version": "version_num",
+	"v_users_with_app_role": "id user_id discord_id app_role created_at updated_at",
+}
+
+# #361 より前に init_db() が作っていたもののうち、0009 までの Alembic にないもの。
+# user_memberships の外部キーは、さらに古い定義に含まれていたもの
+LEGACY_INIT_DB = """
+ALTER TABLE role_categories ADD COLUMN permissions BIGINT DEFAULT 0;
+ALTER TABLE role_categories ADD COLUMN is_restricted BOOLEAN DEFAULT FALSE;
+ALTER TABLE role_manifests ADD COLUMN is_our_bot BOOLEAN DEFAULT FALSE;
+CREATE TABLE users (
+	id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::TEXT, user_id TEXT UNIQUE NOT NULL, discord_id TEXT UNIQUE,
+	created_at TIMESTAMPTZ DEFAULT now(), updated_at TIMESTAMPTZ DEFAULT now()
+);
+CREATE TABLE paid_invitations (
+	id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::TEXT, discord_id TEXT UNIQUE NOT NULL, user_id TEXT, note TEXT,
+	expires_at TIMESTAMPTZ, assigned_by TEXT, assigned_at TIMESTAMPTZ DEFAULT now(), created_at TIMESTAMPTZ DEFAULT now()
+);
+CREATE TABLE guild_members (
+	user_id TEXT PRIMARY KEY, username TEXT NOT NULL, display_name TEXT, avatar TEXT, updated_at TIMESTAMPTZ DEFAULT now()
+);
+CREATE TABLE user_memberships (
+	discord_id TEXT NOT NULL REFERENCES guild_members(user_id) ON DELETE CASCADE,
+	membership_type TEXT NOT NULL CHECK (membership_type IN ('member', 'admin', 'pre_member', 'obog', 'sub_user')),
+	assigned_by TEXT, assigned_at TIMESTAMPTZ DEFAULT now(), created_at TIMESTAMPTZ DEFAULT now(),
+	PRIMARY KEY (discord_id, membership_type)
+);
+CREATE INDEX idx_user_memberships_discord_id ON user_memberships (discord_id);
+CREATE INDEX idx_user_memberships_membership_type ON user_memberships (membership_type);
+CREATE TABLE role_member_assignments (role_id TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (role_id, user_id));
+CREATE VIEW v_users_with_app_role AS
+	SELECT u.id, u.user_id, u.discord_id, 'none'::TEXT AS app_role, u.created_at, u.updated_at FROM users u;
+"""
+
+SAMPLE_ROWS = """
+INSERT INTO role_categories (id, name, permissions, is_restricted) VALUES ('c1', '学年', 8, FALSE);
+INSERT INTO role_manifests (role_id, name, position, category_id, is_our_bot) VALUES ('r1', 'role', 1, 'c1', TRUE);
+INSERT INTO users (user_id, discord_id) VALUES ('u1', '100');
+INSERT INTO guild_members (user_id, username) VALUES ('100', 'sample');
+INSERT INTO user_memberships (discord_id, membership_type) VALUES ('100', 'sub_user');
+INSERT INTO paid_invitations (discord_id) VALUES ('100');
+INSERT INTO role_member_assignments VALUES ('r1', '100');
+"""
+SAMPLE_TABLES = [
+	"role_categories", "role_manifests", "users", "guild_members",
+	"user_memberships", "paid_invitations", "role_member_assignments",
+]
+# downgrade base で 0001 が消すテーブル以外（0010 の対象）
+KEPT_TABLES = SAMPLE_TABLES[2:]
+
+
+def _server_execute(sql):
+	conn = psycopg2.connect(SERVER_URL)
+	conn.autocommit = True
+	try:
+		with conn.cursor() as cur:
+			cur.execute(sql)
+	finally:
+		conn.close()
+
+
+@contextmanager
+def _temporary_db():
+	name = f"migration_test_{uuid.uuid4().hex}"
+	_server_execute(f"CREATE DATABASE {name}")
+	try:
+		yield urlsplit(SERVER_URL)._replace(path=f"/{name}").geturl()
+	finally:
+		_server_execute(f"DROP DATABASE {name} WITH (FORCE)")
+
+
+@pytest.fixture
+def db_url():
+	with _temporary_db() as url:
+		yield url
+
+
+@pytest.fixture(scope="module")
+def migrated_db_url():
+	"""upgrade head 済みの DB。モジュール内で共有するため、テストは変更をコミットしない"""
+	with _temporary_db() as url:
+		_alembic(url, "upgrade", "head")
+		yield url
+
+
+def _alembic(db_url, *args):
+	# -P: backend/alembic ディレクトリが alembic パッケージを隠さないよう、カレントディレクトリを検索対象に入れない
+	result = subprocess.run(
+		[sys.executable, "-P", "-m", "alembic", *args],
+		cwd=BACKEND_DIR,
+		env={**os.environ, "DATABASE_URL": db_url, "PYTHONUTF8": "1"},
+		capture_output=True,
+		text=True,
+		encoding="utf-8",
+	)
+	assert result.returncode == 0, result.stderr
+
+
+def _query(db_url, sql):
+	conn = psycopg2.connect(db_url)
+	try:
+		with conn, conn.cursor() as cur:
+			cur.execute(sql)
+			return cur.fetchall() if cur.description else []
+	finally:
+		conn.close()
+
+
+def _columns(db_url):
+	return _query(
+		db_url,
+		"""
+		SELECT table_name, column_name, data_type, is_nullable, column_default
+		FROM information_schema.columns WHERE table_schema = 'public' ORDER BY table_name, column_name
+		""",
+	)
+
+
+def _constraints_and_indexes(db_url):
+	return _query(
+		db_url,
+		"""
+		SELECT conrelid::regclass::text, pg_get_constraintdef(oid) FROM pg_constraint
+		WHERE connamespace = 'public'::regnamespace
+		UNION ALL
+		SELECT tablename, indexdef FROM pg_indexes WHERE schemaname = 'public'
+		ORDER BY 1, 2
+		""",
+	)
+
+
+def _rows(db_url, tables):
+	return {table: _query(db_url, f"SELECT * FROM {table}") for table in tables}
+
+
+def _tables_without_rls(db_url):
+	return _query(
+		db_url,
+		"SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p') AND NOT relrowsecurity",
+	)
+
+
+def _view_options(db_url):
+	return _query(db_url, "SELECT reloptions FROM pg_class WHERE oid = 'v_users_with_app_role'::regclass")[0][0]
+
+
+def test_empty_db_gets_all_tables_columns_and_view(db_url):
+	_alembic(db_url, "upgrade", "head")
+
+	actual = {}
+	for table, column, *_ in _columns(db_url):
+		actual.setdefault(table, set()).add(column)
+	assert actual == {table: set(columns.split()) for table, columns in EXPECTED_COLUMNS.items()}
+	assert _tables_without_rls(db_url) == []
+	assert _view_options(db_url) == ["security_invoker=on"]
+
+
+def test_backend_works_on_db_built_by_alembic(db_url, monkeypatch):
+	_alembic(db_url, "upgrade", "head")
+	_query(
+		db_url,
+		"""
+		INSERT INTO role_categories (id, name) VALUES ('c1', 'category');
+		INSERT INTO role_manifests (role_id, name, position, category_id) VALUES ('r1', 'role', 1, 'c1');
+		INSERT INTO user_memberships (discord_id, membership_type, assigned_by, assigned_at)
+		VALUES ('100', 'pre_member', 'P', '2020-04-01');
+		""",
+	)
+	connection.dispose_pool()
+	monkeypatch.setattr(connection, "DATABASE_URL", db_url)
+	try:
+		manifest = fetch_manifest()
+		save_guild_members([{"user_id": "100", "username": "sample"}])
+		members = fetch_guild_members()
+		cleanup = cleanup_expired_prospective_members()
+	finally:
+		connection.dispose_pool()
+
+	assert [c["is_restricted"] for c in manifest["categories"]] == [False]
+	assert [r["is_our_bot"] for r in manifest["roles"]] == [False]
+	assert len(members) == 1
+	assert cleanup == {"removed": 1}
+	assert _query(db_url, "SELECT discord_id, source_flow FROM pre_member_removal_log") == [("100", "P")]
+
+
+@pytest.mark.parametrize(
+	("memberships", "expected"),
+	[
+		([], "none"),
+		(["pre_member"], "pre_member"),
+		(["pre_member", "obog"], "obog"),
+		(["obog", "sub_user"], "member"),
+		(["member", "admin"], "admin"),
+	],
+)
+def test_view_resolves_app_role(migrated_db_url, memberships, expected):
+	conn = psycopg2.connect(migrated_db_url)
+	try:
+		with conn.cursor() as cur:
+			cur.execute("INSERT INTO users (user_id, discord_id) VALUES ('u1', '100')")
+			for membership in memberships:
+				cur.execute("INSERT INTO user_memberships (discord_id, membership_type) VALUES ('100', %s)", (membership,))
+			cur.execute("SELECT app_role FROM v_users_with_app_role")
+			assert cur.fetchall() == [(expected,)]
+	finally:
+		# コミットせずに閉じ、同じ DB を使う次のケースに残さない
+		conn.close()
+
+
+def test_existing_db_keeps_data_and_matches_fresh_db(db_url, migrated_db_url):
+	"""init_db() で作られたテーブルがある DB（本番の想定）に適用しても、失敗せずデータが変わらない"""
+	_alembic(db_url, "upgrade", "0009_member_survey_answers")
+	_query(db_url, LEGACY_INIT_DB + SAMPLE_ROWS)
+	rows = _rows(db_url, SAMPLE_TABLES)
+	view_sql = "SELECT pg_get_viewdef('v_users_with_app_role'::regclass)"
+	view = _query(db_url, view_sql)
+
+	_alembic(db_url, "upgrade", "head")
+
+	assert _rows(db_url, SAMPLE_TABLES) == rows
+	assert _columns(db_url) == _columns(migrated_db_url)
+	assert _constraints_and_indexes(db_url) == _constraints_and_indexes(migrated_db_url)
+	assert _tables_without_rls(db_url) == []
+	# 既存のビューは、定義を変えずに security_invoker だけを付ける
+	assert _query(db_url, view_sql) == view
+	assert _view_options(db_url) == ["security_invoker=on"]
+
+
+def test_downgrade_keeps_consolidated_tables_and_can_be_reapplied(db_url):
+	_alembic(db_url, "upgrade", "head")
+	_query(db_url, SAMPLE_ROWS)
+	rows = _rows(db_url, KEPT_TABLES)
+
+	_alembic(db_url, "downgrade", "base")
+	assert _rows(db_url, KEPT_TABLES) == rows
+
+	_alembic(db_url, "upgrade", "head")
+	assert _rows(db_url, KEPT_TABLES) == rows
+	assert _tables_without_rls(db_url) == []
