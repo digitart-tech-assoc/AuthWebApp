@@ -70,7 +70,7 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
 - サーバー起動: `uvicorn app.main:app --host 0.0.0.0 --port 5174 --reload`
 - テスト実行: `pytest`
 - DB マイグレーション適用: `alembic upgrade head`（手順は下の「DB マイグレーション」）
-  - **本番では、Backend をデプロイする前に適用してください。** 例えば `0007_add_role_audit_logs` を適用せずに新しい Backend を動かすと、`role_audit_logs` への記録が失敗するため、マニフェストの保存やロールの割り当ての更新がすべて失敗します。
+  - **本番では、Backend をデプロイする前に適用してください。** 未適用のものがあると、デプロイスクリプトが中止します（下の「デプロイ時の確認」）。例えば `0007_add_role_audit_logs` を適用せずに新しい Backend を動かすと、`role_audit_logs` への記録が失敗するため、マニフェストの保存やロールの割り当ての更新がすべて失敗します。
 - マイグレーション作成: `alembic revision -m "<message>"`
 - 動作確認: `docker compose up --build` で Docker 環境を立ち上げて実施
 
@@ -85,6 +85,13 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
   alembic stamp 0007_add_role_audit_logs   # 適用済みの記録だけを直す（テーブルは変えない）
   alembic upgrade head
   ```
+- **デプロイ時の確認:** `deploy.sh` / `deploy--no-cache.sh` は、イメージをビルドしたあと、本番を変える前に `check-migrations.sh` を実行します。新しいイメージの中のマイグレーションと `.env` の `DATABASE_URL` の DB を比べ、次の場合はデプロイを中止します。自動では適用しません。
+  - **未適用のものがある:** バックアップを取り、内容を確認してから、表示されるコマンドで適用して、もう一度デプロイします。動いている Pod の中の `alembic` は古いイメージのもので、新しいマイグレーションを含まないため、使わないでください。
+    ```bash
+    docker run --rm --env-file .env authwebapp-backend:<バージョン> alembic upgrade head
+    ```
+  - **DB のほうが新しい:** コードが最新か確認します。古いバージョンに切り戻すときは、そのバージョンが今の DB で動くことを確かめてから、`ALLOW_NEWER_DB=true ./deploy.sh <バージョン>` を実行します。
+  - **確認できない（DB に接続できないなど）:** 接続文字列などが出るのを防ぐため、エラーの内容は表示しません。表示されるコマンドで原因を確認します。
 - **適用済みのマイグレーションは書き換えず、** 変更は新しいリビジョンで追加します。テーブルや列を変えたら、[db.md](db.md) と `tests/test_schema_from_alembic.py` の `EXPECTED_COLUMNS` も更新します。
 - **`0010_consolidate_schema` の downgrade は何もしません。** 元からあったテーブルとデータを消さないためです。`downgrade base` のあとも `users` などは残り、そのまま `upgrade head` を再適用できます。
 - **検証:** 実際の PostgreSQL で構築結果を確かめるテストは、`MIGRATION_TEST_DATABASE_URL` を設定したときだけ実行されます（CI の `DB Migration Check` では常に実行）。同じサーバーに一時的な DB を作って消すため、ローカルの使い捨ての PostgreSQL を指定してください。

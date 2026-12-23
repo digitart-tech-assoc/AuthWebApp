@@ -184,9 +184,9 @@ def migrated_db_url():
 		yield url
 
 
-def _alembic(db_url, *args):
+def _run_alembic(db_url, *args):
 	# -P: backend/alembic ディレクトリが alembic パッケージを隠さないよう、カレントディレクトリを検索対象に入れない
-	result = subprocess.run(
+	return subprocess.run(
 		[sys.executable, "-P", "-m", "alembic", *args],
 		cwd=BACKEND_DIR,
 		env={**os.environ, "DATABASE_URL": db_url, "PYTHONUTF8": "1"},
@@ -194,6 +194,10 @@ def _alembic(db_url, *args):
 		text=True,
 		encoding="utf-8",
 	)
+
+
+def _alembic(db_url, *args):
+	result = _run_alembic(db_url, *args)
 	assert result.returncode == 0, result.stderr
 
 
@@ -363,3 +367,20 @@ def test_downgrade_keeps_consolidated_tables_and_can_be_reapplied(db_url):
 	_alembic(db_url, "upgrade", "head")
 	assert _rows(db_url, KEPT_TABLES) == rows
 	assert _tables_without_rls(db_url) == []
+
+
+def test_check_heads_output_used_by_deploy_script(db_url):
+	"""check-migrations.sh（#381）が見分けに使う、alembic の終了コードと文言"""
+	_alembic(db_url, "upgrade", "0009_member_survey_answers")
+	pending = _run_alembic(db_url, "current", "--check-heads")
+	_alembic(db_url, "upgrade", "head")
+	applied = _run_alembic(db_url, "current", "--check-heads")
+	_query(db_url, "UPDATE alembic_version SET version_num = '9999_future'")
+	newer_check = _run_alembic(db_url, "current", "--check-heads")
+	newer = _run_alembic(db_url, "current")
+
+	assert pending.returncode != 0
+	assert "Database is not on all head revisions" in pending.stdout + pending.stderr
+	assert applied.returncode == 0
+	assert newer_check.returncode != 0
+	assert "Can't locate revision identified by" in newer.stdout + newer.stderr
