@@ -101,6 +101,8 @@ _self_create_limiter = SlidingWindowRateLimiter(ROLE_SELF_CREATE_RATE_LIMIT, ROL
 
 # Push の errors で、Discord のロール数の上限によるロール作成の失敗を表す文言
 PUSH_ERROR_ROLE_LIMIT_REACHED = "Discord guild role limit reached"
+# Push の errors で、Discord にない会員種別のロールを作り直さなかったことを表す文言（#322）
+PUSH_ERROR_MEMBERSHIP_ROLE_MISSING = "membership role is missing in Discord; restore it and update the role ID settings"
 
 
 def _is_role_limit_error(exc: BaseException) -> bool:
@@ -158,7 +160,11 @@ async def _sync_role_definitions(
 	"""ロール定義の同期（Delete → Create / Update）
 
 	Discord のロールを変更するたびに、その場で監査ログに記録する（記録に失敗しても続行する）。
+	DB にあって Discord にないロールは作成し、DB の ID を作成したロールの ID に置き換える（仮 ID のロールも、
+	Discord で直接削除されたロールも同じ）。置き換えないと、次の push で作成したロールを削除してまた作り直す（#322）。
+	会員種別のロール（環境変数で ID を指定するもの）は作り直さず、errors に入れる。作り直すと環境変数の ID と一致しなくなるため。
 	"""
+	membership_ids = {role_id for ids in membership_role_ids().values() for role_id in ids}
 	actual_by_id = {role["role_id"]: role for role in actual_roles}
 	desired_by_id = {role["role_id"]: role for role in desired_roles}
 
@@ -195,6 +201,10 @@ async def _sync_role_definitions(
 		role_id = role["role_id"]
 		actual = actual_by_id.get(role_id)
 		if actual is None:
+			if role_id in membership_ids:
+				logger.error("Discord role push: membership role %s is missing in Discord; not recreated", role_id)
+				errors.append(f"Failed to create role {role_id} ({PUSH_ERROR_MEMBERSHIP_ROLE_MISSING})")
+				continue
 			try:
 				new_role_discord = await create_guild_role(
 					DISCORD_GUILD_ID, token, build_role_create_payload(role), wait_for_bucket_reset=True
@@ -205,12 +215,11 @@ async def _sync_role_definitions(
 					SYSTEM_DISCORD, TARGET_ROLE, real_id, ACTION_CREATE,
 					None, {f: new_role_discord.get(f) for f in DISCORD_ROLE_AUDIT_FIELDS},
 				)])
-				if str(role_id).startswith("draft-"):
-					await asyncio.to_thread(update_role_id, role_id, real_id, audit)
-					desired_by_id[real_id] = role
-					role["role_id"] = real_id
-					actual_by_id[real_id] = new_role_discord
-					created_real_ids.add(real_id)
+				await asyncio.to_thread(update_role_id, role_id, real_id, audit)
+				desired_by_id[real_id] = role
+				role["role_id"] = real_id
+				actual_by_id[real_id] = new_role_discord
+				created_real_ids.add(real_id)
 			except Exception as exc:
 				# ロール数の上限による失敗は、画面で固定文言を出せるよう決まった文言にする（#235）
 				reason = PUSH_ERROR_ROLE_LIMIT_REACHED if _is_role_limit_error(exc) else describe_exception(exc)
@@ -644,11 +653,17 @@ async def push_roles_to_discord(
 		logger.exception("Discord role push: fetch guild roles failed")
 		raise HTTPException(status_code=502, detail="Failed to fetch roles from Discord") from exc
 
+	ids_before_sync = [str(r["role_id"]) for r in desired_roles]
 	(
 		updated, created, deleted, skipped_managed,
 		created_real_ids, deleted_role_ids, sync_errors,
 		actual_by_id, desired_by_id
 	) = await _sync_role_definitions(desired_roles, actual_roles, token, audit)
+	# Discord で消えていたため作り直したロール（新規ロールではないため、作成の通知の対象にしない）
+	recreated_ids = {
+		r["role_id"] for old_id, r in zip(ids_before_sync, desired_roles)
+		if r["role_id"] != old_id and not old_id.startswith("draft-")
+	}
 
 	reordered, reorder_errors = await _reorder_roles(
 		desired_roles, actual_by_id, created_real_ids, token, audit
@@ -663,7 +678,7 @@ async def push_roles_to_discord(
 	await notify_roles_created(
 		[
 			r["role_id"] for r in desired_roles
-			if r["role_id"] in created_real_ids
+			if r["role_id"] in created_real_ids - recreated_ids
 			and r.get("category_id") in assignable_category_ids
 			and not int(r.get("permissions") or 0)
 		],
