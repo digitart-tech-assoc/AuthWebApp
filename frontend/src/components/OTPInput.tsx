@@ -39,8 +39,8 @@ export default function OTPInput({ length = 6, onComplete, autoFocus = true, val
     }
   };
 
-  const handleChange = (idx: number, text: string) => {
-    const { values: next, focus } = applyInput(values, idx, text);
+  const handleChange = (idx: number, text: string, caret: number | null) => {
+    const { values: next, focus } = applyInput(values, idx, text, caret);
     commit(next);
     if (focus !== null) inputs.current[focus]?.focus();
   };
@@ -72,7 +72,7 @@ export default function OTPInput({ length = 6, onComplete, autoFocus = true, val
           // 1 枠 1 桁の制限は applyInput で行う
           autoComplete={i === 0 ? "one-time-code" : undefined}
           value={values[i]}
-          onChange={(e) => handleChange(i, e.target.value)}
+          onChange={(e) => handleChange(i, e.target.value, e.target.selectionStart)}
           onKeyDown={(e) => handleKeyDown(e, i)}
           onPaste={(e) => handlePaste(e, i)}
           disabled={disabled}

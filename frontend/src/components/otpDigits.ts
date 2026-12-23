@@ -26,16 +26,22 @@ export function distributeDigits(values: readonly string[], idx: number, text: s
   return { values: next, focus: Math.min(start + filled.length, length - 1) };
 }
 
-/** 1 つの枠の change イベントで届いた値（枠に残っている数字を含む）を反映する */
-export function applyInput(values: readonly string[], idx: number, text: string): DigitsUpdate {
+/**
+ * 1 つの枠の change イベントで届いた値（枠に残っている数字を含む）を反映する。
+ * caret は入力後のカーソル位置（取得できないときは null で、末尾とみなす）
+ */
+export function applyInput(values: readonly string[], idx: number, text: string, caret: number | null): DigitsUpdate {
   let digits = onlyDigits(text);
 
   // 埋まっている枠に入力すると、元の数字も一緒に届く。それを除いて、新しく入力した分だけを使う。
   // ちょうど全桁分のときは、自動入力で枠の値ごと置き換わったコードとみなし、そのまま使う
   const current = values[idx];
   if (current && digits.length > 1 && digits.length !== values.length) {
-    if (digits.startsWith(current)) digits = digits.slice(1);
-    else if (digits.endsWith(current)) digits = digits.slice(0, -1);
+    // カーソルは入力した文字の直後にあるため、その後ろに数字があれば、それが元の数字。
+    // 値の比較だけで決めると、コードの先頭が元の数字と同じときにコードの側を削ってしまう
+    const currentIsLast = caret !== null && onlyDigits(text.slice(caret)) === current;
+    if (currentIsLast) digits = digits.slice(0, -1);
+    else if (digits.startsWith(current)) digits = digits.slice(1);
   }
 
   return distributeDigits(values, idx, digits) ?? { values: values.map((v, i) => (i === idx ? "" : v)), focus: null };
