@@ -41,6 +41,8 @@ export interface MemberListResponse {
 	obog_list: SyncedMembershipRow[];
 	/** 書き込まない種別の差分。ロールが見つからない（環境変数が未設定の）種別は null */
 	diff: Partial<Record<DiffOnlyMembershipType, MembershipDiff | null>>;
+	/** Bot が操作できないロールの割当を Discord に合わせた結果。Bot の最上位ロールが分からず、合わせなかった場合は null（#239） */
+	assignment_sync: { role_ids: string[]; added: number; removed: number } | null;
 	/** 同期後も操作者が admin か。操作者の Discord ID が分からない場合は null（#210） */
 	operator_is_admin: boolean | null;
 }
