@@ -146,7 +146,7 @@ Discord Bot が新規参加者を検知した際に呼び出す内部登録エ�
 }
 ```
 
-`membership_type` は処理後の会員種別です。`pre_member` のほか、登録しなかった人では `member`（`member` の行がある）または `sub_user`（`member` の行がなく、`sub_user` の行か sub垢 ロールの割当がある）になります。
+`membership_type` は処理後の会員種別です。`pre_member` のほか、登録しなかった人では `member`（`member` の行があり、`sub_user` の行がない）または `sub_user`（`sub_user` の行がある、または `member` の行がなく sub垢 ロールの割当がある）になります。両方の行がある人（既存データ）は、Bot のロール同期と同じく `sub_user` を優先します。
 
 登録しなかった場合の `result` は `created` が `false` になり、`message` に理由が入ります。
 

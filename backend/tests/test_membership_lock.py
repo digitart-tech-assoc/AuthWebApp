@@ -442,12 +442,21 @@ def test_register_pre_member_takes_lock_first(db):
 
 @pytest.mark.parametrize(
 	("setup", "membership_type"),
-	[("member-row", "member"), ("sub_user-row", "sub_user"), ("sub-assignment", "sub_user")],
+	[
+		("member-row", "member"),
+		("sub_user-row", "sub_user"),
+		("sub-assignment", "sub_user"),
+		# 両方の行がある既存データは、Bot の同期と同じく sub_user を優先する
+		("both-rows", "sub_user"),
+	],
 )
 def test_register_pre_member_skips_member_or_sub_user(db, setup, membership_type):
 	if setup == "member-row":
 		db.add_membership(USER, "member")
 	elif setup == "sub_user-row":
+		db.add_membership(USER, "sub_user")
+	elif setup == "both-rows":
+		db.add_membership(USER, "member")
 		db.add_membership(USER, "sub_user")
 	else:
 		db.assign(SUB, USER)

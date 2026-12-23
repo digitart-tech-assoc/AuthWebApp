@@ -413,7 +413,8 @@ def register_pre_member(discord_id: str, source: str | None = None, audit: Audit
 	pre-member と同時に持てない種別のため、行も割当も作らずに created=False を返す（#276）。
 	obog は同時に持てない種別ではないため、判定に含めない。
 	Bot が参加時に付けるロールを決められるよう、結果の membership_type で種別を返す（#342）。
-	member の行があれば member、なければ（sub_user の行、または sub垢 の割当だけなら）sub_user とする。
+	member の行だけがあれば member、それ以外（sub_user の行がある、または sub垢 の割当だけ）は sub_user とする。
+	両方の行がある人（既存データ）は、Bot の同期・membership_backfill と同じく sub_user を優先する。
 
 	トランザクションの最初に lock_memberships を取り、確認から書き込みまでを、種別を変えるほかの経路と直列化する。
 	デッドロックで失敗した場合は、1 回だけ呼び直す（retry_on_deadlock。#264）。
@@ -435,14 +436,15 @@ def register_pre_member(discord_id: str, source: str | None = None, audit: Audit
 			if is_member_or_sub_user(cur, discord_id, sub_user_role_ids):
 				logger.info("register_pre_member: skipped (already member or sub_user)")
 				cur.execute(
-					"SELECT 1 FROM user_memberships WHERE discord_id = %s AND membership_type = 'member'",
+					"SELECT membership_type FROM user_memberships WHERE discord_id = %s",
 					(discord_id,),
 				)
-				is_member_row = cur.fetchone() is not None
+				held_types = {row[0] for row in cur.fetchall()}
+				is_member = MembershipType.MEMBER in held_types and MembershipType.SUB_USER not in held_types
 				return {
 					"discord_id": discord_id,
 					"created": False,
-					"membership_type": MembershipType.MEMBER if is_member_row else MembershipType.SUB_USER,
+					"membership_type": MembershipType.MEMBER if is_member else MembershipType.SUB_USER,
 					"message": "Already member or sub_user",
 					"assigned_at": None,
 					"assigned_by": None,
