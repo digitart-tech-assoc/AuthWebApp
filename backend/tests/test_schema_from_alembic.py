@@ -82,9 +82,9 @@ CREATE VIEW v_users_with_app_role AS
 	SELECT u.id, u.user_id, u.discord_id, 'none'::TEXT AS app_role, u.created_at, u.updated_at FROM users u;
 """
 
-# 本番の構造（2026-12-23 に確認）のうち、0007 までの Alembic と異なるもの。
-# 構造は 0007 相当だが、alembic_version は 0003 のままで、Alembic にない旧テーブルも残っている
-PRODUCTION_DIFFERENCES = """
+# 本番と開発環境に共通する構造（2026-12-24 に確認）のうち、Alembic と異なるもの。
+# Alembic にない旧テーブルも残っている（ここでは、ほかのテーブルを参照する role_assignments だけを再現する）
+DEPLOYED_DIFFERENCES = """
 ALTER TABLE role_categories
 	ALTER display_order DROP NOT NULL, ALTER is_collapsed DROP NOT NULL, ADD permissions BIGINT DEFAULT 0,
 	ADD is_restricted BOOLEAN NOT NULL DEFAULT TRUE, ADD created_at TIMESTAMPTZ DEFAULT now();
@@ -130,7 +130,6 @@ ALTER TABLE guild_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE user_memberships ENABLE ROW LEVEL SECURITY;
 ALTER TABLE role_member_assignments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE role_assignments ENABLE ROW LEVEL SECURITY;
-UPDATE alembic_version SET version_num = '0003_add_student_registration';
 """
 
 SAMPLE_ROWS = """
@@ -325,14 +324,24 @@ def test_existing_db_keeps_data_and_matches_fresh_db(db_url, migrated_db_url):
 	assert _view_options(db_url) == ["security_invoker=on"]
 
 
-def test_production_structure_can_be_upgraded_after_stamp(db_url, migrated_db_url):
-	"""本番と同じ構造に docs/backend.md の手順（stamp 0007 → upgrade head）で適用しても、失敗せずデータが変わらない"""
+@pytest.mark.parametrize(
+	("structure", "recorded", "needs_stamp"),
+	[
+		pytest.param("0009_member_survey_answers", "0009_member_survey_answers", False, id="production"),
+		# 構造は 0007 相当だが、alembic_version は 0003 のまま
+		pytest.param("0007_add_role_audit_logs", "0003_add_student_registration", True, id="development"),
+	],
+)
+def test_deployed_structure_can_be_upgraded(db_url, migrated_db_url, structure, recorded, needs_stamp):
+	"""本番・開発環境と同じ構造に docs/backend.md の手順で適用しても、失敗せずデータが変わらない"""
 	tables = [*SAMPLE_TABLES, "role_assignments"]
-	_alembic(db_url, "upgrade", "0007_add_role_audit_logs")
-	_query(db_url, PRODUCTION_DIFFERENCES + SAMPLE_ROWS + "INSERT INTO role_assignments (user_id, role_id) VALUES ('u1', 'r1');")
+	_alembic(db_url, "upgrade", structure)
+	_query(db_url, f"UPDATE alembic_version SET version_num = '{recorded}'")
+	_query(db_url, DEPLOYED_DIFFERENCES + SAMPLE_ROWS + "INSERT INTO role_assignments (user_id, role_id) VALUES ('u1', 'r1');")
 	rows = _rows(db_url, tables)
 
-	_alembic(db_url, "stamp", "0007_add_role_audit_logs")
+	if needs_stamp:
+		_alembic(db_url, "stamp", structure)
 	_alembic(db_url, "upgrade", "head")
 
 	assert _rows(db_url, tables) == rows

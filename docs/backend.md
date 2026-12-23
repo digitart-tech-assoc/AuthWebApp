@@ -79,11 +79,11 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
 
 - **新しい環境・空の DB:** `alembic upgrade head` だけで、必要なテーブル・ビュー・RLS がそろいます。Docker で実行する場合は、イメージをビルドしてから `docker compose run --rm backend alembic upgrade head` を実行します。`DATABASE_URL` の接続先に適用されるため、実行前に接続先を確認してください。
 - **以前 `init_db()` だけで作った開発用 DB:** `alembic_version` がないため、`0001_initial` が `relation "role_categories" already exists` で失敗します。空の DB を作り直して適用してください。
-- **本番（2026-12-23 時点）:** 構造は `0007` まで反映済みですが、`alembic_version` は `0003` のままです。そのまま `upgrade head` を実行すると `0004` が `already exists` で失敗します。初回だけ、バックアップを取り、接続先を確認してから次の順に実行します（`0008` は認証済みなのに `pending` のままの申請を `verified` に直します）。2 回目以降は `upgrade head` だけです。
+- **本番（2026-12-24 時点）:** `0009` まで適用済みです。以降は `upgrade head` だけを実行します。**`stamp` は実行しないでください**（適用済みの記録が巻き戻ります）。
+- **`alembic_version` が実際の構造より古い DB（2026-12-24 時点の開発環境）:** `alembic current` が `0003_add_student_registration` なのに `0004`〜`0007` のテーブルがあると、`upgrade head` は `0004` で `already exists` になり失敗します。`pre_member_removal_log`・`member_survey_responses`・`role_audit_logs` があり、`public` の全テーブルで RLS が有効なことを確かめてから、一度だけ次の順に実行します（`0008` は、認証済みなのに `pending` のままの申請を `verified` に直します）。
   ```bash
-  alembic current                          # 0003_add_student_registration であることを確認する
   alembic stamp 0007_add_role_audit_logs   # 適用済みの記録だけを直す（テーブルは変えない）
-  alembic upgrade head                     # 0008 → 0009 → 0010
+  alembic upgrade head
   ```
 - **適用済みのマイグレーションは書き換えず、** 変更は新しいリビジョンで追加します。テーブルや列を変えたら、[db.md](db.md) と `tests/test_schema_from_alembic.py` の `EXPECTED_COLUMNS` も更新します。
 - **`0010_consolidate_schema` の downgrade は何もしません。** 元からあったテーブルとデータを消さないためです。`downgrade base` のあとも `users` などは残り、そのまま `upgrade head` を再適用できます。
