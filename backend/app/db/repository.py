@@ -4,7 +4,6 @@ NOTE: このモジュールは後方互換性のためのファサード（再�
 既存のコードを壊さずに段階的リファクタリングを行うため、全公開関数を再エクスポートしています。
 新規コードでは以下のドメイン別モジュールを直接参照してください:
 - app.db.connection: DB接続管理・ログユーティリティ
-- app.db.schema: DDL/マイグレーション (init_db)
 - app.db.manifest_repository: ロールマニフェスト・カテゴリ
 - app.db.guild_repository: ギルドメンバー・ロール割り当て
 - app.db.membership_repository: メンバーシップ・参加申請
@@ -21,12 +20,7 @@ from app.db.connection import (
 	_should_log_to_stdout,
 )
 
-# 2. DDL & マイグレーション
-from app.db.schema import (
-	init_db,
-)
-
-# 3. ロールマニフェスト関連
+# 2. ロールマニフェスト関連
 from app.db.manifest_repository import (
 	fetch_manifest,
 	patch_manifest_db,
@@ -35,7 +29,7 @@ from app.db.manifest_repository import (
 	update_role_id,
 )
 
-# 4. ギルドメンバー・ロール割り当て関連
+# 3. ギルドメンバー・ロール割り当て関連
 from app.db.guild_repository import (
 	add_user_to_role,
 	batch_update_user_roles,
@@ -48,7 +42,7 @@ from app.db.guild_repository import (
 	validate_role_assignment_changes,
 )
 
-# 5. メンバーシップ関連
+# 4. メンバーシップ関連
 from app.db.membership_repository import (
 	add_to_member_list,
 	add_to_user_membership,
@@ -74,7 +68,7 @@ from app.db.membership_repository import (
 	sync_member_lists,
 )
 
-# 6. OTP・参加申請関連
+# 5. OTP・参加申請関連
 from app.db.otp_repository import (
 	create_join_request,
 	create_otp_code,
@@ -85,7 +79,7 @@ from app.db.otp_repository import (
 	verify_otp,
 )
 
-# 7. 学生登録・学生OTP関連
+# 6. 学生登録・学生OTP関連
 from app.db.student_repository import (
 	create_otp_record,
 	get_latest_verified_otp,
@@ -100,7 +94,6 @@ __all__ = [
 	"_connect",
 	"_log_db_access",
 	"_should_log_to_stdout",
-	"init_db",
 	"fetch_manifest",
 	"save_manifest",
 	"update_role_id",
