@@ -206,7 +206,7 @@ CREATE INDEX idx_user_memberships_membership_type ON user_memberships (membershi
 ```
 
 ### `v_users_with_app_role`（VIEW）
-`users` と `user_memberships` を結合し、アプリケーション上で有効な `app_role` を動的に算出する PostgreSQL ビュー。
+`users` と `user_memberships` を結合し、`app_role` を動的に算出する PostgreSQL ビュー。Supabase の SQL エディタなどでの確認用で、アプリケーションのコードは参照しません（権限判定は「運用・セキュリティルール」を参照）。`sub_user` は `member` として表示します。
 ビューは既定では所有者の権限で動き元テーブルの RLS を素通りするため、`security_invoker = on` を必ず指定する。
 
 ```sql
@@ -407,7 +407,7 @@ CREATE TABLE pre_member_removal_log (
    - `student_profiles`（氏名、電話番号、学生番号、メールアドレス）、`join_requests`（氏名、メールアドレス）、`guild_members`（ユーザー名、表示名）、`member_survey_responses`（学生番号）などは個人情報（PII）です。ログ出力やエラーレスポンスに生値を含めないこと。
    - `discord_id` は個人情報として扱いません。個人情報の範囲とログ・エラーの出力規約の詳細は [logging-and-errors.md](./logging-and-errors.md) を参照してください。
 2. **権限判定の原則**:
-   - アプリケーション側の権限判定は `v_users_with_app_role` ビューを参照して行います（テーブル直接操作による不整合を防ぐため）。JWT の `app_role` クレームは使いません（#269）。
+   - アプリケーション側の権限判定は、`user_memberships` から求めた `app_role` で行います（優先順位: admin > member > sub_user > obog > pre_member。`backend/app/db/user_repository.py`）。`v_users_with_app_role` ビューは使いません。JWT の `app_role` クレームは使いません（#269）。
 3. **ロール優先度（Position）**:
    - `role_manifests.position` は Discord のロール階層順序と連動します。Bot による差分同期時に利用されます。
 4. **マイグレーション運用**:

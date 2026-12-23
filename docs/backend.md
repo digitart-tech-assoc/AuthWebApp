@@ -79,6 +79,12 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
 
 - **新しい環境・空の DB:** `alembic upgrade head` だけで、必要なテーブル・ビュー・RLS がそろいます。Docker で実行する場合は、イメージをビルドしてから `docker compose run --rm backend alembic upgrade head` を実行します。`DATABASE_URL` の接続先に適用されるため、実行前に接続先を確認してください。
 - **以前 `init_db()` だけで作った開発用 DB:** `alembic_version` がないため、`0001_initial` が `relation "role_categories" already exists` で失敗します。空の DB を作り直して適用してください。
+- **本番（2026-12-23 時点）:** 構造は `0007` まで反映済みですが、`alembic_version` は `0003` のままです。そのまま `upgrade head` を実行すると `0004` が `already exists` で失敗します。初回だけ、バックアップを取り、接続先を確認してから次の順に実行します（`0008` は認証済みなのに `pending` のままの申請を `verified` に直します）。2 回目以降は `upgrade head` だけです。
+  ```bash
+  alembic current                          # 0003_add_student_registration であることを確認する
+  alembic stamp 0007_add_role_audit_logs   # 適用済みの記録だけを直す（テーブルは変えない）
+  alembic upgrade head                     # 0008 → 0009 → 0010
+  ```
 - **適用済みのマイグレーションは書き換えず、** 変更は新しいリビジョンで追加します。テーブルや列を変えたら、[db.md](db.md) と `tests/test_schema_from_alembic.py` の `EXPECTED_COLUMNS` も更新します。
 - **`0010_consolidate_schema` の downgrade は何もしません。** 元からあったテーブルとデータを消さないためです。`downgrade base` のあとも `users` などは残り、そのまま `upgrade head` を再適用できます。
 - **検証:** 実際の PostgreSQL で構築結果を確かめるテストは、`MIGRATION_TEST_DATABASE_URL` を設定したときだけ実行されます（CI の `DB Migration Check` では常に実行）。同じサーバーに一時的な DB を作って消すため、ローカルの使い捨ての PostgreSQL を指定してください。
