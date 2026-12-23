@@ -412,6 +412,9 @@ def register_pre_member(discord_id: str, source: str | None = None, audit: Audit
 	member / sub_user の行、または sub垢 ロールの割当がある人（サーバーを抜けて再参加した会員など）は、
 	pre-member と同時に持てない種別のため、行も割当も作らずに created=False を返す（#276）。
 	obog は同時に持てない種別ではないため、判定に含めない。
+	Bot が参加時に付けるロールを決められるよう、結果の membership_type で種別を返す（#342）。
+	member の行だけがあれば member、それ以外（sub_user の行がある、または sub垢 の割当だけ）は sub_user とする。
+	両方の行がある人（既存データ）は、Bot の同期・membership_backfill と同じく sub_user を優先する。
 
 	トランザクションの最初に lock_memberships を取り、確認から書き込みまでを、種別を変えるほかの経路と直列化する。
 	デッドロックで失敗した場合は、1 回だけ呼び直す（retry_on_deadlock。#264）。
@@ -422,7 +425,7 @@ def register_pre_member(discord_id: str, source: str | None = None, audit: Audit
 		audit: 渡すと、ロール割り当てを実際に追加したときに同じトランザクションで監査ログに記録する
 		
 	Returns:
-		{"discord_id": "...", "created": True/False}
+		{"discord_id": "...", "created": True/False, "membership_type": "pre_member" / "member" / "sub_user"}
 	"""
 	pre_member_role_id = os.getenv("PRE_MEMBER_ROLE_ID", "").strip()
 	sub_user_role_ids = membership_role_ids()[MembershipType.SUB_USER]
@@ -432,9 +435,16 @@ def register_pre_member(discord_id: str, source: str | None = None, audit: Audit
 
 			if is_member_or_sub_user(cur, discord_id, sub_user_role_ids):
 				logger.info("register_pre_member: skipped (already member or sub_user)")
+				cur.execute(
+					"SELECT membership_type FROM user_memberships WHERE discord_id = %s",
+					(discord_id,),
+				)
+				held_types = {row[0] for row in cur.fetchall()}
+				is_member = MembershipType.MEMBER in held_types and MembershipType.SUB_USER not in held_types
 				return {
 					"discord_id": discord_id,
 					"created": False,
+					"membership_type": MembershipType.MEMBER if is_member else MembershipType.SUB_USER,
 					"message": "Already member or sub_user",
 					"assigned_at": None,
 					"assigned_by": None,
@@ -499,6 +509,7 @@ def register_pre_member(discord_id: str, source: str | None = None, audit: Audit
 			return {
 				"discord_id": discord_id,
 				"created": created,
+				"membership_type": MembershipType.PRE_MEMBER,
 				"message": "Already in pre_member" if not created and existing is not None else None,
 				"assigned_at": assigned_at.isoformat() if assigned_at else created_at.isoformat() if created_at else None,
 				"assigned_by": source,

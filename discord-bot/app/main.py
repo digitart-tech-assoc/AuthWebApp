@@ -24,6 +24,7 @@ BOT_PREFIX = os.getenv("BOT_PREFIX", "!")
 BOT_PORT = int(os.getenv("BOT_PORT", "8000"))
 DISCORD_GUILD_ID = os.getenv("DISCORD_GUILD_ID", "")
 PRE_MEMBER_ROLE_ID = os.getenv("PRE_MEMBER_ROLE_ID", "")
+SUB_USER_ROLE_IDS = os.getenv("SUB_USER_ROLE_IDS", "")  # カンマ区切り（sub垢 ロール）
 BACKEND_URL = os.getenv("BACKEND_URL", "http://backend:8000")
 SHARED_SECRET = os.getenv("SHARED_SECRET", "")
 # 稼働環境。production のときは SHARED_SECRET が弱いと起動しない（#80）
@@ -53,7 +54,13 @@ async def on_ready() -> None:
 
 @bot.event
 async def on_member_join(member: discord.Member) -> None:
-	"""Automatically assign pre-member role when a user joins the server."""
+	"""サーバーに参加した人を Backend に登録し、会員種別に合うロールを付ける。
+
+	付けるロールは Backend の応答で決めるため、先に登録する（#342）。
+	- sub_user: sub垢 ロール（登録済みのサブアカウントの参加・再参加）
+	- member: 何も付けない（再参加した会員。会員のロールは次の push で割当に合わせて付く）
+	- pre_member、または Backend に確認できなかったとき: pre-member ロール
+	"""
 	if not DISCORD_GUILD_ID or not PRE_MEMBER_ROLE_ID:
 		logger.warning("DISCORD_GUILD_ID or PRE_MEMBER_ROLE_ID is not configured")
 		return
@@ -64,26 +71,42 @@ async def on_member_join(member: discord.Member) -> None:
 		return
 	
 	try:
-		# Get the pre-member role
-		role = member.guild.get_role(int(PRE_MEMBER_ROLE_ID))
-		if not role:
-			logger.error(f"Pre-member role {PRE_MEMBER_ROLE_ID} not found in guild {DISCORD_GUILD_ID}")
-			return
-		
-		# Assign the role to the new member
-		await member.add_roles(role)
+		membership_type = await _register_pre_member(member.id)
+
 		# ユーザー名（str(member)）は個人情報のため出さず、Discord ID のみを出す（docs/logging-and-errors.md）
-		logger.info(f"Assigned pre-member role to {member.id}")
-		
-		# Register in pre_member_list via backend API
-		await _register_pre_member(member.id)
-		
+		if membership_type == "member":
+			logger.info(f"Skipped pre-member role for {member.id}: already member")
+		elif membership_type == "sub_user":
+			role_ids = [r.strip() for r in SUB_USER_ROLE_IDS.split(",") if r.strip()]
+			if not role_ids:
+				logger.warning(f"SUB_USER_ROLE_IDS is not configured; no role assigned to {member.id}")
+			await _assign_roles(member, role_ids, "sub-user")
+		else:
+			await _assign_roles(member, [PRE_MEMBER_ROLE_ID], "pre-member")
+
 	except Exception as e:
 		logger.error(f"Failed to process member join for {member.id}: {e}")
 
 
-async def _register_pre_member(discord_id: int) -> None:
-	"""Register user in pre_member_list via backend API."""
+async def _assign_roles(member: discord.Member, role_ids: list[str], label: str) -> None:
+	"""サーバーにあるロールだけを付ける。ないロールはエラーログに出す。"""
+	roles = []
+	for role_id in role_ids:
+		role = member.guild.get_role(int(role_id))
+		if role:
+			roles.append(role)
+		else:
+			logger.error(f"{label} role {role_id} not found in guild {DISCORD_GUILD_ID}")
+	if roles:
+		await member.add_roles(*roles)
+		logger.info(f"Assigned {label} role to {member.id}")
+
+
+async def _register_pre_member(discord_id: int) -> str | None:
+	"""Backend に pre_member として登録し、登録後の会員種別を返す。確認できなかったときは None を返す。
+
+	member / sub_user の人は登録されず、その種別が返る。
+	"""
 	try:
 		async with httpx.AsyncClient(timeout=5.0) as client:
 			response = await client.post(
@@ -91,12 +114,18 @@ async def _register_pre_member(discord_id: int) -> None:
 				json={"discord_id": str(discord_id), "source": "P"},
 				headers={"Authorization": f"Bearer {SHARED_SECRET}"},
 			)
-			if response.status_code == 200:
-				logger.info(f"Registered {discord_id} in pre_member_list")
-			else:
+			if response.status_code != 200:
 				logger.error(f"Failed to register {discord_id} in pre_member_list: {response.status_code}")
+				return None
+			membership_type = response.json()["result"].get("membership_type")
+			if membership_type in ("member", "sub_user"):
+				logger.info(f"Not registered {discord_id} in pre_member_list: already {membership_type}")
+			else:
+				logger.info(f"Registered {discord_id} in pre_member_list")
+			return membership_type
 	except Exception as e:
 		logger.error(f"Failed to register {discord_id} in pre_member_list: {e}")
+		return None
 
 
 async def run_bot_if_configured() -> None:
