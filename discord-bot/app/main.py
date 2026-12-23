@@ -24,6 +24,7 @@ BOT_PREFIX = os.getenv("BOT_PREFIX", "!")
 BOT_PORT = int(os.getenv("BOT_PORT", "8000"))
 DISCORD_GUILD_ID = os.getenv("DISCORD_GUILD_ID", "")
 PRE_MEMBER_ROLE_ID = os.getenv("PRE_MEMBER_ROLE_ID", "")
+MEMBER_ROLE_IDS = os.getenv("MEMBER_ROLE_IDS", "")  # カンマ区切り（会員ロール）
 SUB_USER_ROLE_IDS = os.getenv("SUB_USER_ROLE_IDS", "")  # カンマ区切り（sub垢 ロール）
 BACKEND_URL = os.getenv("BACKEND_URL", "http://backend:8000")
 SHARED_SECRET = os.getenv("SHARED_SECRET", "")
@@ -58,7 +59,7 @@ async def on_member_join(member: discord.Member) -> None:
 
 	付けるロールは Backend の応答で決めるため、先に登録する（#342）。
 	- sub_user: sub垢 ロール（登録済みのサブアカウントの参加・再参加）
-	- member: 何も付けない（再参加した会員。会員のロールは次の push で割当に合わせて付く）
+	- member: 会員ロール（再参加した会員。それ以外のロールは次の push で割当に合わせて付く。#383）
 	- pre_member、または Backend に確認できなかったとき: pre-member ロール
 	"""
 	if not DISCORD_GUILD_ID or not PRE_MEMBER_ROLE_ID:
@@ -75,21 +76,21 @@ async def on_member_join(member: discord.Member) -> None:
 
 		# ユーザー名（str(member)）は個人情報のため出さず、Discord ID のみを出す（docs/logging-and-errors.md）
 		if membership_type == "member":
-			logger.info(f"Skipped pre-member role for {member.id}: already member")
+			await _assign_roles(member, MEMBER_ROLE_IDS, "member")
 		elif membership_type == "sub_user":
-			role_ids = [r.strip() for r in SUB_USER_ROLE_IDS.split(",") if r.strip()]
-			if not role_ids:
-				logger.warning(f"SUB_USER_ROLE_IDS is not configured; no role assigned to {member.id}")
-			await _assign_roles(member, role_ids, "sub-user")
+			await _assign_roles(member, SUB_USER_ROLE_IDS, "sub-user")
 		else:
-			await _assign_roles(member, [PRE_MEMBER_ROLE_ID], "pre-member")
+			await _assign_roles(member, PRE_MEMBER_ROLE_ID, "pre-member")
 
 	except Exception as e:
 		logger.error(f"Failed to process member join for {member.id}: {e}")
 
 
-async def _assign_roles(member: discord.Member, role_ids: list[str], label: str) -> None:
-	"""サーバーにあるロールだけを付ける。ないロールはエラーログに出す。"""
+async def _assign_roles(member: discord.Member, configured_ids: str, label: str) -> None:
+	"""環境変数のロール ID（カンマ区切り）のうち、サーバーにあるロールだけを付ける。ないロールはエラーログに出す。"""
+	role_ids = [r.strip() for r in configured_ids.split(",") if r.strip()]
+	if not role_ids:
+		logger.warning(f"{label} role IDs are not configured; no role assigned to {member.id}")
 	roles = []
 	for role_id in role_ids:
 		role = member.guild.get_role(int(role_id))
