@@ -33,6 +33,7 @@ export async function POST() {
 			reordered?: number;
 			skipped_members?: number;
 			role_limit_reached?: boolean;
+			missing_membership_types?: string[];
 			guild_id?: string;
 			detail?: string;
 			errors?: string[];

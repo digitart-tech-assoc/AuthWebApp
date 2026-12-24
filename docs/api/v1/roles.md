@@ -39,6 +39,7 @@ DB のマニフェスト（`role_manifests`）を Desired State として読み�
   "skipped_members": 0,
   "bot_reconciled": true,
   "role_limit_reached": false,
+  "missing_membership_types": [],
   "errors": []
 }
 ```
@@ -57,6 +58,7 @@ DB のマニフェスト（`role_manifests`）を Desired State として読み�
 | `skipped_members` | ギルド外のため割り当て反映をスキップしたユーザー数。割り当てはDBに保持し、削除しない |
 | `bot_reconciled` | Discord Bot への reconcile の依頼が成功したか |
 | `role_limit_reached` | Discord のロール数の上限（Discord のエラーコード `30005`）により、ロールを作成できなかったか（#235）。`true` のとき、`errors` の該当の項目は `Failed to create role <role_id> (Discord guild role limit reached)` になる |
+| `missing_membership_types` | DB にあるロールが Discord にないため反映できなかった会員種別（`admin` / `member` / `obog` / `sub_user` / `pre_member`）の配列（#377）。1 つの種別で複数のロールがなくても 1 つにまとめる。なければ空の配列。管理画面は、この値があるときに原因と、ID の更新が終わるまで保存しないことを案内する |
 | `errors` | 失敗した操作の内容（文字列の配列）。対象の ID・件数・HTTP ステータス（ステータスがない場合は例外の型名）のみを含み、例外メッセージや Discord の応答本文は含めない（詳細は Backend のログに出す） |
 
 ### エラーレスポンス

@@ -1,5 +1,6 @@
-// 役割: マニフェストの保存エラーを、利用者向けの文言にする
+// 役割: マニフェストの保存エラーと、Discord への反映（push）のエラーを、利用者向けの文言にする
 
+import type { PushRolesResponse } from "@/lib/api/roles";
 import type { Member, Role } from "@/types/roles";
 
 /** 保存エラーの detail から取り出した、原因の情報（#263）。形式が合わない項目は undefined にする */
@@ -116,4 +117,35 @@ export function saveErrorMessage(cause: SaveErrorCause, roles: Role[], members: 
     default:
       return "保存に失敗しました。再度お試しください。";
   }
+}
+
+/** Discord にロールがない会員種別の表示。画面で扱わない種別が含まれるときは、種別名を出さない */
+function missingTypesText(types: string[]): string {
+  const labels = types.map((t) => (t === "admin" ? "admin" : MEMBERSHIP_TYPE_LABELS[t]));
+  return labels.some((label) => label === undefined) ? "" : `（${labels.join("、")}）`;
+}
+
+/**
+ * DB への保存後、Discord への反映（push）に失敗したときの文言。
+ * Backend の errors の文言は表示せず、件数だけを示す（失敗の内容は Backend のログで確認する）。
+ */
+export function pushErrorMessage(result: PushRolesResponse): string {
+  const failedCount = result.errors?.length ?? 0;
+  const failed = `DB保存は完了しましたが、Discordへの反映に失敗しました${failedCount > 0 ? `（${failedCount} 件）` : ""}。`;
+  const missingTypes = result.missing_membership_types ?? [];
+
+  if (missingTypes.length > 0) {
+    // 保存し直しても直らず、Discord で作り直したロールが push で削除されるおそれがある（#377）
+    const missing = `会員種別${missingTypesText(missingTypes)}のロールが Discord に見つかりません。ロール ID の設定を更新する必要があるため、更新が終わるまで保存せず、システム管理者に連絡してください。`;
+    // ロール数の上限の対処（ロールを削除して保存）は、ID の更新が終わってから行う
+    const limit = result.role_limit_reached
+      ? "また、Discord のロール数が上限に達しているため、一部のロールを作成できませんでした。ID の更新が終わってから、不要なロールを削除して保存してください。"
+      : "";
+    return `${failed}${missing}${limit}`;
+  }
+  if (result.role_limit_reached) {
+    // Discord のロール数の上限でロールを作成できなかった（#235）。ほかの失敗も件数に含めて示す
+    return `${failed}Discord のロール数が上限に達しているため、一部のロールを作成できませんでした。不要なロールを削除して保存すると、Discord への反映もやり直されます。`;
+  }
+  return `${failed}時間をおいて再度お試しください。`;
 }

@@ -153,6 +153,12 @@ async def _notify_bot_to_reconcile() -> bool:
 		return False
 
 
+def _missing_membership_types(desired_role_ids: list[str], actual_role_ids: set[str]) -> list[str]:
+	"""DB にあるのに Discord にないロールを持つ会員種別を返す（_sync_role_definitions が作り直さないロール。#377）。"""
+	missing_ids = set(desired_role_ids) - actual_role_ids
+	return [m_type for m_type, role_ids in membership_role_ids().items() if missing_ids.intersection(role_ids)]
+
+
 async def _sync_role_definitions(
 	desired_roles: list[dict],
 	actual_roles: list[dict],
@@ -656,6 +662,7 @@ async def push_roles_to_discord(
 		raise HTTPException(status_code=502, detail="Failed to fetch roles from Discord") from exc
 
 	ids_before_sync = [str(r["role_id"]) for r in desired_roles]
+	missing_membership_types = _missing_membership_types(ids_before_sync, {str(r["role_id"]) for r in actual_roles})
 	(
 		updated, created, deleted, skipped_managed,
 		created_real_ids, deleted_role_ids, sync_errors,
@@ -709,6 +716,8 @@ async def push_roles_to_discord(
 		"bot_reconciled": bot_reconciled,
 		# Discord のロール数の上限により、ロールを作成できなかったか（#235）
 		"role_limit_reached": role_limit_reached,
+		# Discord にロールがないため反映できなかった会員種別（#377）
+		"missing_membership_types": missing_membership_types,
 		"errors": all_errors,
 	}
 
