@@ -26,7 +26,12 @@ from app.core.config import (
 	MembershipType,
 )
 from app.core.errors import log_exception_without_message
-from app.core.exceptions import OTPTooManyAttemptsError, OTPVerificationBusyError, RegistrationNotEligibleError
+from app.core.exceptions import (
+	OTPTooManyAttemptsError,
+	OTPVerificationBusyError,
+	RegistrationNotEligibleError,
+	StudentEmailNotVerifiedError,
+)
 from app.core.membership_roles import membership_role_ids
 from app.core.rate_limit import SlidingWindowRateLimiter, enforce_rate_limit
 from app.db.audit_repository import (
@@ -402,7 +407,7 @@ async def create_student_profile(
 		await _ensure_registration_eligible(discord_id)
 		verified_otp = await asyncio.to_thread(student_repository.get_latest_verified_otp, discord_id)
 		if verified_otp is None or not verified_otp["verified"]:
-			raise HTTPException(status_code=400, detail="OTP verification required")
+			raise HTTPException(status_code=400, detail=student_repository.OTP_NOT_VERIFIED)
 
 	email_aoyama = _generate_student_email(req.student_number)
 
@@ -411,7 +416,8 @@ async def create_student_profile(
 	pre_member_role_id = next(iter(configured_role_ids[MembershipType.PRE_MEMBER]), None)
 	sub_user_role_ids = list(configured_role_ids[MembershipType.SUB_USER])
 
-	# 資格確認後に失効・削除された場合に備え、本会員化と同一トランザクションで再検証する
+	# 資格確認後に失効・削除された場合に備え、本会員化と同一トランザクションで再検証する。
+	# OTP の宛先と学生番号（email_aoyama）の一致も、同じトランザクションで確認する（#360）
 	try:
 		profile_id, promoted = await asyncio.to_thread(
 			student_repository.upsert_student_profile_and_promote,
@@ -433,6 +439,9 @@ async def create_student_profile(
 	except RegistrationNotEligibleError as e:
 		# 自前の例外で、文言は固定（student_repository で定めた、入会資格の不足・サブアカウントの拒否理由）
 		raise HTTPException(status_code=403, detail=str(e))
+	except StudentEmailNotVerifiedError as e:
+		# 自前の例外で、文言は固定（メールアドレス・学生番号は含めない）
+		raise HTTPException(status_code=400, detail=str(e))
 
 	# DB commit 直後に Discord 側の会員ロールを当該学生に直接付与する。
 	# 本会員化しなかった場合（登録済みの会員のプロフィール更新）は付与しない（obog に member ロールを付けない, #251）
