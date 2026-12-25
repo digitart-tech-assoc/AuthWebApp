@@ -249,19 +249,24 @@ def _discord_role(role_id, position, permissions=0, managed=False):
 
 
 def _get_bot_control(client, monkeypatch, discord_roles, bot_member):
+	monkeypatch.setenv("ADMIN_ROLE_IDS", ADMIN_ROLE)
+	monkeypatch.setenv("MEMBER_ROLE_IDS", "role-member")
 	monkeypatch.setattr(roles_api, "_get_token", lambda: "token")
 	monkeypatch.setattr(roles_api, "DISCORD_GUILD_ID", GUILD_ID)
 	monkeypatch.setattr(roles_api, "fetch_guild_roles", AsyncMock(side_effect=[discord_roles]))
 	monkeypatch.setattr(roles_api, "fetch_bot_guild_member", AsyncMock(side_effect=[bot_member]))
 	monkeypatch.setattr(manifest_api, "fetch_manifest", lambda: {
-		"categories": [], "roles": [_role(r) for r in (ADMIN_ROLE, "role-tool", "role-middle", BOT_ROLE, "role-game", "draft-1")],
+		"categories": [], "roles": [_role(r) for r in (ADMIN_ROLE, "role-tool", "role-middle", BOT_ROLE, "role-game", "draft-1", "role-member")],
 	})
 
 	res = client.get("/api/v1/manifest")
 
 	assert res.status_code == 200
 	body = res.json()
-	return {r["role_id"] for r in body["roles"] if r["bot_manageable"]}, body["bot_permissions"]
+	manageable, movable = (
+		{r["role_id"] for r in body["roles"] if r[key]} for key in ("bot_manageable", "bot_movable")
+	)
+	return manageable, movable, body["bot_permissions"]
 
 
 DISCORD_ROLES = [
@@ -272,13 +277,22 @@ DISCORD_ROLES = [
 
 
 def test_get_manifest_judges_by_top_role_and_all_permissions_of_bot(client, monkeypatch):
-	# Bot に付いた統合ロールより上のロール（role-tool）が基準になる。Discord にないロールは push で作られるため操作できる
-	manageable, permissions = _get_bot_control(
+	# Bot に付いた統合ロールより上のロール（role-tool）が基準になる。Discord にない一般のロール（draft-1）は push で
+	# 作られるため操作できるが、会員種別のロール（role-member）は作り直されないため操作できない
+	manageable, movable, permissions = _get_bot_control(
 		client, monkeypatch, DISCORD_ROLES, {"role_ids": [BOT_ROLE, "role-tool"]},
 	)
 	assert manageable == {"role-game", "role-middle", "draft-1"}
+	# Bot より下の managed ロール（統合ロール）は、並び替えだけできる
+	assert movable == {"role-game", "role-middle", "draft-1", BOT_ROLE}
 	# @everyone・統合ロール・role-tool の権限の和
 	assert permissions == 1 | 2 | 4
+
+
+def test_missing_admin_role_is_not_operable(client, monkeypatch):
+	roles = [r for r in DISCORD_ROLES if r["role_id"] != ADMIN_ROLE]
+	manageable, movable, _ = _get_bot_control(client, monkeypatch, roles, {"role_ids": [BOT_ROLE, "role-tool"]})
+	assert ADMIN_ROLE not in manageable | movable
 
 
 @pytest.mark.parametrize(("discord_roles", "bot_member"), [
@@ -288,7 +302,7 @@ def test_get_manifest_judges_by_top_role_and_all_permissions_of_bot(client, monk
 	(DISCORD_ROLES, RuntimeError("secret")),
 ])
 def test_get_manifest_locks_all_roles_when_bot_position_is_unknown(client, monkeypatch, caplog, discord_roles, bot_member):
-	assert _get_bot_control(client, monkeypatch, discord_roles, bot_member) == (set(), None)
+	assert _get_bot_control(client, monkeypatch, discord_roles, bot_member) == (set(), set(), None)
 	assert "secret" not in caplog.text
 
 
@@ -306,3 +320,4 @@ def test_get_manifest_does_not_wait_for_slow_discord(client, monkeypatch):
 
 	assert res.json()["bot_permissions"] is None
 	assert res.json()["roles"][0]["bot_manageable"] is False
+	assert res.json()["roles"][0]["bot_movable"] is False

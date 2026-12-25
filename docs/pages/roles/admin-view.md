@@ -45,7 +45,8 @@
    - エラー（保存の失敗、Discord への反映の失敗、通信の失敗）は自動では消さない。閉じるボタン（×）を押すか、次の操作の結果が表示されると消える。読み上げ環境にも伝わるよう `role="alert"` を付ける（#271）。
 
 9. **Bot が操作できないロール（#213）**:
-   - `GET /api/v1/manifest` の `bot_manageable` が `false` のロールは灰色で表示し、編集・削除・並び替え・メンバーの割当を無効にする。画面では位置を比べない（判定は [`manifest.md`](../../api/v1/manifest.md#bot-が操作できるロールの判定213)）。
+   - `GET /api/v1/manifest` の `bot_manageable` が `false` のロールは、編集・削除・メンバーの割当を無効にする。`bot_movable` も `false` のロールは灰色で表示し、並び替えとカテゴリの変更も無効にする。画面では位置を比べない（判定は [`manifest.md`](../../api/v1/manifest.md#bot-が操作できるロールの判定213)）。
+   - Bot より下の連携サービス用のロール（managed）は `bot_movable` だけが `true` になる。並び替えと、「カテゴリ」ボタンからのカテゴリの変更ができる。
    - 権限の編集では、`bot_permissions`（Bot の実効権限）にない権限を選べないようにする。
    - `bot_permissions` が `null`（Bot の操作可能範囲を特定できない）のときは、すべてのロールとロール作成を無効にし、理由を表示する。`MemberSelfView` も同じ。
 
