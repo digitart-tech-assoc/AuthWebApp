@@ -137,9 +137,10 @@ export function pushErrorMessage(result: PushRolesResponse): string {
   if (missingTypes.length > 0) {
     // 保存し直しても直らず、Discord で作り直したロールが push で削除されるおそれがある（#377）
     const missing = `会員種別${missingTypesText(missingTypes)}のロールが Discord に見つかりません。ロール ID の設定を更新する必要があるため、更新が終わるまで保存せず、システム管理者に連絡してください。`;
-    // ロール数の上限の対処（ロールを削除して保存）は、ID の更新が終わってから行う
+    // 上限のままではロールを作り直せず ID も更新できないため、先に Discord で直接削除して枠を空ける。
+    // 直接削除しただけのロールは DB に残り、push で作り直されるため、保存の前に管理画面でも削除する
     const limit = result.role_limit_reached
-      ? "また、Discord のロール数が上限に達しているため、一部のロールを作成できませんでした。ID の更新が終わってから、不要なロールを削除して保存してください。"
+      ? "また、Discord のロール数が上限に達しているため、このままでは会員種別のロールを作り直せません。システム管理者が Discord で直接、不要なロールを削除して枠を空け、会員種別のロールを作り直してから、ロール ID の設定を更新してください。更新が終わったら、Discord で削除したロールを管理画面でも削除して保存してください。"
       : "";
     return `${failed}${missing}${limit}`;
   }

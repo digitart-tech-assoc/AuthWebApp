@@ -31,11 +31,21 @@ test("会員種別のロールがないときは、種別を示し、再試行�
   assert.ok(!message.includes(DELETE_AND_SAVE));
 });
 
-test("両方が原因のときは、ID の更新を先に行うよう案内する", () => {
+test("両方が原因のときは、枠を空ける・作り直す・ID を更新する・保存する の順に案内する", () => {
   const message = pushErrorMessage({ errors: ["x", "y"], role_limit_reached: true, missing_membership_types: ["member"] });
   assert.ok(message.includes(DO_NOT_SAVE));
-  assert.ok(message.includes("ID の更新が終わってから、不要なロールを削除して保存してください"));
-  assert.ok(message.indexOf(DO_NOT_SAVE) < message.indexOf(DELETE_AND_SAVE));
+  const steps = [
+    DO_NOT_SAVE,
+    "Discord で直接、不要なロールを削除して枠を空け",
+    "会員種別のロールを作り直してから",
+    "ロール ID の設定を更新してください",
+    "更新が終わったら、Discord で削除したロールを管理画面でも削除して保存してください",
+  ];
+  const positions = steps.map((step) => message.indexOf(step));
+  assert.ok(positions.every((position) => position >= 0));
+  assert.deepEqual(positions, positions.toSorted((a, b) => a - b));
+  // 上限だけのときの案内（すぐに削除して保存する）は出さない
+  assert.ok(!message.includes(DELETE_AND_SAVE));
 });
 
 test("画面で扱わない種別の値は表示しない", () => {
