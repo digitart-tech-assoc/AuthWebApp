@@ -14,6 +14,8 @@ export interface PushRolesResponse {
   skipped_members?: number;
   /** Discord のロール数の上限により、ロールを作成できなかったか（#235） */
   role_limit_reached?: boolean;
+  /** Discord にロールがないため反映できなかった会員種別（#377） */
+  missing_membership_types?: string[];
   errors?: string[];
 }
 
