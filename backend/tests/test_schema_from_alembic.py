@@ -7,6 +7,8 @@ MIGRATION_TEST_DATABASE_URL（データベースを作成できるユーザー�
 import os
 import subprocess
 import sys
+import threading
+import time
 import uuid
 from contextlib import contextmanager
 from datetime import date
@@ -22,6 +24,7 @@ from app.db.audit_repository import OP_YEAR_END_APPLY, AuditContext
 from app.db.guild_repository import fetch_guild_members, save_guild_members
 from app.db.manifest_repository import fetch_manifest
 from app.db.membership_repository import cleanup_expired_prospective_members
+from app.db.student_repository import upsert_student_profile_and_promote
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 SERVER_URL = os.getenv("MIGRATION_TEST_DATABASE_URL", "")
@@ -448,3 +451,45 @@ def test_year_end_apply_changes_only_confirmed_members(db_url, monkeypatch):
 	assert _query(db_url, "SELECT target_id, before, after FROM role_audit_logs WHERE target_type = 'student_profile'") == [
 		("3", {"grade": 3}, {"grade": 4}),
 	]
+
+
+def test_profile_save_keeps_grade_set_at_the_same_time(db_url, monkeypatch):
+	"""学年を送らない保存が、同時に設定された学年を古い値に戻さない（#350）"""
+	_alembic(db_url, "upgrade", "head")
+	_query(
+		db_url,
+		"""
+		INSERT INTO student_profiles
+		(id, discord_id, student_number, name, furigana, department, phone, email_aoyama)
+		VALUES ('p1', '100', '1A124001', '見本 太郎', 'ミホン タロウ', '見本学部', '0', 'a@example.com')
+		""",
+	)
+	results = []
+
+	def save():
+		results.append(upsert_student_profile_and_promote(
+			"unused", "100", "1A124001", "見本 次郎", "ミホン ジロウ", "見本学部", None, "0",
+			"a@example.com", [], False, sub_user_role_ids=[],
+		))
+
+	connection.dispose_pool()
+	monkeypatch.setattr(connection, "DATABASE_URL", db_url)
+	other = psycopg2.connect(db_url)
+	thread = threading.Thread(target=save, daemon=True)
+	try:
+		# set_student_grades --apply が学年を設定し、コミットする前に、プロフィールを保存する
+		with other.cursor() as cur:
+			cur.execute("UPDATE student_profiles SET grade = 3 WHERE id = 'p1' AND grade IS NULL")
+		thread.start()
+		deadline = time.monotonic() + 10
+		while _query(db_url, "SELECT count(*) FROM pg_locks WHERE NOT granted") == [(0,)]:
+			assert time.monotonic() < deadline, "保存がロックを待っていない"
+			time.sleep(0.05)
+		other.commit()
+		thread.join(10)
+	finally:
+		other.close()
+		connection.dispose_pool()
+
+	assert [r.grade for r in results] == [3]
+	assert _query(db_url, "SELECT name, grade FROM student_profiles") == [("見本 次郎", 3)]

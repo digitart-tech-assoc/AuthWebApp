@@ -270,9 +270,10 @@ def upsert_student_profile_and_promote(
 				if cur.fetchone() is not None:
 					raise RegistrationNotEligibleError(NOT_ELIGIBLE_SUB_USER)
 
-			# 既存プロフィールを確認
+			# 既存プロフィールを確認。学年を送らない保存では読んだ学年を書き戻すため、
+			# 同時に設定された学年（set_student_grades など）を古い値に戻さないよう、行をロックして読む
 			cur.execute(
-				"SELECT id, student_number, grade, department FROM student_profiles WHERE discord_id = %s",
+				"SELECT id, student_number, grade, department FROM student_profiles WHERE discord_id = %s FOR UPDATE",
 				(discord_id,),
 			)
 			existing = cur.fetchone()
