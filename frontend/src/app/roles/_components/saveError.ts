@@ -1,5 +1,6 @@
-// 役割: マニフェストの保存エラーを、利用者向けの文言にする
+// 役割: マニフェストの保存エラーと、Discord への反映（push）のエラーを、利用者向けの文言にする
 
+import type { PushRolesResponse } from "@/lib/api/roles";
 import type { Member, Role } from "@/types/roles";
 
 /** 保存エラーの detail から取り出した、原因の情報（#263）。形式が合わない項目は undefined にする */
@@ -116,4 +117,38 @@ export function saveErrorMessage(cause: SaveErrorCause, roles: Role[], members: 
     default:
       return "保存に失敗しました。再度お試しください。";
   }
+}
+
+/** Discord にロールがない会員種別の表示。画面で扱わない種別が含まれるときは、種別名を出さない */
+function missingTypesText(types: string[]): string {
+  const labels = types.map((t) => (t === "admin" ? "admin" : MEMBERSHIP_TYPE_LABELS[t]));
+  return labels.some((label) => label === undefined) ? "" : `（${labels.join("、")}）`;
+}
+
+/**
+ * DB への保存後、Discord への反映（push）に失敗したときの文言。
+ * Backend の errors の文言は表示せず、件数だけを示す（失敗の内容は Backend のログで確認する）。
+ */
+export function pushErrorMessage(result: PushRolesResponse): string {
+  const failedCount = result.errors?.length ?? 0;
+  const failed = `DB保存は完了しましたが、Discordへの反映に失敗しました${failedCount > 0 ? `（${failedCount} 件）` : ""}。`;
+  const missingTypes = result.missing_membership_types ?? [];
+
+  if (missingTypes.length > 0) {
+    // 保存し直しても直らず、Discord で作り直したロールが push で削除されるおそれがある（#377）。
+    // 環境変数だけを更新しても、DB にない新しい ID のロールは push で削除されるため、両方の更新が必要なことを示す
+    const missing = `会員種別${missingTypesText(missingTypes)}のロールが Discord に見つかりません。環境変数と DB の両方のロール ID を更新する必要があるため、更新が終わるまで保存せず、システム管理者に連絡してください。`;
+    // 上限のままではロールを作り直せず ID も更新できないため、先に Discord で直接削除して枠を空ける。
+    // 直接削除しただけのロールは DB に残り、push で作り直されるため、保存の前に管理画面でも削除する
+    // どちらの場合も、画面が古いロール ID を持ったまま保存すると DB に古い ID が復活するため、再読み込みを案内する
+    const recovery = result.role_limit_reached
+      ? "また、Discord のロール数が上限に達しているため、このままでは会員種別のロールを作り直せません。システム管理者が Discord で直接、不要なロールを削除して枠を空け、会員種別のロールを作り直してから、環境変数と DB の両方のロール ID を更新してください。更新が終わったら、ページを再読み込みしてから、Discord で削除したロールを管理画面でも削除して保存してください。"
+      : "更新が終わったら、ページを再読み込みしてから操作してください。";
+    return `${failed}${missing}${recovery}`;
+  }
+  if (result.role_limit_reached) {
+    // Discord のロール数の上限でロールを作成できなかった（#235）。ほかの失敗も件数に含めて示す
+    return `${failed}Discord のロール数が上限に達しているため、一部のロールを作成できませんでした。不要なロールを削除して保存すると、Discord への反映もやり直されます。`;
+  }
+  return `${failed}時間をおいて再度お試しください。`;
 }
