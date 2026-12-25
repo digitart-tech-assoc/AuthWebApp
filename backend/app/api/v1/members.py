@@ -15,6 +15,7 @@ from app.core.auth import require_admin
 from app.core.errors import log_exception_without_message
 from app.core.shared_secret import verify_internal_authorization
 from app.db.audit_repository import (
+	OP_ADMIN_RECONCILE,
 	OP_ADMIN_ROLE_CHANGE,
 	OP_MEMBER_ADD,
 	OP_PRE_MEMBER_REGISTER,
@@ -30,7 +31,7 @@ from app.db.repository import (
     cleanup_expired_prospective_members,
     get_member_lists,
 )
-from app.services.admin_membership import AdminRoleConfigurationError, sync_admin_membership
+from app.services.admin_membership import AdminRoleConfigurationError, reconcile_admins, sync_admin_membership
 from app.services.discord_client import fetch_guild_member, redact_snowflakes
 
 
@@ -124,6 +125,25 @@ async def internal_sync_admin(
 	except Exception as e:
 		log_exception_without_message(logger, "internal_sync_admin", e)
 		raise HTTPException(status_code=502, detail="Failed to sync admin membership")
+
+
+@router.post("/internal/admin/reconcile")
+async def internal_reconcile_admins(authorization: str | None = Header(default=None)) -> dict:
+	"""内部用: 全員分の admin の行を Discord の状態に合わせる（Discord ボット専用。#404）。
+
+	Bot が起動時と定期的に呼ぶ。Discord から取得できなかったときは行を変更しない。
+	認証: SHARED_SECRET によるベアラートークン
+	"""
+	verify_internal_authorization(authorization)
+	if not DISCORD_TOKEN or not DISCORD_GUILD_ID:
+		raise HTTPException(status_code=500, detail="DISCORD_TOKEN or DISCORD_GUILD_ID is not configured")
+
+	try:
+		result = await reconcile_admins(DISCORD_GUILD_ID, DISCORD_TOKEN, internal_audit_context(OP_ADMIN_RECONCILE))
+		return {"ok": True, **result}
+	except Exception as e:
+		log_exception_without_message(logger, "internal_reconcile_admins", e)
+		raise HTTPException(status_code=502, detail="Failed to reconcile admin memberships")
 
 
 @router.post("/pre_member/cleanup")

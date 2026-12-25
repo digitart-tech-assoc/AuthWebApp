@@ -36,9 +36,13 @@ discord.py (Python 3.11+) をベースに、FastAPI による内部受信用 HTT
    - 送るのは Discord ID と、退出の通知かどうか（`left_guild`）だけ。ほかのロールや表示名の変更では通知しない。
    - 退出は `on_raw_member_remove` で受け取る。`on_member_remove` は、Bot のキャッシュにいない人（起動直後など）の退出では呼ばれないため使わない。
    - 通信エラー・タイムアウト・5xx の場合は、5 秒・30 秒・120 秒の間隔を空けて最大 3 回送り直す。400 などの設定の誤りは送り直さない。それでも失敗した場合はログに残す。
-   - Bot の停止中や再接続中の変更と、Bot のキャッシュにいない人（起動直後など）の admin ロールの変更は検知できない（`on_member_update` が呼ばれないため）。これらと、送り直しても失敗した通知は、管理画面の「Discord から同期」で直す。
+   - Bot の停止中や再接続中の変更と、Bot のキャッシュにいない人（起動直後など）の admin ロールの変更は検知できない（`on_member_update` が呼ばれないため）。これらと、送り直しても失敗した通知は、次の照合で直す。
    - Discord の Developer Portal で、Bot の Server Members Intent が有効になっている必要がある。
-6. **制約・例外処理**:
+6. **admin の照合 (`admin_reconcile`)**（#404）:
+   - 起動時・再接続時（`on_ready`）と 1 時間ごとに `POST /api/v1/members/internal/admin/reconcile` を呼ぶ。Backend が全員分の `admin` の行を Discord の状態に合わせる。
+   - 失敗した場合は、5. と同じ条件と間隔で送り直す。それでも失敗した場合はログに残し、次の照合で直す。すぐに直すときは、管理画面の「Discord から同期」を使う。
+   - 開発環境でも Bot が Discord に接続していれば動く。`dev_switch_role.py admin` で付けた admin は、Discord で admin ロールを持っていなければ照合で外れる。
+7. **制約・例外処理**:
    - Bot 自身の最上位ロールより上位のロールは Discord の仕様上操作不可。
    - レート制限（HTTP 429）や Discord API エラー時は適切にハンドリングし、サマリーにエラー詳細を記録。
 
