@@ -283,6 +283,10 @@ class FakeCursor:
 			self.rowcount = 1
 		elif q.startswith("UPDATE student_profiles"):
 			self.rowcount = 1 if params[-1] in db.student_profiles else 0
+		elif q.startswith("INSERT INTO user_memberships (discord_id, membership_type, assigned_by, owner_discord_id"):
+			db.memberships[(params[0], "sub_user")] = params[1]
+			db.owners[params[0]] = params[2]
+			self.rowcount = 1
 		elif q.startswith("INSERT INTO user_memberships"):
 			literal = next((t for t in ("pre_member", "member") if f"VALUES (%s, '{t}', %s," in q), None)
 			if literal is not None:
@@ -306,6 +310,14 @@ class FakeCursor:
 			db.invites = {
 				h: r for h, r in db.invites.items() if r["issuer_discord_id"] != params[0] or r["used_at"] is not None
 			}
+		elif q.startswith("SELECT issuer_discord_id, expires_at, used_at, used_by_discord_id FROM sub_account_invites"):
+			row = db.invites.get(params[0])
+			self._rows = [tuple(row[c] for c in ("issuer_discord_id", "expires_at", "used_at", "used_by_discord_id"))] if row else []
+		elif q.startswith("UPDATE sub_account_invites SET used_at = now()"):
+			db.invites[params[1]].update(used_at=datetime.now(timezone.utc), used_by_discord_id=params[0])
+			self.rowcount = 1
+		elif q.startswith("SELECT username, display_name, avatar FROM guild_members"):
+			pass
 		elif q.startswith("INSERT INTO sub_account_invites"):
 			db.invites[params[0]] = {
 				"issuer_discord_id": params[1], "expires_at": params[2], "used_at": None, "used_by_discord_id": None,

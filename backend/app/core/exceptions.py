@@ -94,10 +94,22 @@ class SubAccountError(Exception):
 
 	ISSUER_NOT_ELIGIBLE = "issuer_not_eligible"
 	LIMIT_REACHED = "limit_reached"
+	INVITE_NOT_FOUND = "invite_not_found"
+	INVITE_USED = "invite_used"
+	INVITE_EXPIRED = "invite_expired"
+	SELF_INVITE = "self_invite"
+	ALREADY_MEMBER = "already_member"
+	ALREADY_SUB_ACCOUNT = "already_sub_account"
 
 	_RESPONSES: dict[str, tuple[int, str]] = {
 		ISSUER_NOT_ELIGIBLE: (403, "サブアカウントを招待できるのは member と OB/OG だけです"),
 		LIMIT_REACHED: (409, "紐づけられるサブアカウントの数の上限に達しています"),
+		INVITE_NOT_FOUND: (404, "招待が見つかりません"),
+		INVITE_USED: (409, "この招待は使用済みです"),
+		INVITE_EXPIRED: (410, "この招待は期限が切れています"),
+		SELF_INVITE: (409, "招待を発行した本人は、サブアカウントとして登録できません"),
+		ALREADY_MEMBER: (409, "会員のアカウントは、サブアカウントとして登録できません"),
+		ALREADY_SUB_ACCOUNT: (409, "すでにサブアカウントとして登録されています"),
 	}
 
 	def __init__(self, code: str) -> None:

@@ -68,7 +68,7 @@ API リクエスト時は、`Authorization` ヘッダーに以下のいずれか
 | **入会申請・OTP認証** | `/api/v1/join` | 入学見込み生等の仮入会申請、ワンタイムパスワード（OTP）検証 | [v1/join.md](./v1/join.md) |
 | **在学生登録・学生認証** | `/api/v1/student` | 本入会適格性チェック、大学メール認証、学生プロフィール管理 | [v1/student.md](./v1/student.md) |
 | **入会アンケート** | `/api/v1/survey` | 本入会フォームで入力されたアンケート回答データの保存と、仮入会の申請との照合 | [v1/survey.md](./v1/survey.md) |
-| **サブアカウント** | `/api/v1/sub-accounts` | 招待リンクの発行、紐づくサブアカウントの取得 | [v1/sub-accounts.md](./v1/sub-accounts.md) |
+| **サブアカウント** | `/api/v1/sub-accounts` | 招待リンクの発行、サブアカウントの登録、紐づくサブアカウントの取得 | [v1/sub-accounts.md](./v1/sub-accounts.md) |
 | **お問い合わせ** | `/api/v1/contact` | 問い合わせ受付、Discord チャンネルへの通知 | [v1/contact.md](./v1/contact.md) |
 | **開発用ツール** | `/api/v1/dev` | 開発環境での一時的ロール切替（本番環境では自動無効化） | [v1/dev.md](./v1/dev.md) |
 
@@ -118,6 +118,8 @@ API リクエスト時は、`Authorization` ヘッダーに以下のいずれか
 
 ### 3.7. サブアカウント (`/api/v1/sub-accounts`)
 - `POST /api/v1/sub-accounts/invites` (Member): 招待リンクの発行 → [詳細](./v1/sub-accounts.md#post-apiv1sub-accountsinvites)
+- `POST /api/v1/sub-accounts/invites/preview` (Authenticated): 招待の確認画面に出す情報の取得 → [詳細](./v1/sub-accounts.md#post-apiv1sub-accountsinvitespreview)
+- `POST /api/v1/sub-accounts/invites/accept` (Authenticated): サブアカウントの登録 → [詳細](./v1/sub-accounts.md#post-apiv1sub-accountsinvitesaccept)
 - `GET /api/v1/sub-accounts` (Member): 紐づくサブアカウントの一覧 → [詳細](./v1/sub-accounts.md#get-apiv1sub-accounts)
 
 ### 3.8. お問い合わせ (`/api/v1/contact`)

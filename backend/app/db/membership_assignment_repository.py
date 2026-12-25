@@ -95,15 +95,18 @@ def assignments_change_membership(role_ids: Iterable[str]) -> bool:
 
 
 def membership_audit_logs(
-	discord_id: str, added: list[str], removed: list[str], removed_owner: str | None = None,
+	discord_id: str, added: list[str], removed: list[str], removed_owner: str | None = None, added_owner: str | None = None,
 ) -> list[AuditLog]:
 	"""1 人分の種別の追加・削除（実際に変わったもの）を監査ログにする。変更がなければ空。
 
 	removed_owner は、削除した sub_user の行にあった本アカウントの Discord ID。before に残す（#343）。
+	added_owner は、追加した sub_user の行に入れた本アカウントの Discord ID。after に残す（#345）。
 	"""
 	after = assignment_diff(added, removed)
 	if after is None:
 		return []
+	if added_owner is not None:
+		after = {**after, "owner_discord_id": added_owner}
 	before = {"owner_discord_id": removed_owner} if removed_owner is not None else None
 	return [AuditLog(SYSTEM_DB, TARGET_MEMBERSHIP, discord_id, ACTION_UPDATE, before, after)]
 
