@@ -22,7 +22,7 @@ from app.core.exceptions import YearEndError
 from app.db import connection, year_end_repository
 from app.db.audit_repository import OP_YEAR_END_APPLY, AuditContext
 from app.db.guild_repository import fetch_guild_members, save_guild_members
-from app.db.manifest_repository import fetch_manifest
+from app.db.manifest_repository import fetch_manifest, update_role_id
 from app.db.membership_repository import cleanup_expired_prospective_members
 from app.db.student_repository import upsert_student_profile_and_promote
 
@@ -493,3 +493,33 @@ def test_profile_save_keeps_grade_set_at_the_same_time(db_url, monkeypatch):
 
 	assert [r.grade for r in results] == [3]
 	assert _query(db_url, "SELECT name, grade FROM student_profiles") == [("見本 次郎", 3)]
+
+
+def test_department_roles_follow_replaced_role_ids(db_url, monkeypatch):
+	"""学部学科のロールは「学部学科」カテゴリの名前で引くため、push がロール ID を置き換えても付け外しできる（#351）"""
+	_alembic(db_url, "upgrade", "head")
+	_query(
+		db_url,
+		"""
+		INSERT INTO role_categories (id, name) VALUES ('c1', '学部学科'), ('c2', 'その他');
+		INSERT INTO role_manifests (role_id, name, category_id, position)
+		VALUES ('11', '文学部', 'c1', 1), ('12', '理工情報テクノロジー', 'c1', 2), ('13', '文学部', 'c2', 3);
+		INSERT INTO role_member_assignments (role_id, user_id) VALUES ('12', '100'), ('13', '100');
+		""",
+	)
+
+	def save(department):
+		upsert_student_profile_and_promote(
+			"p1", "100", "1A124001", "見本 太郎", "ミホン タロウ", department, None, "0",
+			"a@example.com", [], False, sub_user_role_ids=[],
+		)
+		return _query(db_url, "SELECT role_id FROM role_member_assignments ORDER BY 1")
+
+	connection.dispose_pool()
+	monkeypatch.setattr(connection, "DATABASE_URL", db_url)
+	try:
+		assert save("文学部 英米文学科") == [("11",), ("13",)]
+		update_role_id("12", "22")
+		assert save("理工学部 情報テクノロジー学科") == [("13",), ("22",)]
+	finally:
+		connection.dispose_pool()

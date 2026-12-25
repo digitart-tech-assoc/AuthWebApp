@@ -56,7 +56,6 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
 | `PRE_MEMBER_ROLE_ID` | ○ | pre-member ロールの Discord ロール ID |
 | `OBOG_ROLE_IDS` | - | OBOG ロールの Discord ロール ID（カンマ区切りで複数指定可）。未設定の場合、`/members/sync` で obog の差分を計算しない |
 | `SUB_USER_ROLE_IDS` | - | sub垢 ロールの Discord ロール ID（カンマ区切りで複数指定可）。未設定の場合、`/members/sync` で sub_user の差分を計算しない |
-| `DEPARTMENT_ROLE_IDS` | - | 学部学科のロールの対応。`{"学部学科名": "ロール ID"}` の JSON を 1 行で書く。学部学科名は画面の一覧（`frontend/src/lib/validation.ts` の `ALL_DEPARTMENTS`）と同じ文字列にする。未設定、または形式が誤っている場合は、学部学科のロールを変えない（誤りはエラーログに出す） |
 | `GRADE_ROLE_IDS` | - | 学年のロールの対応。`{"B1": "ロール ID", "M2": ["ロール ID", "ロール ID"]}` の JSON を 1 行で書く。キーは `B1`〜`B4`（学部）、`M1`・`M2`（修士）、`D1`〜`D3`（博士）。未設定、または形式が誤っている場合は、学年のロールを変えない（誤りはエラーログに出す） |
 | `BOT_INTERNAL_URL` | - | Discord Bot サーバーの内部 URL（`http://host:8000` でも、`/internal/sync` までを含む URL でもよい。デフォルト: `http://discord-bot:8000`）。旧名の `DISCORD_BOT_URL` は、`BOT_INTERNAL_URL` が未設定のときだけ読む |
 | `BREVO_API_KEY` | ○ | Brevo メール送信 API キー |
@@ -120,7 +119,9 @@ python -m app.scripts.set_student_grades --apply   # 反映する
 
 ### 学部学科・学年のロールの一括反映（`app.scripts.sync_profile_roles`、#351・#352）
 
-member / obog の人（sub垢 を除く）のロールの割当（`role_member_assignments`）を、学生プロフィールの学部学科と学年に合わせます。`DEPARTMENT_ROLE_IDS` と `GRADE_ROLE_IDS` に書いたロールだけを変えます（未設定の側は変えません）。学年が空欄の人の学年ロールは変えず、OB/OG（obog の行があり member の行がない人）の学年ロールは外します。手作業で付けたロールとの差分は、dry-run で確認できます。
+member / obog の人（sub垢 を除く）のロールの割当（`role_member_assignments`）を、学生プロフィールの学部学科と学年に合わせます。学部学科は対応表（`backend/app/core/profile_roles.py` の `DEPARTMENT_ROLE_NAMES`）、学年は `GRADE_ROLE_IDS` にあるロールだけを変えます（`GRADE_ROLE_IDS` が未設定なら、学年のロールは変えません）。学年が空欄の人の学年ロールは変えず、OB/OG（obog の行があり member の行がない人）の学年ロールは外します。手作業で付けたロールとの差分は、dry-run で確認できます。
+
+学部学科の対応表には、学部学科名と管理画面のロール名を書きます。ロール ID は「学部学科」カテゴリのロールから名前で引くため、環境ごとの設定は要りません。
 
 ```bash
 python -m app.scripts.sync_profile_roles             # 件数の確認だけ（dry-run）
@@ -131,6 +132,15 @@ python -m app.scripts.sync_profile_roles --apply     # 反映する（監査ロ�
 1. 管理画面の「Discord同期」を実行し、手作業で付けたロールを DB に取り込む。
 2. `--details` で差分を確認する。
 3. `--apply` で反映する。変わるのは DB だけなので、管理画面から push して Discord にも反映する。
+
+出力の `unresolved_role_names` は、「学部学科」カテゴリにないか、同じ名前のロールが複数あるロール名です。これらのロールと、これらを付けるはずの人（`skipped_members` 人）の学部学科のロールは変えません。管理画面のロール名か対応表を直してから、もう一度実行してください。
+
+学部のロールを学科ごとに分けるときは、次の順に行います。
+
+1. 管理画面の「学部学科」カテゴリに、学科のロールを作る。
+2. 対応表に「学部 学科」の行を足してデプロイする。学科の行が優先されるため、一部の学科だけを先に分けることもできる。「学部」の行はまだ消さない。
+3. 上の手順で一括反映する。
+4. 「学部」の行が不要になったら、対応表から消す（一括反映の前に消すと、古い学部のロールが外れずに残る）。
 
 ### 会員種別とロールの割当の整理（`app.scripts.fix_membership_assignments`、#251）
 `user_memberships`（会員種別）と `role_member_assignments`（ロールの割当）の既存データの食い違いを整理します。内容は `app/db/membership_backfill.py` を参照してください。

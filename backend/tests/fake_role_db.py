@@ -273,6 +273,9 @@ class FakeCursor:
 		elif q.startswith("SELECT id, student_number, grade, department FROM student_profiles WHERE discord_id = %s FOR UPDATE"):
 			profile_id = db.student_profiles.get(params[0])
 			self._rows = [(profile_id, "", None, "")] if profile_id is not None else []
+		elif "FROM role_manifests r JOIN role_categories c ON c.id = r.category_id WHERE c.name = %s" in q:
+			category_ids = {c["id"] for c in db.categories.values() if c["name"] == params[0]}
+			self._rows = [(r["role_id"], r["name"]) for r in db.roles.values() if r["category_id"] in category_ids]
 		elif q.startswith("INSERT INTO student_profiles"):
 			db.student_profiles[params[1]] = params[0]
 			self.rowcount = 1
