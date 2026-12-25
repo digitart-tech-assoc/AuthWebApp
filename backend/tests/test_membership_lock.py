@@ -12,7 +12,7 @@ import logging
 
 import pytest
 from fastapi import HTTPException
-from psycopg2 import errors as pg_errors
+from psycopg import errors as pg_errors
 
 from app.api.v1 import members as members_api
 from app.api.v1 import student as student_api
