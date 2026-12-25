@@ -10,7 +10,7 @@
 |---|---|---|---|---|
 | ① 会員種別 | member / sub垢 / OBOG / pre-member | `user_memberships` | 管理画面の割当の保存（[マニフェスト API](manifest.md)）、入会フロー | push、Bot の reconcile |
 | ② 一般ロール | ゲーム・スキルなど | `role_member_assignments` | 管理画面の割当の保存、self-batch | push |
-| ③ Discord 管理 | admin ロール、Bot に付けるロール（Bot より上のロール・managed ロール） | Discord | Discord で直接操作する | なし（`POST /members/sync` で割当を `role_member_assignments` に、admin は `user_memberships` にも取り込む） |
+| ③ Discord 管理 | admin ロール、Bot に付けるロール（Bot より上のロール・managed ロール） | Discord | Discord で直接操作する | なし（`POST /members/sync` で割当を `role_member_assignments` に、admin は `user_memberships` にも取り込む。admin の変更は Bot の通知でも取り込む。#252） |
 
 ① のロールの割当を管理画面で保存すると、`user_memberships` も同じトランザクションで更新します。
 
@@ -77,7 +77,7 @@ DB のマニフェスト（`role_manifests`）を Desired State として読み�
 ### Discord への反映方式
 * **ロール定義**: マニフェストにないロールの削除を先に行い、そのあとでロールの作成・更新を行います（#235）。ロール数が Discord の上限ちょうどのときに、1 つ削除して 1 つ追加する保存を、削除前の作成が上限（`30005`）で失敗せずに反映するためです。
   * マニフェストにあって Discord にないロールは作成し、DB のロール ID（`role_manifests` / `role_member_assignments`）を作成したロールの ID に置き換えます。仮 ID（`draft-…`）の新規ロールも、Discord で直接削除されたロールも同じです。同じ push の中で並び替えと割り当ても反映するため、作り直したロールは元のメンバーに付きます（#322）。
-  * 会員種別のロール（`ADMIN_ROLE_IDS` / `MEMBER_ROLE_IDS` / `OBOG_ROLE_IDS` / `SUB_USER_ROLE_IDS` / `PRE_MEMBER_ROLE_ID` で指定したロール）が Discord にない場合は作り直しません。作り直すと環境変数の ID と一致しなくなるためです。`errors` に `Failed to create role <role_id> (membership role is missing in Discord; restore it and update the role ID settings)` が入り、`ok` は `false` になります。Discord でロールを作り直し、環境変数と DB のロール ID を新しい ID に更新してください。DB にないロールは push で削除されるため、更新が終わるまで push しないでください。
+  * 会員種別のロール（`ADMIN_ROLE_IDS` / `MEMBER_ROLE_IDS` / `OBOG_ROLE_IDS` / `SUB_USER_ROLE_IDS` / `PRE_MEMBER_ROLE_ID` で指定したロール）が Discord にない場合は作り直しません。作り直すと環境変数の ID と一致しなくなるためです。`errors` に `Failed to create role <role_id> (membership role is missing in Discord; restore it and update the role ID settings)` が入り、`ok` は `false` になります。Discord でロールを作り直し、環境変数と DB のロール ID を新しい ID に更新してください。DB にないロールは push で削除されるため、更新が終わるまで push しないでください。開いたままの管理画面は古いロール ID を持っており、そのまま保存すると DB に古い ID の行が復活することがあるため、更新が終わったら画面を再読み込みしてください。ロール数も上限に達している場合（`role_limit_reached` が `true`）は、そのままではロールを作り直せないため、先に Discord で直接、不要なロールを削除して枠を空けます。直接削除したロールはマニフェストに残っていると push で作り直されるため、ID の更新が終わったら、マニフェストからも削除して push してください。
 * **基準値の保存**: ロール定義の反映後、Discord にある各ロールの値を `role_push_baselines` に保存します（#323）。更新に失敗したロールは、Discord に残っている値を保存します。保存に失敗した場合はエラーログだけを残し、push を続けます。
 * **並び順**: [マニフェスト API の「ロールの並び順」](manifest.md#ロールの並び順327)で導いた順序を、下から `1..N` の `position` にして送ります。
   * push の最初に、Bot の最上位ロール以上のロール（`is_locked`）を Discord に合わせて更新します（#327）。Bot はこれらのロールを動かせないため、順序も Discord に合わせます。Bot より下に移ったロールは、属するカテゴリの末尾に入れます。変わった行は監査ログに記録します。
@@ -347,7 +347,7 @@ Discord のギルドメンバーを取り込み、admin の会員種別を Disco
 
 同期時に Discord のギルドメンバーを全件取得し、同期対象のロールを持たないメンバー（Bot を含む）も含めた全員の名前・アイコンを `guild_members` に保存します。取得結果にいないユーザーはサーバーを退出したものとして、`guild_members` の行を同じトランザクションで削除します（#188）。`user_memberships` と `role_member_assignments` の行は、この削除では変わりません。
 
-`user_memberships` の `admin` の行は、差分で同期します。Discord で admin ロールを持たなくなったユーザーの行だけを削除し、新しくロールを持ったユーザーの行だけを追加します。既存の行の `assigned_by` / `assigned_at` は変更しません。
+`user_memberships` の `admin` の行は、差分で同期します。Discord で admin ロールを持たなくなったユーザーの行だけを削除し、新しくロールを持ったユーザーの行だけを追加します。既存の行の `assigned_by` / `assigned_at` は変更しません。普段の admin ロールの変更は、Bot が検知して自動で取り込みます（[`POST /api/v1/members/internal/admin/sync`](members.md#post-apiv1membersinternaladminsync)。#252）。この同期は、Bot の停止中などに取りこぼした変更を直す手段でもあります。
 
 `member` / `sub_user` / `obog` / `pre_member` の行は変更しません。これらは `user_memberships` を正とし、管理画面の割当の保存（[マニフェスト API](manifest.md) の「会員種別のロールの割当」）で変更します。sync で書き込むと、push が失敗して Discord にロールが残っているときに、失効した行が復活するためです。代わりに、種別ごとの差分をレスポンスの `diff` で返します。
 
