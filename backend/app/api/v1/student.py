@@ -13,7 +13,7 @@ from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.core.auth import get_current_principal, has_member_privilege
 from app.core.bot_url import get_bot_sync_endpoint
@@ -32,6 +32,7 @@ from app.core.exceptions import (
 	RegistrationNotEligibleError,
 	StudentEmailNotVerifiedError,
 )
+from app.core.grade import MAX_GRADE, max_grade
 from app.core.membership_roles import membership_role_ids
 from app.core.rate_limit import SlidingWindowRateLimiter, enforce_rate_limit
 from app.db.audit_repository import (
@@ -108,6 +109,15 @@ class StudentProfileRequest(BaseModel):
 	department: str = Field(..., min_length=1, max_length=100)
 	gender: str | None = None
 	phone: str = Field(..., pattern=r"^\d{10,11}$", description="電話番号 (10-11 digits)")
+	# 省略すると、新規入会のときと学生番号が変わるときだけ学生番号から計算し、それ以外は今の学年を保つ（#350）。
+	# null を送ると空欄にする
+	grade: int | None = Field(None, ge=1, le=MAX_GRADE)
+
+	@model_validator(mode="after")
+	def _check_grade_in_course(self) -> StudentProfileRequest:
+		if self.grade is not None and self.grade > max_grade(self.student_number):
+			raise ValueError("grade is out of range for the course")
+		return self
 
 
 class StudentProfileResponse(BaseModel):
@@ -115,6 +125,7 @@ class StudentProfileResponse(BaseModel):
 	student_number: str
 	name: str
 	email_aoyama: str
+	grade: int | None
 	message: str
 
 
@@ -126,6 +137,7 @@ class StudentProfileGetResponse(BaseModel):
 	gender: str | None
 	phone: str
 	email_aoyama: str
+	grade: int | None
 
 
 # ============================================================================
@@ -419,7 +431,7 @@ async def create_student_profile(
 	# 資格確認後に失効・削除された場合に備え、本会員化と同一トランザクションで再検証する。
 	# OTP の宛先と学生番号（email_aoyama）の一致も、同じトランザクションで確認する（#360）
 	try:
-		profile_id, promoted = await asyncio.to_thread(
+		profile_id, promoted, grade = await asyncio.to_thread(
 			student_repository.upsert_student_profile_and_promote,
 			profile_id=f"prof_{uuid.uuid4().hex[:12]}",
 			discord_id=discord_id,
@@ -435,6 +447,8 @@ async def create_student_profile(
 			audit=audit,
 			pre_member_role_id=pre_member_role_id,
 			sub_user_role_ids=sub_user_role_ids,
+			grade=req.grade,
+			grade_specified="grade" in req.model_fields_set,
 		)
 	except RegistrationNotEligibleError as e:
 		# 自前の例外で、文言は固定（student_repository で定めた、入会資格の不足・サブアカウントの拒否理由）
@@ -464,6 +478,7 @@ async def create_student_profile(
 		student_number=req.student_number,
 		name=req.name,
 		email_aoyama=email_aoyama,
+		grade=grade,
 		message="登録完了。本会員として登録されました",
 	)
 
@@ -489,4 +504,5 @@ async def get_student_profile(
 		gender=profile["gender"],
 		phone=profile["phone"],
 		email_aoyama=profile["email_aoyama"],
+		grade=profile["grade"],
 	)

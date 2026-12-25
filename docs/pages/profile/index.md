@@ -38,6 +38,7 @@ UI 刷新済みの画面です（[UI 設計方針](../../frontend/ui-design-poli
 | 氏名 | string | ○ | 姓名 |
 | ふりがな | string | ○ | 氏名のふりがな |
 | 学部 | string | ○ | 所属学部 |
+| 学年 | select | × | 課程（学生番号の先頭の文字）で選べる学年が変わる。学生番号を変えると「学生番号から自動で設定」になり、保存時に Backend が計算する（#350） |
 | 性別 | select | × | 男性/女性/その他 |
 | 電話番号 | string | × | 連絡先電話番号 |
 
@@ -99,6 +100,7 @@ interface StudentProfile {
   department: string;
   gender?: string | null;
   phone: string;
+  grade?: number | null; // 学年（null は未設定）
 }
 ```
 

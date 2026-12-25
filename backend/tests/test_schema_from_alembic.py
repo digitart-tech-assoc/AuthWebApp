@@ -37,7 +37,7 @@ EXPECTED_COLUMNS = {
 	"guild_members": "user_id username display_name avatar updated_at",
 	"student_profiles": (
 		"id discord_id student_number name furigana department gender phone email_aoyama email_verified email_verified_at "
-		"otp_verified otp_verified_at profile_submitted_at updated_at created_at"
+		"otp_verified otp_verified_at profile_submitted_at updated_at created_at grade"
 	),
 	"join_requests": "id email name form_type status metadata created_at updated_at",
 	"otp_codes": "id join_request_id code_hash expires_at verified_at attempt_count created_at",

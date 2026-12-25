@@ -17,6 +17,7 @@ export default function ProfileForm({ initial }: Props) {
     if (!result.ok) {
       throw new DisplayableError(result.error);
     }
+    return { grade: result.data.grade };
   };
 
   return (
@@ -27,6 +28,7 @@ export default function ProfileForm({ initial }: Props) {
         initialData={initial ?? null}
         hasExistingProfile={!!initial}
         onSubmit={handleSubmit}
+        showGrade
         beforeActions={<PrivacyConsentNotice action="保存" />}
       />
     </div>

@@ -149,7 +149,7 @@ export async function verifyOTP(code: string): Promise<ActionResult<{ verified: 
   return postToBackend("/api/v1/student/otp/verify", { code }, VERIFY_OTP_ERROR_MESSAGES);
 }
 
-type SaveProfileResult = ActionResult<{ profile_id: string; message: string }>;
+type SaveProfileResult = ActionResult<{ profile_id: string; grade: number | null; message: string }>;
 
 /** 本入会フォーム（/join/member）から学生プロフィールを保存する */
 export async function submitStudentProfile(data: StudentProfile): Promise<SaveProfileResult> {
@@ -171,6 +171,8 @@ async function saveStudentProfile(data: StudentProfile, messages: StatusMessages
       department: data.department,
       gender: data.gender || null,
       phone: data.phone,
+      // 学年を選び直したときだけ送る（省略時の扱いは Backend の StudentProfileRequest を参照）
+      ...(data.grade !== undefined && { grade: data.grade }),
     },
     messages,
   );
