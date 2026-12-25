@@ -14,6 +14,11 @@ class RegistrationNotEligibleError(Exception):
 	pass
 
 
+class StudentEmailNotVerifiedError(Exception):
+	"""本入会で保存する学生番号の大学メールを、OTP で認証していない（#360）"""
+	pass
+
+
 class MembershipAssignmentError(ValueError):
 	"""管理画面の割当の保存で、会員種別として成り立たない状態になる（#251）
 

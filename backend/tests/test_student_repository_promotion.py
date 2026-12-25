@@ -2,9 +2,13 @@
 
 import pytest
 
-from app.core.exceptions import RegistrationNotEligibleError
+from app.api.v1.student import _generate_student_email
+from app.core.exceptions import RegistrationNotEligibleError, StudentEmailNotVerifiedError
 from app.db import student_repository
 from app.db.audit_repository import AuditContext
+
+
+EMAIL = "aa234567@aoyama.ac.jp"
 
 
 class _FakeCursor:
@@ -44,6 +48,11 @@ class _FakeCursor:
 			self._result = None
 		elif "FROM paid_invitations" in normalized:
 			self._result = (1,) if self._conn.is_paid else None
+		elif "FROM otp_records" in normalized:
+			# 最新の OTP の (verified, email_aoyama)（#360）
+			self._result = self._conn.otp
+		elif normalized.startswith("SELECT id FROM student_profiles"):
+			self._result = ("prof_existing",) if self._conn.has_profile else None
 		else:
 			self._result = None
 
@@ -52,7 +61,12 @@ class _FakeCursor:
 
 
 class _FakeConnection:
-	def __init__(self, is_pre_member: bool, is_paid: bool, is_sub_user: bool = False):
+	def __init__(
+		self, is_pre_member: bool, is_paid: bool, is_sub_user: bool = False,
+		otp: tuple[bool, str] | None = (True, EMAIL), has_profile: bool = False,
+	):
+		self.otp = otp
+		self.has_profile = has_profile
 		self.is_pre_member = is_pre_member
 		self.is_paid = is_paid
 		self.is_sub_user = is_sub_user
@@ -77,7 +91,9 @@ class _FakeConnection:
 		self.committed = True
 
 
-def _promote(require_eligibility: bool = True, audit: AuditContext | None = None) -> student_repository.PromotionResult:
+def _promote(
+	require_eligibility: bool = True, audit: AuditContext | None = None, email_aoyama: str = EMAIL,
+) -> student_repository.PromotionResult:
 	return student_repository.upsert_student_profile_and_promote(
 		profile_id="prof_test",
 		discord_id="test-discord-id",
@@ -87,7 +103,7 @@ def _promote(require_eligibility: bool = True, audit: AuditContext | None = None
 		department="テスト学部",
 		gender=None,
 		phone="09000000000",
-		email_aoyama="aa234567@aoyama.ac.jp",
+		email_aoyama=email_aoyama,
 		member_role_ids=["member-role"],
 		require_eligibility=require_eligibility,
 		audit=audit,
@@ -249,3 +265,60 @@ def test_promotion_requires_sub_user_role_ids(monkeypatch):
 			furigana="テスト タロウ", department="テスト学部", gender=None, phone="09000000000",
 			email_aoyama="aa234567@aoyama.ac.jp", member_role_ids=["member-role"], pre_member_role_id="pre-member-role",
 		)
+
+
+# --- OTP の宛先と学生番号の一致（#360） ---
+
+@pytest.mark.parametrize(
+	("otp", "detail"),
+	[
+		pytest.param(None, "OTP verification required", id="no-otp"),
+		pytest.param((False, EMAIL), "OTP verification required", id="not-verified"),
+		pytest.param((True, "ab999999@aoyama.ac.jp"), "認証したメールアドレスと学生番号が一致しません", id="other-address"),
+	],
+)
+def test_promotion_rejects_unverified_email_without_writes(monkeypatch, otp, detail):
+	conn = _FakeConnection(is_pre_member=True, is_paid=True, otp=otp)
+	monkeypatch.setattr(student_repository, "_connect", lambda: conn)
+
+	with pytest.raises(StudentEmailNotVerifiedError) as error:
+		_promote()
+
+	assert str(error.value) == detail
+	assert _writes(conn) == []
+	assert conn.rolled_back
+	assert not conn.committed
+
+
+@pytest.mark.parametrize("student_number", ["1a234567", " 1A234567 ", "AA234567"])
+def test_promotion_accepts_other_notation_of_same_address(monkeypatch, student_number):
+	# 学生番号の表記が違っても、同じ宛先になるなら一致とみなす
+	conn = _FakeConnection(is_pre_member=True, is_paid=True, otp=(True, _generate_student_email("1A234567")))
+	monkeypatch.setattr(student_repository, "_connect", lambda: conn)
+
+	assert _promote(email_aoyama=_generate_student_email(student_number)) == ("prof_test", True)
+	assert conn.committed
+
+
+@pytest.mark.parametrize("require_eligibility", [True, False])
+@pytest.mark.parametrize("has_profile", [True, False])
+def test_email_is_marked_verified_only_after_otp_check(monkeypatch, require_eligibility, has_profile):
+	# 登録済みの会員の更新は OTP を確認しないため、確認済みにしない
+	conn = _FakeConnection(is_pre_member=True, is_paid=True, has_profile=has_profile)
+	monkeypatch.setattr(student_repository, "_connect", lambda: conn)
+
+	_promote(require_eligibility=require_eligibility)
+
+	sql, params = next(
+		(sql, params) for sql, params in zip(conn.executed, conn.params)
+		if sql.startswith(("INSERT INTO student_profiles", "UPDATE student_profiles"))
+	)
+	if has_profile:
+		assert "email_verified = CASE WHEN %s THEN TRUE WHEN email_aoyama = %s THEN email_verified ELSE FALSE END" in sql
+		assert (
+			"email_verified_at = CASE WHEN %s THEN now() WHEN email_aoyama = %s THEN email_verified_at ELSE NULL END"
+		) in sql
+		assert params[-5:] == (require_eligibility, EMAIL, require_eligibility, EMAIL, "test-discord-id")
+	else:
+		assert params[-2:] == (require_eligibility, require_eligibility)
+	assert any("FROM otp_records" in sql for sql in conn.executed) is require_eligibility
