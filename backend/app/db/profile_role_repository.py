@@ -5,9 +5,37 @@ from __future__ import annotations
 from typing import Any, Iterable
 
 from app.core.config import MembershipType
-from app.core.profile_roles import RolePlan, department_role_plan, grade_role_plan
+from app.core.profile_roles import (
+	DEPARTMENT_CATEGORY_NAME,
+	DEPARTMENT_ROLE_NAMES,
+	ResolvedRoles,
+	RolePlan,
+	department_role_plan,
+	grade_role_plan,
+	resolve_roles,
+)
 from app.db.audit_repository import AuditContext, insert_audit_logs
 from app.db.guild_repository import member_roles_audit_logs
+
+
+def _fetch_category_roles(cur: Any, category: str) -> list[tuple[str, str]]:
+	cur.execute(
+		"""
+		SELECT r.role_id, r.name
+		FROM role_manifests r JOIN role_categories c ON c.id = r.category_id
+		WHERE c.name = %s
+		ORDER BY r.role_id
+		""",
+		(category,),
+	)
+	return cur.fetchall()
+
+
+def fetch_department_roles(cur: Any) -> ResolvedRoles:
+	"""学部学科の対応にあるロール名を、「学部学科」カテゴリのロールから引く。"""
+	return resolve_roles(
+		DEPARTMENT_CATEGORY_NAME, DEPARTMENT_ROLE_NAMES.values(), _fetch_category_roles(cur, DEPARTMENT_CATEGORY_NAME),
+	)
 
 
 def apply_role_plans(
@@ -51,7 +79,7 @@ def remove_grade_roles_from_obog(cur: Any, discord_ids: Iterable[str], audit: Au
 			apply_role_plans(cur, discord_id, [plan], audit)
 
 
-def fetch_profile_role_plans(cur: Any) -> list[tuple[str, list[RolePlan]]]:
+def fetch_profile_role_plans(cur: Any, department_roles: ResolvedRoles) -> list[tuple[str, list[RolePlan]]]:
 	"""一括反映の対象（member / obog の行があり、sub_user の行がない人）の Discord ID と、付け外しするロールを返す。"""
 	cur.execute(
 		"""
@@ -71,7 +99,8 @@ def fetch_profile_role_plans(cur: Any) -> list[tuple[str, list[RolePlan]]]:
 	return [
 		(discord_id, [
 			plan for plan in (
-				department_role_plan(department), grade_role_plan(student_number, grade, is_obog=obog),
+				department_role_plan(department, department_roles),
+				grade_role_plan(student_number, grade, is_obog=obog),
 			) if plan is not None
 		])
 		for discord_id, department, student_number, grade, obog in cur.fetchall()
