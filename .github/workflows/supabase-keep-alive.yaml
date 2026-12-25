@@ -6,6 +6,9 @@ on:
     - cron: '0 0 */2 * *'
   workflow_dispatch:
 
+# リポジトリを読み書きしないため、GITHUB_TOKEN に権限を与えない
+permissions: {}
+
 jobs:
   keep-alive:
     runs-on: ubuntu-latest
