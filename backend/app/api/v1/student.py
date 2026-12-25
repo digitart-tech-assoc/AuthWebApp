@@ -50,6 +50,7 @@ from app.db.membership_repository import is_pre_member
 from app.db import student_repository
 from app.services.brevo_client import BrevoClient
 from app.services.discord_client import add_role_to_member, redact_snowflakes
+from app.services.profile_role_sync import apply_role_plans
 
 
 
@@ -431,7 +432,7 @@ async def create_student_profile(
 	# 資格確認後に失効・削除された場合に備え、本会員化と同一トランザクションで再検証する。
 	# OTP の宛先と学生番号（email_aoyama）の一致も、同じトランザクションで確認する（#360）
 	try:
-		profile_id, promoted, grade = await asyncio.to_thread(
+		profile_id, promoted, grade, role_plans = await asyncio.to_thread(
 			student_repository.upsert_student_profile_and_promote,
 			profile_id=f"prof_{uuid.uuid4().hex[:12]}",
 			discord_id=discord_id,
@@ -472,6 +473,8 @@ async def create_student_profile(
 				)])
 			except Exception as e:
 				logger.warning("Failed to assign role %s to student %s on Discord: %s", role_id, principal.get("sub"), redact_snowflakes(e))
+	if token and guild_id:
+		await apply_role_plans(guild_id, token, discord_id, role_plans, audit)
 
 	return StudentProfileResponse(
 		profile_id=profile_id,

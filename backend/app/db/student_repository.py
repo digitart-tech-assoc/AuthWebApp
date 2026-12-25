@@ -15,10 +15,12 @@ from app.core.exceptions import (
 	StudentEmailNotVerifiedError,
 )
 from app.core.grade import calculate_grade
+from app.core.profile_roles import RolePlan, department_role_plan
 from app.db.audit_repository import AuditContext, insert_audit_logs
 from app.db.connection import _connect, _log_db_access, limit_lock_wait, retry_on_deadlock
 from app.db.guild_repository import member_roles_audit_logs
 from app.db.membership_assignment_repository import is_member_or_sub_user, lock_memberships
+from app.db.profile_role_repository import apply_role_plans
 from app.utils.otp import verify_otp_code
 
 logger = logging.getLogger(__name__)
@@ -35,11 +37,15 @@ OTP_EMAIL_MISMATCH = "認証したメールアドレスと学生番号が一致�
 
 
 class PromotionResult(NamedTuple):
-	"""upsert_student_profile_and_promote の結果。promoted は pre_member から member に変わったか。grade は保存後の学年。"""
+	"""upsert_student_profile_and_promote の結果。promoted は pre_member から member に変わったか。grade は保存後の学年。
+
+	role_plans は、割当を合わせたロール（コミット後に Discord にも反映する）。
+	"""
 
 	profile_id: str
 	promoted: bool
 	grade: int | None = None
+	role_plans: tuple[RolePlan, ...] = ()
 
 
 class OTPVerificationResult(Enum):
@@ -180,6 +186,9 @@ def upsert_student_profile_and_promote(
 	grade_specified が True なら、本人が選んだ grade（None は空欄）を保存する（#350）。
 	False なら、新規入会のとき・初めて保存するとき・学生番号が変わるときだけ学生番号から計算し、それ以外は今の学年を保つ。
 
+	新規入会のとき・初めて保存するとき・学部学科が変わるときは、学部学科のロールの割当も同じトランザクションで合わせる（#351）。
+	それ以外の保存では、管理者が変えたロールを戻さないよう、割当に触れない。
+
 	デッドロックで失敗した場合は、1 回だけ呼び直す（retry_on_deadlock。#264）。
 	"""
 	with _connect() as conn:
@@ -241,7 +250,7 @@ def upsert_student_profile_and_promote(
 
 			# 既存プロフィールを確認
 			cur.execute(
-				"SELECT id, student_number, grade FROM student_profiles WHERE discord_id = %s",
+				"SELECT id, student_number, grade, department FROM student_profiles WHERE discord_id = %s",
 				(discord_id,),
 			)
 			existing = cur.fetchone()
@@ -342,8 +351,15 @@ def upsert_student_profile_and_promote(
 						removed_role_ids.append(pre_member_role_id)
 				insert_audit_logs(cur, audit, member_roles_audit_logs(discord_id, added_role_ids, removed_role_ids))
 
+			role_plans: list[RolePlan] = []
+			if require_eligibility or existing is None or existing[3] != department:
+				department_plan = department_role_plan(department)
+				if department_plan is not None:
+					role_plans.append(department_plan)
+			apply_role_plans(cur, discord_id, role_plans, audit)
+
 			conn.commit()
-			return PromotionResult(final_profile_id, promoted, saved_grade)
+			return PromotionResult(final_profile_id, promoted, saved_grade, tuple(role_plans))
 
 
 def verify_otp_transactional(discord_id: str, code_plain: str) -> OTPVerificationResult:

@@ -56,6 +56,7 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
 | `PRE_MEMBER_ROLE_ID` | ○ | pre-member ロールの Discord ロール ID |
 | `OBOG_ROLE_IDS` | - | OBOG ロールの Discord ロール ID（カンマ区切りで複数指定可）。未設定の場合、`/members/sync` で obog の差分を計算しない |
 | `SUB_USER_ROLE_IDS` | - | sub垢 ロールの Discord ロール ID（カンマ区切りで複数指定可）。未設定の場合、`/members/sync` で sub_user の差分を計算しない |
+| `DEPARTMENT_ROLE_IDS` | - | 学部学科のロールの対応。`{"学部学科名": "ロール ID"}` の JSON を 1 行で書く。学部学科名は画面の一覧（`frontend/src/lib/validation.ts` の `ALL_DEPARTMENTS`）と同じ文字列にする。未設定、または形式が誤っている場合は、学部学科のロールを変えない（誤りはエラーログに出す） |
 | `BOT_INTERNAL_URL` | - | Discord Bot サーバーの内部 URL（`http://host:8000` でも、`/internal/sync` までを含む URL でもよい。デフォルト: `http://discord-bot:8000`）。旧名の `DISCORD_BOT_URL` は、`BOT_INTERNAL_URL` が未設定のときだけ読む |
 | `BREVO_API_KEY` | ○ | Brevo メール送信 API キー |
 | `BREVO_SENDER_EMAIL` | ○ | 送信元メールアドレス |
@@ -114,6 +115,20 @@ python -m app.scripts.set_student_grades --apply   # 反映する
 ```
 
 出力は件数だけです。`not_calculable` は、学生番号から計算できず空欄のまま残る人数です。
+
+### 学部学科のロールの一括反映（`app.scripts.sync_profile_roles`、#351）
+
+member / obog の人（sub垢 を除く）のロールの割当（`role_member_assignments`）を、学生プロフィールの学部学科に合わせます。`DEPARTMENT_ROLE_IDS` に書いたロールだけを変えます。手作業で付けたロールとの差分は、dry-run で確認できます。
+
+```bash
+python -m app.scripts.sync_profile_roles             # 件数の確認だけ（dry-run）
+python -m app.scripts.sync_profile_roles --details   # 人ごとの差分（Discord ID とロール ID）も表示する
+python -m app.scripts.sync_profile_roles --apply     # 反映する（監査ログに operation = 'profile_role_backfill' で記録する）
+```
+
+1. 管理画面の「Discord同期」を実行し、手作業で付けたロールを DB に取り込む。
+2. `--details` で差分を確認する。
+3. `--apply` で反映する。変わるのは DB だけなので、管理画面から push して Discord にも反映する。
 
 ### 会員種別とロールの割当の整理（`app.scripts.fix_membership_assignments`、#251）
 `user_memberships`（会員種別）と `role_member_assignments`（ロールの割当）の既存データの食い違いを整理します。内容は `app/db/membership_backfill.py` を参照してください。

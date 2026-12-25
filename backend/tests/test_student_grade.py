@@ -61,8 +61,8 @@ class _Cursor:
 	def execute(self, sql, params=None):
 		q = " ".join(sql.split())
 		self._row = None
-		if q.startswith("SELECT id, student_number, grade FROM student_profiles"):
-			self._row = self._conn.existing
+		if q.startswith("SELECT id, student_number, grade, department FROM student_profiles"):
+			self._row = self._conn.existing and (*self._conn.existing, "見本学部")
 		elif q.startswith("SELECT 1 FROM user_memberships") and "'pre_member'" in q:
 			self._row = (1,)
 		elif "FROM paid_invitations" in q:

@@ -34,6 +34,7 @@ OP_PRE_MEMBER_REGISTER = "pre_member_register"
 OP_MEMBER_ADD = "member_add"
 OP_MEMBERS_SYNC = "members_sync"
 OP_MEMBERSHIP_BACKFILL = "membership_backfill"
+OP_PROFILE_ROLE_BACKFILL = "profile_role_backfill"
 
 # system
 SYSTEM_DB = "db"
