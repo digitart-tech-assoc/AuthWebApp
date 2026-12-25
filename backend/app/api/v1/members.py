@@ -5,17 +5,21 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints
 
 logger = logging.getLogger(__name__)
 
 from app.core.auth import require_admin
 from app.core.errors import log_exception_without_message
+from app.core.exceptions import PaymentRecordError
 from app.core.shared_secret import verify_internal_authorization
 from app.db.audit_repository import (
 	OP_MEMBER_ADD,
+	OP_PAYMENT_CANCEL,
+	OP_PAYMENT_RECORD,
 	OP_PRE_MEMBER_REGISTER,
 	AuditContext,
 	get_audit_context,
@@ -26,6 +30,8 @@ from app.db.repository import (
 	get_pre_member_list_with_users,
 	add_to_member_list,
 	register_paid_invitation,
+	cancel_paid_invitation,
+	get_paid_invitation_history,
     cleanup_expired_prospective_members,
     get_member_lists,
 )
@@ -50,6 +56,11 @@ class AddMemberRequest(BaseModel):
 class PaidInvitationRequest(BaseModel):
 	discord_id: str
 	note: str | None = None
+
+
+class CancelPaidInvitationRequest(BaseModel):
+	discord_id: str
+	reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 
 
 @router.post("/pre_member/register")
@@ -207,31 +218,79 @@ async def add_member(
 		raise HTTPException(status_code=500, detail="Failed to add member")
 
 
+_PAYMENT_ERROR_STATUS = {"not_recorded": 404, "not_recorder": 403}
+
+
+def _payment_error(error: PaymentRecordError) -> HTTPException:
+	return HTTPException(
+		status_code=_PAYMENT_ERROR_STATUS.get(error.code, 409),
+		detail={"code": error.code, "message": error.response_detail},
+	)
+
+
+def _actor_ids(principal: dict) -> set[str]:
+	"""paid_invitations.assigned_by に入りうる、操作する admin の ID"""
+	return {str(value) for value in (principal.get("discord_id"), principal.get("sub")) if value}
+
+
 @router.post("/paid_invitation/register")
 async def register_paid_invitation_endpoint(
 	payload: PaidInvitationRequest,
 	_principal: dict = Depends(require_admin),
+	audit: AuditContext = Depends(get_audit_context),
 ) -> dict:
-	"""入会費支払い済みユーザーを paid_invitations に登録（admin のみ）。"""
+	"""入会費の支払いを paid_invitations に記録する（admin のみ）。すでに記録がある人は 409"""
 	try:
-		# assigned_by を確実に取得（複数の試行方法）
-		assigned_by = (
-			_principal.get("discord_id") 
-			or _principal.get("sub") 
-			or _principal.get("user_id")
-			or "unknown"
-		)
-		
+		assigned_by = _principal.get("discord_id") or _principal.get("sub") or "unknown"
+
 		# principal（JWT のクレーム）にはメールアドレス等が含まれるため、内部 ID だけを出す
 		logger.info("register_paid_invitation: user=%s", _principal.get("sub"))
-		
+
 		result = await asyncio.to_thread(
 			register_paid_invitation,
 			payload.discord_id,
 			payload.note,
 			assigned_by,
+			audit.with_operation(OP_PAYMENT_RECORD),
 		)
 		return {"ok": True, "data": result}
+	except PaymentRecordError as e:
+		raise _payment_error(e)
 	except Exception as e:
 		log_exception_without_message(logger, "register_paid_invitation", e)
 		raise HTTPException(status_code=400, detail="Failed to register paid invitation")
+
+
+@router.post("/paid_invitation/cancel")
+async def cancel_paid_invitation_endpoint(
+	payload: CancelPaidInvitationRequest,
+	_principal: dict = Depends(require_admin),
+	audit: AuditContext = Depends(get_audit_context),
+) -> dict:
+	"""入会費の支払い記録を取り消す（記録した admin 本人のみ。#349）"""
+	try:
+		await asyncio.to_thread(
+			cancel_paid_invitation,
+			payload.discord_id,
+			payload.reason,
+			_actor_ids(_principal),
+			audit.with_operation(OP_PAYMENT_CANCEL),
+		)
+		return {"ok": True}
+	except PaymentRecordError as e:
+		raise _payment_error(e)
+	except Exception as e:
+		log_exception_without_message(logger, "cancel_paid_invitation", e)
+		raise HTTPException(status_code=500, detail="Failed to cancel paid invitation")
+
+
+@router.get("/paid_invitation/{discord_id}/history")
+async def get_paid_invitation_history_endpoint(discord_id: str, _principal: dict = Depends(require_admin)) -> dict:
+	"""入会費の支払いの記録と取り消しの履歴を取得する（admin のみ。#349）"""
+	try:
+		result = await asyncio.to_thread(get_paid_invitation_history, discord_id, _actor_ids(_principal))
+		return {"ok": True, "data": result}
+	except Exception as e:
+		log_exception_without_message(logger, "get_paid_invitation_history", e)
+		raise HTTPException(status_code=500, detail="Failed to fetch payment history")
+

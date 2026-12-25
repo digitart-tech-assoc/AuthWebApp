@@ -46,11 +46,11 @@
 
 ## POST `/api/v1/members/paid_invitation/register`
 
-管理者が入会費の支払いを確認した際、対象の Discord ID に対して支払い済みレコードを登録します。
+管理者が入会費の支払いを確認した際、対象の Discord ID に対して支払いを記録します。記録したことは、同じトランザクションで監査ログに残します（[db.md](../../db.md) の `role_audit_logs`。#349）。
 
 * **認可レベル**: `Admin`
 * **リクエストヘッダー**: `Authorization: Bearer <SUPABASE_JWT_TOKEN>`
-* **リクエストボディ**:
+* **リクエストボディ**（`note` は任意。個人情報は書かない）:
 ```json
 {
   "discord_id": "123456789012345678",
@@ -62,10 +62,86 @@
 ```json
 {
   "ok": true,
-  "discord_id": "123456789012345678",
-  "result": "registered"
+  "data": {
+    "discord_id": "123456789012345678",
+    "created": true,
+    "assigned_at": "2026-04-10T10:00:00+00:00",
+    "assigned_by": "987654321098765432"
+  }
 }
 ```
+
+### エラー
+* `409 Conflict`（`detail.code = "already_recorded"`）: すでに記録がある。取り消せる人が入れ替わらないよう、上書きしない
+
+---
+
+## POST `/api/v1/members/paid_invitation/cancel`
+
+入会費の支払い記録を取り消します（#349）。記録の行を削除し、取り消した記録と理由を監査ログに残します。
+
+* **認可レベル**: `Admin`（その支払いを記録した本人だけ）
+* **リクエストヘッダー**: `Authorization: Bearer <SUPABASE_JWT_TOKEN>`
+* **リクエストボディ**（`reason` は必須。前後の空白を除いて 1〜500 文字。個人情報は書かない）:
+```json
+{
+  "discord_id": "123456789012345678",
+  "reason": "別の人に記録したため"
+}
+```
+
+### レスポンス (200 OK)
+```json
+{ "ok": true }
+```
+
+### エラー
+`detail` は `{"code": "...", "message": "..."}` です。
+
+| ステータス | `code` | 意味 |
+|---|---|---|
+| `404` | `not_recorded` | 支払いの記録がない |
+| `403` | `not_recorder` | 記録した本人ではない |
+| `409` | `already_joined` | 本入会が済んでいる（会員種別が `member` または `obog`） |
+
+---
+
+## GET `/api/v1/members/paid_invitation/{discord_id}/history`
+
+入会費の支払いの記録と取り消しの履歴を、新しい順に取得します（#349）。
+
+* **認可レベル**: `Admin`
+* **リクエストヘッダー**: `Authorization: Bearer <SUPABASE_JWT_TOKEN>`
+
+### レスポンス (200 OK)
+```json
+{
+  "ok": true,
+  "data": {
+    "can_cancel": false,
+    "history": [
+      {
+        "occurred_at": "2026-04-10T10:05:00+00:00",
+        "action": "canceled",
+        "note": "新歓ブースにて現金受取",
+        "reason": "別の人に記録したため",
+        "actor_name": "admin_sample"
+      },
+      {
+        "occurred_at": "2026-04-10T10:00:00+00:00",
+        "action": "recorded",
+        "note": "新歓ブースにて現金受取",
+        "reason": null,
+        "actor_name": "admin_sample"
+      }
+    ]
+  }
+}
+```
+
+* `can_cancel`: 呼び出した admin が、今の記録を取り消せるか
+* `actor_name`: 操作した管理者の名前（`guild_members` の表示名、なければユーザー名）。取得できない場合は `null`
+* #349 より前の記録は含まない
 
 ---
 

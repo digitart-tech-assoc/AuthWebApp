@@ -96,6 +96,8 @@ API リクエスト時は、`Authorization` ヘッダーに以下のいずれか
 ### 3.3. メンバー管理・入会費清算 (`/api/v1/members`)
 - `GET /api/v1/members/pre_member/list` (Admin): 仮入会者・入会費支払い状態一覧 → [詳細](./v1/members.md#get-apiv1memberspre_memberlist)
 - `POST /api/v1/members/paid_invitation/register` (Admin): 入会費支払い登録・承認 → [詳細](./v1/members.md#post-apiv1memberspaid_invitationregister)
+- `POST /api/v1/members/paid_invitation/cancel` (Admin): 入会費の支払い記録の取り消し → [詳細](./v1/members.md#post-apiv1memberspaid_invitationcancel)
+- `GET /api/v1/members/paid_invitation/{discord_id}/history` (Admin): 入会費の支払いの履歴 → [詳細](./v1/members.md#get-apiv1memberspaid_invitationdiscord_idhistory)
 - `POST /api/v1/members/member/add` (Admin): 正式メンバー登録・ロール付与 → [詳細](./v1/members.md#post-apiv1membersmemberadd)
 - `POST /api/v1/members/pre_member/register` (Internal): Botからの仮入会登録 → [詳細](./v1/members.md#post-apiv1memberspre_memberregister)
 - `POST /api/v1/members/pre_member/cleanup` (Admin/Internal): 期限切れ仮入会ロールの一括自動解除 → [詳細](./v1/members.md#post-apiv1memberspre_membercleanup)

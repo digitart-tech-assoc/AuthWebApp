@@ -5,19 +5,22 @@
 import { useState, useCallback, useEffect } from "react"
 import { CircleAlert, CircleCheck, Lock } from "lucide-react"
 import {
+  getPaymentHistory,
   getPreMemberList,
   registerPaidInvitation,
-  PreMember,
+  type PaymentHistoryData,
+  type PreMember,
 } from "@/actions/members"
-import FormField, { choiceClass, inputClass } from "@/components/forms/FormField"
+import FormField, { choiceClass, describedBy, inputClass } from "@/components/forms/FormField"
 import ModalFrame from "@/components/site/ModalFrame"
 import { alertError, alertVerified, btnCompact, btnPrimary, btnSecondary, formActions, panelTitle } from "@/components/site/siteStyles"
 import { JoinBadge, MemberDetail, PaymentBadge } from "./_components/MemberInfo"
 import ReceptionSearch from "./_components/ReceptionSearch"
 import { discordName, exportTargetsOf, filterMembers, fiscalYear, formatDate, formTypeLabel, memberName, NO_FILTERS, paginate, sortByNewest, toCsv, type MemberFilters } from "./_components/memberList"
+import PaidMemberModal from "./_components/PaidMemberModal"
+import PaymentHistory from "./_components/PaymentHistory"
+import { FREE_TEXT_NOTICE, registerErrorMessage } from "./_components/paymentMessages"
 import { settlePayment } from "./_components/settlePayment"
-
-const REGISTER_PAID_ERROR_MESSAGE = "支払いを記録できませんでした。時間をおいて再度お試しください。"
 
 function FilterSelect<T extends string>({
   id,
@@ -81,6 +84,9 @@ export default function MembersPage() {
   const [page, setPage] = useState(1)
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set())
   const [selectedMember, setSelectedMember] = useState<PreMember | null>(null)
+  // 選んだ人の支払いの履歴。読み込み中は undefined、取得できなかったときは null
+  const [payment, setPayment] = useState<PaymentHistoryData | null>()
+  const [registerError, setRegisterError] = useState<string | null>(null)
   const [noteInput, setNoteInput] = useState("")
   const [actionLoading, setActionLoading] = useState(false)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
@@ -116,13 +122,13 @@ export default function MembersPage() {
   // Register paid invitation
   const handleRegisterPaid = async (member: PreMember) => {
     setActionLoading(true)
-    setError(null)
+    setRegisterError(null)
     await settlePayment({
       register: () => registerPaidInvitation(member.discord_id, noteInput),
-      onSettled: (ok) => {
+      onSettled: (result) => {
         setActionLoading(false)
-        if (!ok) {
-          setError(REGISTER_PAID_ERROR_MESSAGE)
+        if (!result.ok) {
+          setRegisterError(registerErrorMessage(result.code))
           return
         }
         setSuccessMessage("支払いを記録しました")
@@ -137,11 +143,24 @@ export default function MembersPage() {
     })
   }
 
-  const registerFailed = error === REGISTER_PAID_ERROR_MESSAGE
   const selectMember = (member: PreMember) => {
-    if (registerFailed) setError(null)
+    setRegisterError(null)
     setSelectedMember(member)
+    setPayment(undefined)
   }
+
+  // 選んだ人の履歴を読み込む。読み込み中に別の人を選んだら、前の人の結果は使わない
+  const selectedId = selectedMember?.discord_id
+  useEffect(() => {
+    if (!selectedId) return
+    let active = true
+    getPaymentHistory(selectedId)
+      .catch(() => null)
+      .then((data) => active && setPayment(data))
+    return () => {
+      active = false
+    }
+  }, [selectedId])
 
   const preMembers = members.filter((member) => member.join_status === "not_applied")
   const paidCount = preMembers.filter((member) => member.is_paid).length
@@ -197,8 +216,7 @@ export default function MembersPage() {
           </button>
         </div>
 
-        {/* 清算のエラーは、モーダルを開いているあいだはモーダルの中に出す */}
-        {error && !(selectedMember && registerFailed) && <ErrorAlert>{error}</ErrorAlert>}
+        {error && <ErrorAlert>{error}</ErrorAlert>}
 
         <ReceptionSearch members={members} loaded={loaded} onSelect={selectMember} />
 
@@ -378,19 +396,7 @@ export default function MembersPage() {
 
         {/* Modal for member actions */}
         {selectedMember?.is_paid && (
-          <ModalFrame labelledBy="detail-title" onBackdropClick={() => setSelectedMember(null)}>
-            <div className="flex flex-col gap-5.5 overflow-y-auto p-6">
-              <h2 id="detail-title" className={panelTitle}>
-                会員の詳細
-              </h2>
-              <MemberDetail member={selectedMember} />
-              <div className="flex justify-end">
-                <button type="button" onClick={() => setSelectedMember(null)} className={btnSecondary}>
-                  閉じる
-                </button>
-              </div>
-            </div>
-          </ModalFrame>
+          <PaidMemberModal member={selectedMember} payment={payment} onClose={() => setSelectedMember(null)} onCanceled={loadMembers} />
         )}
         {selectedMember && !selectedMember.is_paid && (
           <ModalFrame labelledBy="settle-title">
@@ -407,14 +413,17 @@ export default function MembersPage() {
                   {successMessage}
                 </div>
               )}
-              {registerFailed && <ErrorAlert>{error}</ErrorAlert>}
+              {registerError && <ErrorAlert>{registerError}</ErrorAlert>}
+              {/* 取り消した後に記録し直すときだけ、経緯を確認できるように出す */}
+              {payment && payment.history.length > 0 && <PaymentHistory history={payment.history} />}
 
-              <FormField id="settle-note" label="メモ">
+              <FormField id="settle-note" label="メモ" hint={FREE_TEXT_NOTICE}>
                 <textarea
                   id="settle-note"
                   value={noteInput}
                   onChange={(e) => setNoteInput(e.target.value)}
                   placeholder="入会費支払い方法など"
+                  aria-describedby={describedBy("settle-note")}
                   className={`${inputClass} resize-y py-2.5`}
                   rows={3}
                 />
@@ -434,7 +443,7 @@ export default function MembersPage() {
                 <button
                   type="button"
                   onClick={() => handleRegisterPaid(selectedMember)}
-                  disabled={actionLoading}
+                  disabled={actionLoading || successMessage !== null}
                   className={btnPrimary}
                 >
                   {actionLoading ? "処理中..." : "支払いを記録する"}
