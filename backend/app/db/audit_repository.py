@@ -33,6 +33,7 @@ OP_STUDENT_PROFILE = "student_profile"
 OP_PRE_MEMBER_REGISTER = "pre_member_register"
 OP_MEMBER_ADD = "member_add"
 OP_MEMBERS_SYNC = "members_sync"
+OP_ADMIN_ROLE_CHANGE = "admin_role_change"
 OP_MEMBERSHIP_BACKFILL = "membership_backfill"
 
 # system

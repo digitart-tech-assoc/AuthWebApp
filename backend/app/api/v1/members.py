@@ -7,7 +7,7 @@ import logging
 import os
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
 
@@ -15,6 +15,7 @@ from app.core.auth import require_admin
 from app.core.errors import log_exception_without_message
 from app.core.shared_secret import verify_internal_authorization
 from app.db.audit_repository import (
+	OP_ADMIN_ROLE_CHANGE,
 	OP_MEMBER_ADD,
 	OP_PRE_MEMBER_REGISTER,
 	AuditContext,
@@ -29,6 +30,7 @@ from app.db.repository import (
     cleanup_expired_prospective_members,
     get_member_lists,
 )
+from app.services.admin_membership import AdminRoleConfigurationError, sync_admin_membership
 from app.services.discord_client import fetch_guild_member, redact_snowflakes
 
 
@@ -40,6 +42,11 @@ DISCORD_GUILD_ID = os.getenv("DISCORD_GUILD_ID", "")
 class PreMemberRequest(BaseModel):
 	discord_id: str
 	source: str | None = None  # 'P' = prospective, 'S' = student
+
+
+class AdminSyncRequest(BaseModel):
+	# Discord API の URL に入れるため、数字だけを受け付ける
+	discord_id: str = Field(pattern=r"^[0-9]{1,20}$")
 
 
 class AddMemberRequest(BaseModel):
@@ -87,6 +94,33 @@ async def internal_get_lists(authorization: str | None = Header(default=None)) -
 	except Exception as e:
 		log_exception_without_message(logger, "internal_get_lists", e)
 		raise HTTPException(status_code=500, detail="Failed to fetch member lists")
+
+
+@router.post("/internal/admin/sync")
+async def internal_sync_admin(
+	payload: AdminSyncRequest,
+	authorization: str | None = Header(default=None),
+) -> dict:
+	"""内部用: 1 人分の admin の行を Discord の状態に合わせる（Discord ボット専用。#252）。
+
+	admin ロールの有無は Discord API で取り直して判定する。失敗したときは行を変更しない。
+	認証: SHARED_SECRET によるベアラートークン
+	"""
+	verify_internal_authorization(authorization)
+	if not DISCORD_TOKEN or not DISCORD_GUILD_ID:
+		raise HTTPException(status_code=500, detail="DISCORD_TOKEN or DISCORD_GUILD_ID is not configured")
+
+	try:
+		result = await sync_admin_membership(
+			DISCORD_GUILD_ID, DISCORD_TOKEN, payload.discord_id, internal_audit_context(OP_ADMIN_ROLE_CHANGE),
+		)
+		return {"ok": True, "discord_id": payload.discord_id, **result}
+	except AdminRoleConfigurationError as e:
+		logger.error("internal_sync_admin: %s", e)
+		raise HTTPException(status_code=400, detail="Admin role IDs are not configured correctly")
+	except Exception as e:
+		log_exception_without_message(logger, "internal_sync_admin", e)
+		raise HTTPException(status_code=502, detail="Failed to sync admin membership")
 
 
 @router.post("/pre_member/cleanup")

@@ -31,7 +31,12 @@ discord.py (Python 3.11+) をベースに、FastAPI による内部受信用 HTT
      | `sub_user`（登録済みのサブアカウント。手作業で sub垢 を付けた人の再参加を含む） | `SUB_USER_ROLE_IDS`。pre-member ロールは付けない |
      | `member`（再参加した会員） | `MEMBER_ROLE_IDS`。pre-member ロールは付けない。会員種別以外のロール（自分で付けたロールなど）は次の push で、割当に合わせて付く |
      | 確認できない（Backend のエラー・タイムアウトなど） | `PRE_MEMBER_ROLE_ID` |
-5. **制約・例外処理**:
+5. **admin ロールの変更の通知 (`on_member_update` / `on_member_remove`)**（#252）:
+   - `ADMIN_ROLE_IDS` のロールが付いた・外れたとき、または誰かがサーバーを抜けたときに、`POST /api/v1/members/internal/admin/sync` を呼ぶ。Backend が Discord の状態を取り直し、`user_memberships` の `admin` の行を合わせる。
+   - 送るのは Discord ID だけ。ほかのロールや表示名の変更では通知しない。
+   - 失敗した場合はログに残すだけで、再送しない。Bot の停止中や再接続中の変更も検知できない。これらは管理画面の「Discord から同期」で直す。
+   - Discord の Developer Portal で、Bot の Server Members Intent が有効になっている必要がある。
+6. **制約・例外処理**:
    - Bot 自身の最上位ロールより上位のロールは Discord の仕様上操作不可。
    - レート制限（HTTP 429）や Discord API エラー時は適切にハンドリングし、サマリーにエラー詳細を記録。
 
@@ -50,6 +55,7 @@ discord.py (Python 3.11+) をベースに、FastAPI による内部受信用 HTT
 | `BOT_ENV` | - | 稼働環境（`production`, `development` 等）。本番の k8s では `production` を設定する |
 | `PRE_MEMBER_ROLE_ID` | ○ | 仮入会者ロールの Discord ロール ID |
 | `MEMBER_ROLE_IDS` | ○ | 正式メンバーロールの Discord ロール ID（カンマ区切りで複数指定可） |
+| `ADMIN_ROLE_IDS` | ○ | admin ロールの Discord ロール ID（カンマ区切りで複数指定可）。未設定の場合、admin ロールの付け外しを Backend に通知しない |
 | `SUB_USER_ROLE_IDS` | | sub垢 ロールの Discord ロール ID（カンマ区切りで複数指定可）。未設定の場合、sub垢 ロールは付与しない |
 
 ---

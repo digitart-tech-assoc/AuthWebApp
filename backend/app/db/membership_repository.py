@@ -13,7 +13,12 @@ from app.core.membership_roles import membership_role_ids
 from app.db.audit_repository import AuditContext, insert_audit_logs
 from app.db.connection import _connect, _log_db_access, retry_on_deadlock
 from app.db.guild_repository import member_roles_audit_logs, replace_role_assignments, role_assignment_audit_logs
-from app.db.membership_assignment_repository import SAVE_MANAGED_TYPES, is_member_or_sub_user, lock_memberships
+from app.db.membership_assignment_repository import (
+	SAVE_MANAGED_TYPES,
+	is_member_or_sub_user,
+	lock_memberships,
+	membership_audit_logs,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -228,6 +233,37 @@ def _sync_membership_type(cur: Any, m_type: str, desired_ids: set[str]) -> None:
 		"sync_member_lists: membership_type='%s' added=%d removed=%d",
 		m_type, len(added_ids), len(removed_ids),
 	)
+
+
+def set_admin_membership(discord_id: str, is_admin_in_discord: bool, audit: AuditContext | None = None) -> bool:
+	"""1 人分の admin の行を、Discord で admin ロールを持っているかに合わせる（#252）。ほかの種別の行には触れない。
+
+	既存の行は残すため、assigned_by / assigned_at は保たれる。
+	行を追加または削除したときだけ、同じトランザクションで監査ログに記録し、True を返す。
+	"""
+	with _connect() as conn:
+		with conn.cursor() as cur:
+			if is_admin_in_discord:
+				cur.execute(
+					"""
+					INSERT INTO user_memberships (discord_id, membership_type, assigned_at, created_at)
+					VALUES (%s, %s, now(), now())
+					ON CONFLICT (discord_id, membership_type) DO NOTHING
+					RETURNING discord_id
+					""",
+					(discord_id, MembershipType.ADMIN),
+				)
+			else:
+				cur.execute(
+					"DELETE FROM user_memberships WHERE discord_id = %s AND membership_type = %s RETURNING discord_id",
+					(discord_id, MembershipType.ADMIN),
+				)
+			changed = cur.fetchone() is not None
+			if changed:
+				added, removed = ([MembershipType.ADMIN], []) if is_admin_in_discord else ([], [MembershipType.ADMIN])
+				insert_audit_logs(cur, audit, membership_audit_logs(discord_id, added, removed))
+		conn.commit()
+	return changed
 
 
 def _fetch_membership_rows(cur: Any, m_type: str) -> list[dict[str, Any]]:
