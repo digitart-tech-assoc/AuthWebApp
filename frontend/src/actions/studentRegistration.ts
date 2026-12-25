@@ -104,11 +104,14 @@ const SURVEY_MATCH_ERROR_MESSAGES: StatusMessages = {
   default: "アンケートの準備に失敗しました。",
 };
 
+/** status は Backend の HTTP ステータス。Backend に届かなかったときは付けない */
+type BackendResult<T> = { ok: true; data: T } | { ok: false; error: string; status?: number };
+
 async function postToBackend<T>(
   path: string,
   body: unknown,
   messages: StatusMessages,
-): Promise<ActionResult<T>> {
+): Promise<BackendResult<T>> {
   const headerResult = await getBackendAuthorizationHeader();
   if (!headerResult) {
     return { ok: false, error: NOT_AUTHENTICATED_MESSAGE };
@@ -125,7 +128,7 @@ async function postToBackend<T>(
     });
 
     if (!response.ok) {
-      return { ok: false, error: messageForStatus(response.status, messages) };
+      return { ok: false, error: messageForStatus(response.status, messages), status: response.status };
     }
 
     return { ok: true, data: (await response.json()) as T };
@@ -149,7 +152,9 @@ export async function verifyOTP(code: string): Promise<ActionResult<{ verified: 
   return postToBackend("/api/v1/student/otp/verify", { code }, VERIFY_OTP_ERROR_MESSAGES);
 }
 
-type SaveProfileResult = ActionResult<{ profile_id: string; grade: number | null; message: string }>;
+type SaveProfileResult = BackendResult<{ profile_id: string; grade: number | null; message: string }>;
+
+type UpdateProfileResult = Extract<SaveProfileResult, { ok: true }> | { ok: false; error: string; needsVerification: boolean };
 
 /** 本入会フォーム（/join/member）から学生プロフィールを保存する */
 export async function submitStudentProfile(data: StudentProfile): Promise<SaveProfileResult> {
@@ -157,8 +162,10 @@ export async function submitStudentProfile(data: StudentProfile): Promise<SavePr
 }
 
 /** 登録済みの会員が /profile から学生プロフィールを保存する */
-export async function updateStudentProfile(data: StudentProfile): Promise<SaveProfileResult> {
-  return saveStudentProfile(data, UPDATE_PROFILE_ERROR_MESSAGES);
+export async function updateStudentProfile(data: StudentProfile): Promise<UpdateProfileResult> {
+  const result = await saveStudentProfile(data, UPDATE_PROFILE_ERROR_MESSAGES);
+  // 登録済みの会員の保存が 400 になるのは、新しい学生番号のメール認証が済んでいないときだけ（#359）
+  return result.ok ? result : { ok: false, error: result.error, needsVerification: result.status === 400 };
 }
 
 async function saveStudentProfile(data: StudentProfile, messages: StatusMessages): Promise<SaveProfileResult> {

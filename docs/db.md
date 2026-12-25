@@ -292,7 +292,7 @@ CREATE INDEX idx_student_profiles_student_number ON student_profiles (student_nu
 CREATE INDEX idx_student_profiles_created_at ON student_profiles (created_at);
 ```
 
-* `email_verified` / `email_verified_at`: `email_aoyama` の所有を OTP で確認したかどうかと、その日時。登録済みの会員がメールアドレスの変わる更新をすると、`FALSE` / `NULL` に戻す（[student.md](api/v1/student.md)）。#360 より前に保存された行は、確認していなくても `TRUE` の場合がある。
+* `email_verified` / `email_verified_at`: `email_aoyama` の所有を OTP で確認したかどうかと、その日時。会員が学生番号を変えるときは OTP を必須にする（#359）。OTP を確認せずにメールアドレスが変わる更新では、`FALSE` / `NULL` に戻す（[student.md](api/v1/student.md)）。#360 より前に保存された行は、確認していなくても `TRUE` の場合がある。
 * `grade`: 課程の中での学年（修士 1 年も `1`）。課程は `student_number` の先頭の文字で区別する。学生番号からの計算と上書きの条件は [student.md](api/v1/student.md) を参照。毎年 4 月の進級では変わらない（#353 で扱う）。
 
 ### `join_requests`

@@ -61,6 +61,16 @@ def decide_action(
 	return ACTION_GRADE_UP if grade is not None and grade < max_grade(student_number or "") else ACTION_MANUAL
 
 
+def needs_new_student_number(
+	*, answer: str | None, student_number: str | None, grade_before: int | None, grade: int | None,
+) -> bool:
+	"""本学の大学院に進学すると回答した人が、まだ新しい学生番号を登録していないか（#359）。
+
+	登録すると課程と学年が変わるため、卒業の対象のままで学年も変わっていなければ、未登録とみなす。
+	"""
+	return answer == "graduate_school" and grade == grade_before and classify(student_number, grade) == KIND_GRADUATING
+
+
 def startable_year(now: datetime | None = None) -> int | None:
 	"""今、確認を始められる年度。期間の外なら None"""
 	current = (now or datetime.now(JST)).astimezone(JST)

@@ -69,6 +69,7 @@ UI 刷新済みの画面です（[UI 設計方針](../../frontend/ui-design-poli
    - 保存ボタン直上にプライバシーポリシー同意文面（`PrivacyConsentNotice`、`action="保存"`、`/privacy` を別タブで開くリンク付き）を表示
    - 保存ボタン クリック
    - `ProfileForm` コンポーネントが Server Action `updateStudentProfile` で `POST /api/v1/student/profile` へ送信（403 のときは、サブアカウントでは登録できないことを表示）
+   - 会員が学生番号を変えたときは、保存 API が 400 を返す。`VerifyNumberModal.tsx` を開き、新しい大学メールに認証コードを送る。認証できたら保存し直す。キャンセルしたら保存しない（#359）
 
 ## 仕様API
 

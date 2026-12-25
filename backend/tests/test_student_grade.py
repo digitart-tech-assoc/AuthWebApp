@@ -9,6 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.api.v1 import student as student_api
+from app.core.exceptions import StudentEmailNotVerifiedError
 from app.core import grade as grade_module
 from app.core.grade import academic_year, calculate_grade, max_grade
 from app.db import student_repository
@@ -67,10 +68,14 @@ class _Cursor:
 			self._row = (1,)
 		elif "FROM paid_invitations" in q:
 			self._row = (1,)
+		elif q.startswith("SELECT 1 FROM student_profiles p JOIN user_memberships m"):
+			assert "m.membership_type = 'member'" in q and "p.email_aoyama IS DISTINCT FROM %s" in q
+			self._row = (1,) if self._conn.changes_email else None
 		elif "FROM otp_records" in q:
-			self._row = (True, "a@example.com")
+			self._row = self._conn.otp
 		elif q.startswith("UPDATE student_profiles"):
 			assert "email_aoyama = %s, grade = %s," in q
+			self._conn.verified = params[-3]
 			self._conn.saved = params[7]
 		elif q.startswith("INSERT INTO student_profiles"):
 			self._conn.saved = params[9]
@@ -83,6 +88,9 @@ class _Conn:
 	def __init__(self, existing):
 		self.existing = existing
 		self.saved = "not saved"
+		self.changes_email = False
+		self.otp = (True, "a@example.com")
+		self.verified = None
 
 	def __enter__(self):
 		return self
@@ -126,6 +134,33 @@ def _save(monkeypatch, existing, student_number="1A124001", require_eligibility=
 ])
 def test_grade_on_save(monkeypatch, existing, kwargs, expected):
 	assert _save(monkeypatch, existing, **kwargs) == expected
+
+
+@pytest.mark.parametrize("otp", [None, (False, "a@example.com"), (True, "old@example.com")])
+def test_member_changing_number_needs_new_email_verified(monkeypatch, otp):
+	"""会員が別の学生番号に変えるときは、新しい大学メールの認証を必須にする（#359）"""
+	conn = _Conn(("p", "1A123001", 4))
+	conn.changes_email, conn.otp = True, otp
+	monkeypatch.setattr(student_repository, "_connect", lambda: conn)
+	args = ("prof_new", "discord-1", "3A126001", "見本 太郎", "ミホン タロウ", "見本学部", None, "09000000000", "a@example.com", [], False)
+	with pytest.raises(StudentEmailNotVerifiedError):
+		student_repository.upsert_student_profile_and_promote(*args, sub_user_role_ids=[])
+	assert conn.saved == "not saved"
+
+	conn.otp = (True, "a@example.com")
+	result = student_repository.upsert_student_profile_and_promote(*args, sub_user_role_ids=[])
+	assert (result.grade, conn.verified) == (1, True)
+
+
+def test_other_changes_do_not_need_verification(monkeypatch):
+	conn = _Conn(("p", "1a123001", 4))
+	conn.changes_email, conn.otp = True, None
+	monkeypatch.setattr(student_repository, "_connect", lambda: conn)
+	student_repository.upsert_student_profile_and_promote(
+		"prof_new", "discord-1", "1A123001", "見本 太郎", "ミホン タロウ", "見本学部", None, "09000000000",
+		"a@example.com", [], False, sub_user_role_ids=[],
+	)
+	assert (conn.saved, conn.verified) == (4, False)
 
 
 # --- API ---

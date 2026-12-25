@@ -200,6 +200,18 @@ async def _ensure_registration_eligible(discord_id: str) -> None:
 		raise HTTPException(status_code=403, detail="入会費の支払いが確認できません")
 
 
+async def _ensure_can_verify_email(principal: dict[str, Any], discord_id: str) -> None:
+	"""大学メールの OTP を使える人か（入会資格がある人、または学生番号を変える会員。#359）を確認する。
+
+	学生情報を登録できないサブアカウントは、会員でも使えない。
+	"""
+	app_role = principal.get("app_role")
+	if app_role == "sub_user":
+		raise HTTPException(status_code=403, detail="サブアカウントでは学生情報を登録できません")
+	if not has_member_privilege(app_role):
+		await _ensure_registration_eligible(discord_id)
+
+
 def _get_student_profile(discord_id: str) -> dict[str, Any] | None:
 	"""既存の学生プロフィール取得"""
 	return student_repository.get_student_profile(discord_id)
@@ -311,7 +323,7 @@ async def send_otp(
 	if not discord_id:
 		raise HTTPException(status_code=401, detail="Discord account not linked")
 
-	await _ensure_registration_eligible(discord_id)
+	await _ensure_can_verify_email(principal, discord_id)
 
 	await enforce_rate_limit(_otp_send_limiter, f"discord_id:{discord_id}", "student otp send")
 
@@ -364,8 +376,8 @@ async def verify_otp(
 	# 入会資格の確認も DB を使うため、その前に制限する
 	await enforce_rate_limit(_otp_verify_limiter, f"discord_id:{discord_id}", "student otp verify")
 
-	# OTP 試行回数を消費させないよう、検証前に入会資格を確認する
-	await _ensure_registration_eligible(discord_id)
+	# OTP 試行回数を消費させないよう、検証前に、使える人かを確認する
+	await _ensure_can_verify_email(principal, discord_id)
 
 	logger.info("verify_otp called: user=%s", principal.get("sub"))
 	

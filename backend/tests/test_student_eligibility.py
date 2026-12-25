@@ -276,3 +276,20 @@ async def test_create_profile_returns_400_when_otp_address_does_not_match(monkey
 	assert error.value.detail == "認証したメールアドレスと学生番号が一致しません"
 	assert "aoyama.ac.jp" not in error.value.detail
 	assert "1A234567" not in error.value.detail
+
+
+# --- 会員が学生番号を変えるときのメール認証（#359） ---
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("app_role", ["member", "admin", "obog"])
+async def test_registered_user_can_use_otp(monkeypatch, app_role):
+	_set_eligibility(monkeypatch, False, False)
+	await student_api._ensure_can_verify_email({**PRINCIPAL, "app_role": app_role}, "test-discord-id")
+
+
+@pytest.mark.asyncio
+async def test_sub_user_cannot_use_otp(monkeypatch):
+	_set_eligibility(monkeypatch, True, True)
+	with pytest.raises(HTTPException) as error:
+		await student_api._ensure_can_verify_email({**PRINCIPAL, "app_role": "sub_user"}, "test-discord-id")
+	assert error.value.status_code == 403
