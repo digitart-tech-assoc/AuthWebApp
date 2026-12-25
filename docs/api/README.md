@@ -68,6 +68,7 @@ API リクエスト時は、`Authorization` ヘッダーに以下のいずれか
 | **入会申請・OTP認証** | `/api/v1/join` | 入学見込み生等の仮入会申請、ワンタイムパスワード（OTP）検証 | [v1/join.md](./v1/join.md) |
 | **在学生登録・学生認証** | `/api/v1/student` | 本入会適格性チェック、大学メール認証、学生プロフィール管理 | [v1/student.md](./v1/student.md) |
 | **入会アンケート** | `/api/v1/survey` | 本入会フォームで入力されたアンケート回答データの保存と、仮入会の申請との照合 | [v1/survey.md](./v1/survey.md) |
+| **サブアカウント** | `/api/v1/sub-accounts` | 招待リンクの発行、紐づくサブアカウントの取得 | [v1/sub-accounts.md](./v1/sub-accounts.md) |
 | **お問い合わせ** | `/api/v1/contact` | 問い合わせ受付、Discord チャンネルへの通知 | [v1/contact.md](./v1/contact.md) |
 | **開発用ツール** | `/api/v1/dev` | 開発環境での一時的ロール切替（本番環境では自動無効化） | [v1/dev.md](./v1/dev.md) |
 
@@ -115,14 +116,18 @@ API リクエスト時は、`Authorization` ヘッダーに以下のいずれか
 - `POST /api/v1/survey/match` (Authenticated・入会資格のある本人): 仮入会の申請との照合（補完の設問の要否） → [詳細](./v1/survey.md#post-apiv1surveymatch)
 - `POST /api/v1/survey/` (Authenticated): アンケート回答保存 → [詳細](./v1/survey.md#post-apiv1survey)
 
-### 3.7. お問い合わせ (`/api/v1/contact`)
+### 3.7. サブアカウント (`/api/v1/sub-accounts`)
+- `POST /api/v1/sub-accounts/invites` (Member): 招待リンクの発行 → [詳細](./v1/sub-accounts.md#post-apiv1sub-accountsinvites)
+- `GET /api/v1/sub-accounts` (Member): 紐づくサブアカウントの一覧 → [詳細](./v1/sub-accounts.md#get-apiv1sub-accounts)
+
+### 3.8. お問い合わせ (`/api/v1/contact`)
 - `POST /api/v1/contact/submit` (Public): 問い合わせ受付・Discordチャンネル通知 → [詳細](./v1/contact.md#post-apiv1contactsubmit)
 
-### 3.8. 開発用ツール (`/api/v1/dev` ※開発環境限定)
+### 3.9. 開発用ツール (`/api/v1/dev` ※開発環境限定)
 - `GET /api/v1/dev/state` (Authenticated): 開発用ロール状態取得 → [詳細](./v1/dev.md#get-apiv1devstate)
 - `POST /api/v1/dev/switch-role` (Authenticated): 開発用ロール切替 → [詳細](./v1/dev.md#post-apiv1devswitch-role)
 
-### 3.9. システムヘルスチェック
+### 3.10. システムヘルスチェック
 - `GET /health` (Public): 稼働確認 (`{"status": "ok"}`)。DB には接続しない（Liveness 用）。
 - `GET /health/db` (Public): DB 疎通確認。プールから接続を借りて `SELECT 1` を実行する（Readiness 確認・死活監視用）。
   - 成功時: `200 OK` / `{"status": "ok", "database": "connected"}`
