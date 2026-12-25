@@ -31,12 +31,23 @@ discord.py (Python 3.11+) をベースに、FastAPI による内部受信用 HTT
      | `sub_user`（登録済みのサブアカウント。手作業で sub垢 を付けた人の再参加を含む） | `SUB_USER_ROLE_IDS`。pre-member ロールは付けない |
      | `member`（再参加した会員） | `MEMBER_ROLE_IDS`。pre-member ロールは付けない。会員種別以外のロール（自分で付けたロールなど）は次の push で、割当に合わせて付く |
      | 確認できない（Backend のエラー・タイムアウトなど） | `PRE_MEMBER_ROLE_ID` |
-5. **進級・卒業の確認の回答ボタン (`on_interaction`)**:
+5. **admin ロールの変更の通知 (`on_member_update` / `on_raw_member_remove`)**（#252）:
+   - `ADMIN_ROLE_IDS` のロールが付いた・外れたとき、または誰かがサーバーを抜けたときに、`POST /api/v1/members/internal/admin/sync` を呼ぶ。Backend が Discord の状態を取り直し、`user_memberships` の `admin` の行を合わせる。
+   - 送るのは Discord ID と、退出の通知かどうか（`left_guild`）だけ。ほかのロールや表示名の変更では通知しない。
+   - 退出は `on_raw_member_remove` で受け取る。`on_member_remove` は、Bot のキャッシュにいない人（起動直後など）の退出では呼ばれないため使わない。
+   - 通信エラー・タイムアウト・5xx の場合は、5 秒・30 秒・120 秒の間隔を空けて最大 3 回送り直す。400 などの設定の誤りは送り直さない。それでも失敗した場合はログに残す。
+   - Bot の停止中や再接続中の変更と、Bot のキャッシュにいない人（起動直後など）の admin ロールの変更は検知できない（`on_member_update` が呼ばれないため）。これらと、送り直しても失敗した通知は、次の照合で直す。
+   - Discord の Developer Portal で、Bot の Server Members Intent が有効になっている必要がある。
+6. **admin の照合 (`admin_reconcile`)**（#404）:
+   - 起動時・再接続時（`on_ready`）と 1 時間ごとに `POST /api/v1/members/internal/admin/reconcile` を呼ぶ。Backend が全員分の `admin` の行を Discord の状態に合わせる。
+   - 失敗した場合は、5. と同じ条件と間隔で送り直す。それでも失敗した場合はログに残し、次の照合で直す。すぐに直すときは、管理画面の「Discord から同期」を使う。
+   - 開発環境でも Bot が Discord に接続していれば動く。`dev_switch_role.py admin` で付けた admin は、Discord で admin ロールを持っていなければ照合で外れる。
+7. **進級・卒業の確認の回答ボタン (`on_interaction`)**:
    - ボタンの投稿は Backend が行う（[api/v1/year-end.md](./api/v1/year-end.md)）。Bot は、`custom_id` が `year_end:<年度>:<回答>` のボタンだけを処理する（`app/year_end.py`）。
    - 押した人の Discord ID と回答を `POST /api/v1/year-end/internal/answer` に送り、結果を本人にだけ見える返信で伝える。対象者かどうかと締め切りは Backend が判断する。
    - 必要な情報はすべて `custom_id` に入っているため、Bot を再起動しても、起動前に投稿したボタンを使える。
    - お知らせと回答ボタンのロールへのメンションで通知を届けるには、投稿先のチャンネルで Bot に「メッセージを送信」と「@everyone、@here、全てのロールにメンション」の権限が必要（後者は、対象のロールの「このロールに対して@mentionを許可する」がオンなら不要）。
-6. **制約・例外処理**:
+8. **制約・例外処理**:
    - Bot 自身の最上位ロールより上位のロールは Discord の仕様上操作不可。
    - レート制限（HTTP 429）や Discord API エラー時は適切にハンドリングし、サマリーにエラー詳細を記録。
 
@@ -55,6 +66,7 @@ discord.py (Python 3.11+) をベースに、FastAPI による内部受信用 HTT
 | `BOT_ENV` | - | 稼働環境（`production`, `development` 等）。本番の k8s では `production` を設定する |
 | `PRE_MEMBER_ROLE_ID` | ○ | 仮入会者ロールの Discord ロール ID |
 | `MEMBER_ROLE_IDS` | ○ | 正式メンバーロールの Discord ロール ID（カンマ区切りで複数指定可） |
+| `ADMIN_ROLE_IDS` | ○ | admin ロールの Discord ロール ID（カンマ区切りで複数指定可）。未設定の場合、admin ロールの付け外しを Backend に通知しない |
 | `SUB_USER_ROLE_IDS` | | sub垢 ロールの Discord ロール ID（カンマ区切りで複数指定可）。未設定の場合、sub垢 ロールは付与しない |
 
 ---
