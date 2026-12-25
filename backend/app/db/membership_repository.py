@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -574,51 +575,86 @@ def cleanup_expired_prospective_members() -> dict[str, int]:
 	return {"removed": removed}
 
 
-def get_pre_member_list_with_users(search: str | None = None) -> list[dict[str, Any]]:
-	"""Pre-member list を user_memberships から取得。
-	paid_invitations に含まれているかどうかも判定。
-	
+# 仮入会フォーム（在学生向け）が作る大学メール。先頭の 1 文字は学生番号の先頭を置き換えたもの（student.py の _generate_student_email）
+_STUDENT_EMAIL = re.compile(r"([abcds])([a-z0-9]{7})@aoyama\.ac\.jp")
+_STUDENT_NUMBER_HEAD = {"a": "1", "b": "2", "c": "3", "d": "4", "s": "S"}
+
+
+def student_number_from_email(email: str | None, form_type: str | None) -> str | None:
+	"""在学生向けフォームの大学メールから学生番号を求める。ほかの区分や、形式が違うメールは None"""
+	if form_type != "aoyama-student":
+		return None
+	match = _STUDENT_EMAIL.fullmatch((email or "").strip().lower())
+	return _STUDENT_NUMBER_HEAD[match[1]] + match[2].upper() if match else None
+
+
+def fiscal_year_start(now: datetime) -> datetime:
+	"""now を含む年度の最初の日時（4 月 1 日 0 時、日本時間）"""
+	jst = ZoneInfo("Asia/Tokyo")
+	local = now.astimezone(jst)
+	return datetime(local.year if local.month >= 4 else local.year - 1, 4, 1, tzinfo=jst)
+
+
+def get_pre_member_list_with_users(search: str | None = None, include_joined: bool = False) -> list[dict[str, Any]]:
+	"""仮入会者の一覧を user_memberships から取得する。
+
+	申請に結び付いた Discord アカウント（#347）は、最後に結び付けた申請の氏名・学生番号・区分を付ける。
+	結び付きがない人は、この 3 つが None になる。
+
 	Args:
 		search: discord_id で検索（部分一致）
-		
+		include_joined: 今年度に本入会を終えた人（種別が member）も含める（#325）
+
 	Returns:
-		[{"discord_id": "...", "assigned_at": "...", "is_paid": bool, ...}, ...]
+		[{"discord_id": "...", "assigned_at": "...", "is_paid": bool, "join_status": "completed", ...}, ...]
+		assigned_at は仮入会日、joined_at は本入会日。本入会で pre_member の行は消えるため、片方は None になる
 	"""
 	with _connect() as conn:
 		with conn.cursor() as cur:
-			if search:
-				# discord_id で部分検索
-				cur.execute(
-					"""
-					SELECT p.discord_id, p.assigned_at, 
-						   CASE WHEN pi.discord_id IS NOT NULL THEN true ELSE false END as is_paid
-					FROM user_memberships p
-					LEFT JOIN paid_invitations pi ON p.discord_id = pi.discord_id
-					WHERE p.membership_type = 'pre_member' AND p.discord_id ILIKE %s
-					ORDER BY p.assigned_at DESC
+			cur.execute(
+				"""
+				SELECT um.discord_id, um.assigned_at, pi.discord_id IS NOT NULL, um.membership_type,
+				       jr.name, jr.email, jr.form_type
+				FROM user_memberships um
+				LEFT JOIN paid_invitations pi ON pi.discord_id = um.discord_id
+				LEFT JOIN LATERAL (
+					SELECT name, email, form_type FROM join_requests
+					WHERE discord_id = um.discord_id
+					ORDER BY discord_linked_at DESC NULLS LAST, id
+					LIMIT 1
+				) jr ON true
+				WHERE (um.membership_type = 'pre_member'
+				       OR (%(include_joined)s AND um.membership_type = 'member' AND um.assigned_at >= %(year_start)s))
+				  AND (%(pattern)s::text IS NULL OR um.discord_id ILIKE %(pattern)s)
+				ORDER BY um.assigned_at DESC NULLS LAST, um.discord_id
 				""",
-					(f"%{search}%",)
+				{
+					"include_joined": include_joined,
+					"year_start": fiscal_year_start(datetime.now(timezone.utc)),
+					"pattern": f"%{search}%" if search else None,
+				},
 			)
-			else:
-				cur.execute(
-					"""
-					SELECT p.discord_id, p.assigned_at, 
-						   CASE WHEN pi.discord_id IS NOT NULL THEN true ELSE false END as is_paid
-					FROM user_memberships p
-					LEFT JOIN paid_invitations pi ON p.discord_id = pi.discord_id
-					WHERE p.membership_type = 'pre_member'
-					"""
-				)
-			
-			results = []
-			for row in cur.fetchall():
-				results.append({
-					"discord_id": row[0],
-					"assigned_at": row[1].isoformat() if row[1] else None,
-					"is_paid": row[2],
-					"discord_username": None,  # Will be populated by API with Discord API call
-				})
-			return results
+			rows = cur.fetchall()
+
+	results: dict[str, dict[str, Any]] = {}
+	for discord_id, assigned_at, is_paid, membership_type, name, email, form_type in rows:
+		joined = membership_type == MembershipType.MEMBER
+		# 両方の行が残っている人は、本入会を終えた人として 1 行にする
+		if discord_id in results and not joined:
+			continue
+		date = assigned_at.isoformat() if assigned_at else None
+		results[discord_id] = {
+			"discord_id": discord_id,
+			"assigned_at": None if joined else date,
+			"joined_at": date if joined else None,
+			"join_status": "completed" if joined else "not_applied",
+			"is_paid": is_paid,
+			"name": name,
+			"student_number": student_number_from_email(email, form_type),
+			"form_type": form_type,
+			"discord_username": None,  # Will be populated by API with Discord API call
+		}
+	return list(results.values())
 
 
 @retry_on_deadlock

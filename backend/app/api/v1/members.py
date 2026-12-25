@@ -110,17 +110,19 @@ async def cleanup_pre_members_endpoint(
 @router.get("/pre_member/list")
 async def get_pre_member_list(
 	search: str | None = Query(None),
+	include_joined: bool = Query(False),
 	_principal: dict = Depends(require_admin),
 ) -> dict:
 	"""Pre-member一覧を取得（admin のみ）。
 	
 	クエリパラメータ:
 	- search: discord_id で検索
-	
+	- include_joined: 今年度に本入会を終えた人も含める
+
 	Discord APIからユーザー名を取得して附属させる。
 	"""
 	try:
-		result = await asyncio.to_thread(get_pre_member_list_with_users, search)
+		result = await asyncio.to_thread(get_pre_member_list_with_users, search, include_joined)
 		
 		# Discord API から各ユーザーの username を取得（セマフォで並列化 + リトライ付き）
 		if DISCORD_TOKEN and DISCORD_GUILD_ID:

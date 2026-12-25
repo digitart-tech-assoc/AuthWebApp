@@ -1,11 +1,16 @@
-"""GET /api/v1/members/pre_member/list の Discord API 呼び出しのテスト"""
+"""GET /api/v1/members/pre_member/list のテスト"""
 from __future__ import annotations
 
-from unittest.mock import AsyncMock
+from datetime import datetime, timezone
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from fastapi.testclient import TestClient
 
+from app import main
 from app.api.v1 import members as members_api
+from app.core.auth import get_current_principal
+from app.db import membership_repository as repo
 
 
 @pytest.mark.asyncio
@@ -16,13 +21,107 @@ async def test_waits_for_bucket_reset_when_fetching_each_member(monkeypatch):
 	monkeypatch.setattr(
 		members_api,
 		"get_pre_member_list_with_users",
-		lambda search: [{"discord_id": "100"}, {"discord_id": "200"}, {"discord_id": "300"}],
+		lambda search, include_joined: [{"discord_id": "100"}, {"discord_id": "200"}, {"discord_id": "300"}],
 	)
 	fetch = AsyncMock(return_value={"username": "name", "display_name": None})
 	monkeypatch.setattr(members_api, "fetch_guild_member", fetch)
 
-	response = await members_api.get_pre_member_list(search=None, _principal={})
+	response = await members_api.get_pre_member_list(search=None, include_joined=False, _principal={})
 
 	assert response["ok"] is True
 	assert fetch.await_count == 3
 	assert all(call.kwargs.get("wait_for_bucket_reset") is True for call in fetch.await_args_list)
+
+
+@pytest.mark.parametrize(
+	("email", "form_type", "expected"),
+	[
+		("aa125001@aoyama.ac.jp", "aoyama-student", "1A125001"),
+		("sa125001@aoyama.ac.jp", "aoyama-student", "SA125001"),
+		("aa125001@example.com", "aoyama-student", None),
+		("xa125001@aoyama.ac.jp", "aoyama-student", None),
+		("aa125001@aoyama.ac.jp", "prospective-student", None),
+		(None, None, None),
+	],
+)
+def test_student_number_is_derived_only_for_aoyama_students(email, form_type, expected):
+	assert repo.student_number_from_email(email, form_type) == expected
+
+
+@pytest.mark.parametrize(
+	("now", "year"),
+	[
+		(datetime(2026, 3, 31, 14, 59, tzinfo=timezone.utc), 2025),
+		(datetime(2026, 3, 31, 15, 0, tzinfo=timezone.utc), 2026),
+	],
+)
+def test_fiscal_year_starts_on_april_first_in_tokyo(now, year):
+	assert repo.fiscal_year_start(now).isoformat() == f"{year}-04-01T00:00:00+09:00"
+
+
+@pytest.fixture
+def rows(monkeypatch):
+	"""DB が返す行を差し替え、実行した SQL の引数を返す"""
+	conn = MagicMock()
+	conn.__enter__.return_value = conn
+	cursor = conn.cursor.return_value.__enter__.return_value
+	monkeypatch.setattr(repo, "_connect", lambda: conn)
+	return cursor
+
+
+def test_list_adds_application_and_join_status(rows):
+	day = datetime(2026, 4, 10, tzinfo=timezone.utc)
+	rows.fetchall.return_value = [
+		("1", day, True, "pre_member", "見本 一", "aa125001@aoyama.ac.jp", "aoyama-student"),
+		("2", day, False, "pre_member", None, None, None),
+		("3", day, True, "pre_member", None, None, None),
+		("3", day, True, "member", None, None, None),
+	]
+
+	one, two, three = repo.get_pre_member_list_with_users(include_joined=True)
+
+	assert (one["name"], one["student_number"], one["form_type"]) == ("見本 一", "1A125001", "aoyama-student")
+	assert (one["join_status"], one["assigned_at"], one["joined_at"]) == ("not_applied", day.isoformat(), None)
+	assert (two["name"], two["student_number"], two["form_type"]) == (None, None, None)
+	assert (three["join_status"], three["assigned_at"], three["joined_at"]) == ("completed", None, day.isoformat())
+	assert "email" not in one
+
+
+def test_joined_members_are_excluded_by_default(rows):
+	rows.fetchall.return_value = []
+	repo.get_pre_member_list_with_users()
+	assert rows.execute.call_args.args[1]["include_joined"] is False
+
+
+@pytest.fixture
+def client(monkeypatch):
+	monkeypatch.setattr(members_api, "DISCORD_TOKEN", "")
+	yield TestClient(main.app)
+	main.app.dependency_overrides.clear()
+
+
+@pytest.mark.parametrize("role", ["none", "pre_member", "member", "sub_user", "obog"])
+def test_only_admin_can_get_the_list(client, monkeypatch, role):
+	get = MagicMock()
+	monkeypatch.setattr(members_api, "get_pre_member_list_with_users", get)
+	main.app.dependency_overrides[get_current_principal] = lambda: {"sub": "s", "app_role": role}
+
+	assert client.get("/api/v1/members/pre_member/list").status_code == 403
+	get.assert_not_called()
+
+
+def test_personal_information_is_not_logged(client, rows, caplog):
+	main.app.dependency_overrides[get_current_principal] = lambda: {"sub": "s", "app_role": "admin"}
+	rows.fetchall.return_value = [
+		("1", None, False, "pre_member", "見本 一", "aa125001@aoyama.ac.jp", "aoyama-student"),
+	]
+	with caplog.at_level("DEBUG"):
+		ok = client.get("/api/v1/members/pre_member/list?include_joined=true")
+		rows.fetchall.side_effect = RuntimeError("見本 一 aa125001@aoyama.ac.jp")
+		failed = client.get("/api/v1/members/pre_member/list")
+
+	assert ok.json()["data"][0]["student_number"] == "1A125001"
+	assert failed.status_code == 400
+	for text in ("見本", "aa125001", "1A125001"):
+		assert text not in caplog.text
+		assert text not in failed.text

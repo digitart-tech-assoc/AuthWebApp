@@ -71,6 +71,14 @@ export interface PreMember {
 	is_paid: boolean;
 	discord_username?: string;
 	discord_display_name?: string | null;
+	/** 申請に結び付いた Discord アカウント（#347）だけに入る。結び付きがない人は null */
+	name: string | null;
+	/** 在学生向けフォームの申請だけに入る */
+	student_number: string | null;
+	form_type: string | null;
+	join_status: "not_applied" | "completed";
+	/** 本入会日。本入会を終えた人は assigned_at（仮入会日）が null になる */
+	joined_at: string | null;
 }
 
 export interface AddMemberResponse {
@@ -147,7 +155,7 @@ export async function getMembers(): Promise<MemberListsData> {
 }
 
 /**
- * Pre-member list を取得（検索オプション付き）
+ * Pre-member list を取得（検索オプション付き）。今年度に本入会を終えた人も含む
  */
 export async function getPreMemberList(search?: string): Promise<PreMember[]> {
 	const authorization = await getBackendAuthorizationHeader();
@@ -156,6 +164,7 @@ export async function getPreMemberList(search?: string): Promise<PreMember[]> {
 	}
 
 	const url = new URL("/api/v1/members/pre_member/list", BACKEND_URL);
+	url.searchParams.append("include_joined", "true");
 	if (search) {
 		url.searchParams.append("search", search);
 	}
