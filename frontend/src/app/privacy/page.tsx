@@ -77,7 +77,7 @@ export default function PrivacyPage() {
               </li>
               <li>
                 <strong className="font-semibold text-heading">Discord 連携および会員管理を通じて取得する情報</strong>
-                ：Discord ユーザー ID、Discord に登録されたメールアドレス、Discord ユーザー名・表示名・アバター画像、会員種別、ロールの割当情報、部費の支払い確認状況および関連する備考、権限・ロール変更の監査ログ（操作者および対象者の識別子、変更前後の内容、日時）
+                ：Discord ユーザー ID、Discord に登録されたメールアドレス、Discord ユーザー名・表示名・アバター画像、仮入会の申請と Discord アカウントの対応、会員種別、ロールの割当情報、部費の支払い確認状況および関連する備考、権限・ロール変更の監査ログ（操作者および対象者の識別子、変更前後の内容、日時）
               </li>
               <li>
                 <strong className="font-semibold text-heading">本サービスの利用に伴い自動的に取得する情報</strong>
@@ -94,7 +94,7 @@ export default function PrivacyPage() {
             <p className={bodyText}>当団体は、取得した情報を以下の目的のために利用します。</p>
             <ol className={orderedList}>
               <li>本人確認および青山学院大学在学生であることの確認（ワンタイムパスワード認証メールの送信・検証）のため</li>
-              <li>当団体の Discord サーバーへの招待、会員種別およびロールの付与・同期・管理のため</li>
+              <li>当団体の Discord サーバーへの招待および参加（ご本人が Discord で許可した場合のサーバーへの追加を含みます。）、会員種別およびロールの付与・同期・管理のため</li>
               <li>部費（入会費）の支払い確認および会員資格の管理のため</li>
               <li>大学（学生課等）への団体登録・活動申請・施設利用手続き等に伴う部員名簿の作成および提出のため</li>
               <li>サークル活動に関する連絡（卒業後の Discord 上でのご連絡を含みます。）および緊急時の連絡のため</li>

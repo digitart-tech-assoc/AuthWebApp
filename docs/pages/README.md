@@ -21,6 +21,7 @@
 | `├─ /aoyama-student` | 青学在学生向け仮入会 | 在学生 | [join/form/aoyama-student/index.md](./join/form/aoyama-student/index.md) |
 | `├─ /prospective-student` | 入学見込み向け仮入会 | 新入生・見込み生 | [join/form/prospective-student/index.md](./join/form/prospective-student/index.md) |
 | `└─ /other` | 対象外向け案内 | その他 | [join/form/other/index.md](./join/form/other/index.md) |
+| `/join/discord` | 「Discord で参加」の結果 | 仮入会の認証を終えた人 | [join/discord/index.md](./join/discord/index.md) |
 | `/join/member` | 本入会申請フォーム（5ステップ） | 仮入会済みメンバー | [join/member/index.md](./join/member/index.md) |
 
 ---
@@ -42,5 +43,6 @@
 	│  ├─ /join/form/aoyama-student : 在学生向け仮入会フォーム。学生番号からメール補完
 	│  ├─ /join/form/prospective-student : 入学見込み向け仮入会フォーム。メール認証で申請
 	│  └─ /join/form/other : 対象外向け案内ページ。条件説明と連絡先を表示
+	├─ /join/discord : 仮入会の「Discord で参加」の結果。参加できなければ招待メールを案内
 	└─ /join/member : 本入会フォーム。5 ステップで詳細情報と認証を進める
 ```

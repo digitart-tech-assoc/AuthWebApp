@@ -610,6 +610,23 @@ async def fetch_bot_guild_member(
 		return await fetch_guild_member(guild_id, bot_id, token, client=client)
 
 
+async def add_guild_member(
+	guild_id: str,
+	user_id: str,
+	access_token: str,
+	token: str,
+	client: httpx.AsyncClient | None = None,
+) -> None:
+	"""本人が guilds.join を認可したアクセストークンで、サーバーに追加する（参加済みなら何も変わらない）。
+
+	access_token が user_id の人のものでなければ、Discord が拒否する。
+	"""
+	url = f"{DISCORD_API_BASE}/guilds/{guild_id}/members/{user_id}"
+	async with _client_scope(client, DISCORD_API_TIMEOUT) as client:
+		response = await _request(client, "PUT", url, headers=_headers(token), json={"access_token": access_token})
+	response.raise_for_status()
+
+
 async def create_channel_invite(
 	channel_id: str,
 	token: str,

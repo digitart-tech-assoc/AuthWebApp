@@ -45,6 +45,7 @@ API リクエスト時は、`Authorization` ヘッダーに以下のいずれか
 | `POST /api/v1/student/otp/verify` | `discord_id` | 18 回 / 10 分 |
 | `POST /api/v1/join/verify` | クライアント IP | 30 回 / 10 分（大学のネットワーク `133.2.0.0/16` からは 300 回 / 10 分） |
 | `POST /api/v1/join/verify` | `join_request_id` | 30 回 / 10 分 |
+| `POST /api/v1/join/discord` | `discord_id` | 10 回 / 10 分 |
 | `POST /api/v1/contact/submit` | クライアント IP | 5 回 / 時間 |
 
 - クライアント IP は `X-Forwarded-For` の最右端（ingress が付けた値）を使い、ない場合は接続元のアドレスを使います。Frontend の Server Action から呼ぶ場合は、Frontend が受け取った `X-Forwarded-For` を転送します。
@@ -103,6 +104,7 @@ API リクエスト時は、`Authorization` ヘッダーに以下のいずれか
 ### 3.4. 入会申請・仮入会 OTP 認証 (`/api/v1/join`)
 - `POST /api/v1/join/request` (Public): 仮入会申請・OTPメール送信 → [詳細](./v1/join.md#post-apiv1joinrequest)
 - `POST /api/v1/join/verify` (Public): OTP検証・Discord招待リンク返却 → [詳細](./v1/join.md#post-apiv1joinverify)
+- `POST /api/v1/join/discord` (Authenticated): 申請と Discord アカウントの結び付け・サーバーへの追加 → [詳細](./v1/join.md#post-apiv1joindiscord)
 
 ### 3.5. 在学生登録・学生認証 (`/api/v1/student`)
 - `POST /api/v1/student/validate-eligibility` (Authenticated): 本入会適格性の事前判定 → [詳細](./v1/student.md#post-apiv1studentvalidate-eligibility)

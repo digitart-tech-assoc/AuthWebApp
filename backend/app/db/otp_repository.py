@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
-from app.core.config import OTP_EXPIRY_MINUTES, OTP_LOCK_TIMEOUT_MS, OTP_MAX_ATTEMPTS
+from app.core.config import JOIN_LINK_TOKEN_EXPIRY_MINUTES, OTP_EXPIRY_MINUTES, OTP_LOCK_TIMEOUT_MS, OTP_MAX_ATTEMPTS
 from app.core.exceptions import OTPTooManyAttemptsError, OTPVerificationBusyError
 from app.db.connection import _connect, _log_db_access, limit_lock_wait
 from app.services.join_metadata import PENDING_APPLICATION_KEY, merge_join_metadata
@@ -171,12 +171,13 @@ def create_otp_code(
 			}
 
 
-def verify_otp(join_request_id: str, code_plain: str) -> bool:
+def verify_otp(join_request_id: str, code_plain: str, link_token_hash: str | None = None) -> bool:
 	"""Verify OTP code against stored hash
 
 	Args:
 		join_request_id: join request ID
 		code_plain: plaintext 6-digit code entered by user
+		link_token_hash: Discord アカウントの結び付けに使うトークンのハッシュ。認証に成功したときだけ保存する（#347）
 
 	Returns:
 		True if valid and not expired/max attempts exceeded
@@ -255,8 +256,40 @@ def verify_otp(join_request_id: str, code_plain: str) -> bool:
 			# 同じトランザクションで申請を認証済みにする（#306）。
 			# 認証済みの申請への再申請なら、置いておいた新しい申請内容をここで反映する
 			_mark_join_request_verified(cur, join_request_id)
+			if link_token_hash is not None:
+				cur.execute(
+					"UPDATE join_requests SET link_token_hash = %s, link_token_expires_at = %s WHERE id = %s",
+					(
+						link_token_hash,
+						datetime.now(timezone.utc) + timedelta(minutes=JOIN_LINK_TOKEN_EXPIRY_MINUTES),
+						join_request_id,
+					),
+				)
 			conn.commit()
 			return True
+
+
+def link_discord_account(link_token_hash: str, discord_id: str) -> bool:
+	"""結び付け用のトークンを使い、申請に Discord ID を記録する。トークンが無効・期限切れなら False を返す（#347）。
+
+	トークンは 1 回だけ使える。同じ申請がすでに別の Discord ID と結び付いていれば、新しい ID に置き換える
+	（そのメールアドレスの持ち主が認証し直したため）。
+	"""
+	_log_db_access("link_discord_account", {})
+	with _connect() as conn:
+		with conn.cursor() as cur:
+			cur.execute(
+				"""
+				UPDATE join_requests
+				SET discord_id = %s, discord_linked_at = now(), link_token_hash = NULL, link_token_expires_at = NULL,
+					updated_at = now()
+				WHERE link_token_hash = %s AND link_token_expires_at > now()
+				""",
+				(discord_id, link_token_hash),
+			)
+			linked = cur.rowcount > 0
+		conn.commit()
+	return linked
 
 
 def _mark_join_request_verified(cur: Any, join_request_id: str) -> None:
