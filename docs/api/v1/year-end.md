@@ -116,6 +116,44 @@
 
 ---
 
+## GET `/api/v1/year-end/me`
+
+本人の回答と、受付の状況を取得します。年度は、確認で扱う年度（4 月の間は前の年度）です。
+
+* **認可レベル**: `Member`（会員・OB/OG・サブアカウント・admin）
+
+### レスポンス (200 OK)
+```json
+{
+  "fiscal_year": 2026,
+  "is_member": true,
+  "closes_on": "2027-03-25",
+  "is_open": true,
+  "answer": "leave",
+  "after_leaving": "obog"
+}
+```
+
+* `is_member`: `member` の行があるか。`false` の人（OB/OG・サブアカウント）は届け出を出せない
+* `closes_on`: 確認を始めていなければ `null`
+
+---
+
+## PUT `/api/v1/year-end/me`
+
+本人の届け出を保存します。受付期間中は何度でも変更でき、回答ボタン（`/internal/answer`）の回答も上書きします（後に出したものが有効）。卒業の対象者も、留年などの場合はこの API で届け出られます。
+
+* **認可レベル**: `Member`（`member` の行がある人だけ保存できる）
+* **リクエストボディ**: `{"answer": "leave", "after_leaving": "obog"}`
+  * `answer`: `stay`・`leave`、または `null`（回答を取り消して未回答に戻す）
+  * `after_leaving`: `answer` が `leave` のときだけ必須（`obog`・`withdraw`）
+* **レスポンス (200 OK)**: `{"ok": true}`
+* **エラー (409)**: `not_member`、`closed`（始まっていない、または締め切りの後）
+
+確認を始めた後に会員になった人の届け出は、`kind` が `null` の行として保存します。
+
+---
+
 ## POST `/api/v1/year-end/internal/answer`
 
 回答ボタンで選んだ回答を保存します。締め切りまでは上書きできます。

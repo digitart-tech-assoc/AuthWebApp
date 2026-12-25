@@ -106,6 +106,7 @@ class YearEndError(Exception):
 		"already_posting": "Discord に投稿しています。しばらく待ってから、もう一度お試しください",
 		"closed": "回答の受付は終了しています",
 		"not_target": "回答の対象ではありません",
+		"not_member": "届け出を出せるのは会員だけです",
 	}
 
 	def __init__(self, code: str) -> None:

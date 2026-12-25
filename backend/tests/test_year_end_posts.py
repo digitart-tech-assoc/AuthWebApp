@@ -65,7 +65,8 @@ def posting(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_posts_notice_and_buttons_once(posting):
+async def test_posts_notice_and_buttons_once(posting, monkeypatch):
+	monkeypatch.setenv("FRONTEND_ORIGIN", "https://a.example.com/, https://b.example.com")
 	state, send, release = posting
 	await year_end_posts.post_round(2026, SETTINGS)
 	await year_end_posts.post_round(2026, SETTINGS)
@@ -73,6 +74,7 @@ async def test_posts_notice_and_buttons_once(posting):
 	assert send.await_count == 2
 	notice, question = (call.kwargs for call in send.await_args_list)
 	assert notice["mention_role_ids"] == ["1"] and "<@&1>" in notice["content"] and "3 月 25 日" in notice["content"]
+	assert notice["content"].endswith("\nhttps://a.example.com/year-end")
 	assert "components" not in notice
 	assert question["mention_role_ids"] == ["14", "22"] and "<@&14> <@&22>" in question["content"]
 	assert [b["custom_id"] for b in question["components"][0]["components"]] == [

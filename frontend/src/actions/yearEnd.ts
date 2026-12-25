@@ -53,13 +53,13 @@ export async function getYearEndOverview(fiscalYear?: number): Promise<YearEndOv
 	}
 }
 
-async function postYearEnd(path: string, body: unknown): Promise<YearEndResult> {
+async function sendYearEnd(method: "POST" | "PUT", path: string, body: unknown): Promise<YearEndResult> {
 	const authorization = await getBackendAuthorizationHeader();
 	if (!authorization) return { ok: false, code: null };
 
 	try {
 		const res = await fetch(`${BACKEND_URL}/api/v1/year-end/${path}`, {
-			method: "POST",
+			method,
 			headers: { Authorization: authorization, "Content-Type": "application/json" },
 			body: JSON.stringify(body),
 			cache: "no-store",
@@ -75,10 +75,37 @@ async function postYearEnd(path: string, body: unknown): Promise<YearEndResult> 
 
 /** 今の年度の確認を始める。closesOn は締め切りの日（YYYY-MM-DD） */
 export async function startYearEnd(closesOn: string): Promise<YearEndResult> {
-	return postYearEnd("start", { closes_on: closesOn });
+	return sendYearEnd("POST", "start", { closes_on: closesOn });
 }
 
 /** 始めた確認のうち、まだ Discord に投稿していないものを投稿する */
 export async function postYearEndToDiscord(): Promise<YearEndResult> {
-	return postYearEnd("post", {});
+	return sendYearEnd("POST", "post", {});
+}
+
+export interface OwnYearEnd {
+	fiscal_year: number;
+	/** 会員（member）か。OB/OG とサブアカウントは届け出を出せない */
+	is_member: boolean;
+	closes_on: string | null;
+	is_open: boolean;
+	answer: YearEndAnswer | null;
+	after_leaving: "obog" | "withdraw" | null;
+}
+
+/** 本人の回答と受付の状況を取得する。取得できないときは null */
+export async function getOwnYearEnd(): Promise<OwnYearEnd | null> {
+	const authorization = await getBackendAuthorizationHeader();
+	if (!authorization) return null;
+	try {
+		const res = await fetch(`${BACKEND_URL}/api/v1/year-end/me`, { headers: { Authorization: authorization }, cache: "no-store" });
+		return res.ok ? ((await res.json()) as OwnYearEnd) : null;
+	} catch {
+		return null;
+	}
+}
+
+/** 本人の届け出を保存する。answer が null なら取り消す */
+export async function saveOwnYearEnd(answer: "stay" | "leave" | null, afterLeaving: "obog" | "withdraw" | null): Promise<YearEndResult> {
+	return sendYearEnd("PUT", "me", { answer, after_leaving: afterLeaving });
 }
