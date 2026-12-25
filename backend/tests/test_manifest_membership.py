@@ -341,3 +341,81 @@ def test_put_endpoint_returns_400_on_invalid_membership(client, monkeypatch):
 	res = client.put("/api/v1/manifest", json={"role_assignments": {SUB: [USER]}})
 
 	assert res.status_code == 400
+
+
+# --- サブアカウントの追従（#343） ---
+
+@pytest.fixture
+def sub_accounts(db):
+	"""USER（member）に 2 つのサブアカウントがあり、対応のないサブアカウント（300）もいる状態"""
+	db.assign(MEMBER, USER, "200")
+	db.add_membership(USER, "member")
+	db.add_membership("200", "member")
+	for sub_id, owner in (("901", USER), ("902", USER), ("903", "200"), ("300", None)):
+		db.assign(SUB, sub_id)
+		db.add_membership(sub_id, "sub_user", owner=owner)
+	return db
+
+
+def _sub_users(db):
+	return {d for d, t in db.memberships if t == "sub_user"}
+
+
+def test_losing_membership_removes_own_sub_accounts(sub_accounts):
+	db = sub_accounts
+
+	_patch({MEMBER: _remove(USER)})
+
+	assert _sub_users(db) == {"903", "300"}
+	assert db.members_of(SUB) == {"903", "300"}
+	assert db.owners == {"903": "200"}
+	logs = [(log["target_type"], log["target_id"], log["before"], log["after"]) for log in db.audit_logs if log["target_id"] == "901"]
+	assert logs == [
+		("membership", "901", {"owner_discord_id": USER}, {"added": [], "removed": ["sub_user"]}),
+		("member_roles", "901", None, {"added": [], "removed": [SUB]}),
+	]
+	assert {log["request_id"] for log in db.audit_logs} == {"req-1"}
+
+
+def test_member_to_obog_keeps_sub_accounts(sub_accounts):
+	_patch({MEMBER: _remove(USER), OBOG: _add(USER)})
+
+	assert _sub_users(sub_accounts) == {"901", "902", "903", "300"}
+
+
+def test_losing_one_of_member_and_obog_keeps_sub_accounts(sub_accounts):
+	sub_accounts.assign(OBOG, USER)
+	sub_accounts.add_membership(USER, "obog")
+
+	_patch({OBOG: _remove(USER)})
+	assert "901" in _sub_users(sub_accounts)
+
+	_patch({MEMBER: _remove(USER)})
+	assert "901" not in _sub_users(sub_accounts)
+
+
+def test_removing_sub_role_records_owner(sub_accounts):
+	_patch({SUB: _remove("901", "300")})
+
+	assert {log["target_id"]: log["before"] for log in _membership_logs(sub_accounts)} == {
+		"901": {"owner_discord_id": USER}, "300": None,
+	}
+	assert "901" not in sub_accounts.owners
+
+
+def test_sub_account_changed_in_same_save_is_handled_once(sub_accounts):
+	# 本アカウントの失効と同じ保存で、サブアカウントの 1 つを member に変える
+	_patch({MEMBER: {"added": ["901"], "removed": [USER]}, SUB: _remove("901")})
+
+	assert sub_accounts.membership_types_of("901") == {"member"}
+	assert sub_accounts.membership_types_of("902") == set()
+
+
+def test_failed_save_keeps_sub_accounts(sub_accounts):
+	sub_accounts.fail_audit_insert = True
+
+	with pytest.raises(Exception):
+		_patch({MEMBER: _remove(USER)})
+
+	assert _sub_users(sub_accounts) == {"901", "902", "903", "300"}
+	assert sub_accounts.owners["901"] == USER

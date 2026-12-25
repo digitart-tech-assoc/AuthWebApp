@@ -22,6 +22,7 @@ from app.core.membership_roles import membership_role_ids
 from app.db.audit_repository import (
 	ACTION_UPDATE,
 	SYSTEM_DB,
+	TARGET_MEMBER_ROLES,
 	TARGET_MEMBERSHIP,
 	AuditContext,
 	AuditLog,
@@ -93,12 +94,58 @@ def assignments_change_membership(role_ids: Iterable[str]) -> bool:
 	return any(role_id in managed for role_id in role_ids)
 
 
-def membership_audit_logs(discord_id: str, added: list[str], removed: list[str]) -> list[AuditLog]:
-	"""1 人分の種別の追加・削除（実際に変わったもの）を監査ログにする。変更がなければ空。"""
+def membership_audit_logs(
+	discord_id: str, added: list[str], removed: list[str], removed_owner: str | None = None,
+) -> list[AuditLog]:
+	"""1 人分の種別の追加・削除（実際に変わったもの）を監査ログにする。変更がなければ空。
+
+	removed_owner は、削除した sub_user の行にあった本アカウントの Discord ID。before に残す（#343）。
+	"""
 	after = assignment_diff(added, removed)
 	if after is None:
 		return []
-	return [AuditLog(SYSTEM_DB, TARGET_MEMBERSHIP, discord_id, ACTION_UPDATE, None, after)]
+	before = {"owner_discord_id": removed_owner} if removed_owner is not None else None
+	return [AuditLog(SYSTEM_DB, TARGET_MEMBERSHIP, discord_id, ACTION_UPDATE, before, after)]
+
+
+def _delete_membership(cur: Any, discord_id: str, m_type: str) -> tuple[bool, str | None]:
+	"""種別の行を削除し、(削除したか, 行にあった本アカウントの Discord ID) を返す。"""
+	cur.execute(
+		"DELETE FROM user_memberships WHERE discord_id = %s AND membership_type = %s RETURNING owner_discord_id",
+		(discord_id, m_type),
+	)
+	row = cur.fetchone()
+	return row is not None, row[0] if row is not None else None
+
+
+def _remove_orphan_sub_accounts(cur: Any, owner_ids: Iterable[str]) -> tuple[list[str], list[AuditLog]]:
+	"""member でも OB/OG でもなくなった本アカウントのサブアカウントを外す（#343）。
+
+	sub_user の行（本アカウントとの対応を含む）と sub垢 ロールの割当を削除し、(外した Discord ID, 監査ログ) を返す。
+	対応のないサブアカウント（手作業で付けたもの）は対象にならない。Discord のロールは次の push で外れる。
+	"""
+	sub_role_ids = sorted(membership_role_ids()[MembershipType.SUB_USER])
+	removed_ids: list[str] = []
+	logs: list[AuditLog] = []
+	for owner_id in sorted(owner_ids):
+		cur.execute("SELECT membership_type FROM user_memberships WHERE discord_id = %s", (owner_id,))
+		if {row[0] for row in cur.fetchall()} & {MembershipType.MEMBER, MembershipType.OBOG}:
+			continue
+		cur.execute("SELECT discord_id FROM user_memberships WHERE owner_discord_id = %s ORDER BY discord_id", (owner_id,))
+		for (sub_id,) in cur.fetchall():
+			_delete_membership(cur, sub_id, MembershipType.SUB_USER)
+			removed_ids.append(sub_id)
+			logs.extend(membership_audit_logs(sub_id, [], [MembershipType.SUB_USER], owner_id))
+			removed_role_ids = []
+			for role_id in sub_role_ids:
+				cur.execute("DELETE FROM role_member_assignments WHERE role_id = %s AND user_id = %s", (role_id, sub_id))
+				if cur.rowcount > 0:
+					removed_role_ids.append(role_id)
+			if removed_role_ids:
+				logs.append(AuditLog(
+					SYSTEM_DB, TARGET_MEMBER_ROLES, sub_id, ACTION_UPDATE, None, assignment_diff([], removed_role_ids),
+				))
+	return removed_ids, logs
 
 
 def apply_membership_changes(
@@ -108,6 +155,7 @@ def apply_membership_changes(
 ) -> dict[str, tuple[list[str], list[str]]]:
 	"""割当の変更（replace_role_assignments の戻り値）に合わせて、呼び出し元のトランザクションで user_memberships を更新する。
 
+	member と OB/OG の両方を失った人がいれば、その人のサブアカウントも外す（#343）。
 	種別として成り立たない状態になる場合は MembershipAssignmentError を送出する（呼び出し元でロールバックする）。
 	Discord ID -> (追加した種別, 削除した種別) を返す（実際に変わったものだけ）。
 	"""
@@ -155,6 +203,7 @@ def apply_membership_changes(
 
 		added_types: list[str] = []
 		removed_types: list[str] = []
+		removed_owner: str | None = None
 		for m_type in sorted(types):
 			if held_counts[m_type] > 0:
 				cur.execute(
@@ -168,15 +217,21 @@ def apply_membership_changes(
 				if cur.rowcount > 0:
 					added_types.append(m_type)
 			else:
-				cur.execute(
-					"DELETE FROM user_memberships WHERE discord_id = %s AND membership_type = %s",
-					(discord_id, m_type),
-				)
-				if cur.rowcount > 0:
+				deleted, owner = _delete_membership(cur, discord_id, m_type)
+				if deleted:
 					removed_types.append(m_type)
+					removed_owner = owner or removed_owner
 		if added_types or removed_types:
 			result[discord_id] = (added_types, removed_types)
-			logs.extend(membership_audit_logs(discord_id, added_types, removed_types))
+			logs.extend(membership_audit_logs(discord_id, added_types, removed_types, removed_owner))
 
-	insert_audit_logs(cur, audit, logs)
+	former_members = [
+		discord_id for discord_id, (_, removed) in result.items() if {MembershipType.MEMBER, MembershipType.OBOG} & set(removed)
+	]
+	orphan_ids, orphan_logs = _remove_orphan_sub_accounts(cur, former_members)
+	for sub_id in orphan_ids:
+		added_types, removed_types = result.get(sub_id, ([], []))
+		result[sub_id] = (added_types, [*removed_types, MembershipType.SUB_USER])
+
+	insert_audit_logs(cur, audit, [*logs, *orphan_logs])
 	return result
