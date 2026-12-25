@@ -85,7 +85,7 @@ const VERIFY_OTP_ERROR_MESSAGES: StatusMessages = {
 };
 
 const SUBMIT_PROFILE_ERROR_MESSAGES: StatusMessages = {
-  400: "メール認証が完了していません。認証コードを入力してください。",
+  400: "入力した学生番号でのメール認証が完了していません。認証コードを再送信して、もう一度認証してください。",
   401: NOT_AUTHENTICATED_MESSAGE,
   403: NOT_ELIGIBLE_MESSAGE,
   422: "入力内容を確認してください。",
