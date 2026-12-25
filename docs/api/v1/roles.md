@@ -10,7 +10,7 @@
 |---|---|---|---|---|
 | ① 会員種別 | member / sub垢 / OBOG / pre-member | `user_memberships` | 管理画面の割当の保存（[マニフェスト API](manifest.md)）、入会フロー | push、Bot の reconcile |
 | ② 一般ロール | ゲーム・スキルなど | `role_member_assignments` | 管理画面の割当の保存、self-batch | push |
-| ③ Discord 管理 | admin ロール、Bot に付けるロール（Bot より上のロール・managed ロール） | Discord | Discord で直接操作する | なし（`POST /members/sync` で割当を `role_member_assignments` に、admin は `user_memberships` にも取り込む） |
+| ③ Discord 管理 | admin ロール、Bot に付けるロール（Bot より上のロール・managed ロール） | Discord | Discord で直接操作する | なし（`POST /members/sync` で割当を `role_member_assignments` に、admin は `user_memberships` にも取り込む。admin の変更は Bot の通知でも取り込む。#252） |
 
 ① のロールの割当を管理画面で保存すると、`user_memberships` も同じトランザクションで更新します。
 
@@ -315,7 +315,7 @@ Discord のギルドメンバーを取り込み、admin の会員種別を Disco
 
 同期時に Discord のギルドメンバーを全件取得し、同期対象のロールを持たないメンバー（Bot を含む）も含めた全員の名前・アイコンを `guild_members` に保存します。取得結果にいないユーザーはサーバーを退出したものとして、`guild_members` の行を同じトランザクションで削除します（#188）。`user_memberships` と `role_member_assignments` の行は、この削除では変わりません。
 
-`user_memberships` の `admin` の行は、差分で同期します。Discord で admin ロールを持たなくなったユーザーの行だけを削除し、新しくロールを持ったユーザーの行だけを追加します。既存の行の `assigned_by` / `assigned_at` は変更しません。
+`user_memberships` の `admin` の行は、差分で同期します。Discord で admin ロールを持たなくなったユーザーの行だけを削除し、新しくロールを持ったユーザーの行だけを追加します。既存の行の `assigned_by` / `assigned_at` は変更しません。普段の admin ロールの変更は、Bot が検知して自動で取り込みます（[`POST /api/v1/members/internal/admin/sync`](members.md#post-apiv1membersinternaladminsync)。#252）。この同期は、Bot の停止中などに取りこぼした変更を直す手段でもあります。
 
 `member` / `sub_user` / `obog` / `pre_member` の行は変更しません。これらは `user_memberships` を正とし、管理画面の割当の保存（[マニフェスト API](manifest.md) の「会員種別のロールの割当」）で変更します。sync で書き込むと、push が失敗して Discord にロールが残っているときに、失効した行が復活するためです。代わりに、種別ごとの差分をレスポンスの `diff` で返します。
 
