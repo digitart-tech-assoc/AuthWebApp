@@ -59,6 +59,9 @@ class _FakeCursor:
 	def fetchone(self):
 		return self._result
 
+	def fetchall(self):
+		return []
+
 
 class _FakeConnection:
 	def __init__(
