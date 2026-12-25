@@ -73,6 +73,7 @@ from app.db.repository import (
 	sync_member_lists,
 	update_role_id,
 )
+from app.services.admin_membership import admin_membership_lock
 from app.services.discord_client import (
 	DiscordAPIError,
 	add_role_to_member,
@@ -894,7 +895,13 @@ async def sync_members_from_discord(
 	member / sub_user / obog / pre_member は書き込まず、Discord との差分（diff）を返すだけにする（#251）。
 	Bot が操作できないロールの割当（role_member_assignments）は、Discord に合わせて更新する（#239）。
 	同期の結果、操作者自身が admin でなくなったかを画面で示せるよう、operator_is_admin を返す（#210）。
+	Bot からの通知による admin の更新（#252）と並行すると、古い状態で上書きしうるため、直列化する。
 	"""
+	async with admin_membership_lock:
+		return await _sync_members(_principal, audit)
+
+
+async def _sync_members(principal: dict, audit: AuditContext) -> dict:
 	token = _get_token()
 	if not token:
 		raise HTTPException(status_code=500, detail="DISCORD_TOKEN is not configured")
@@ -965,7 +972,7 @@ async def sync_members_from_discord(
 		)
 
 		# 内部サービスの呼び出しなど、操作者の Discord ID がない場合は判定できないため None にする
-		operator_id = _principal.get("discord_id")
+		operator_id = principal.get("discord_id")
 		operator_is_admin = (
 			any(row["discord_id"] == operator_id for row in result["admin_list"]) if operator_id else None
 		)

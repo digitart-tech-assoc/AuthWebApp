@@ -102,6 +102,7 @@ def _eligible(db):
 	db.add_membership(USER, "pre_member", "S")
 	db.assign(PRE, USER)
 	db.paid_invitations.add(USER)
+	db.otp_records[USER] = (True, "aa234567@aoyama.ac.jp")
 
 
 def _state(db):

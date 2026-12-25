@@ -8,7 +8,12 @@ from enum import Enum, auto
 from typing import Any, NamedTuple
 
 from app.core.config import OTP_LOCK_TIMEOUT_MS, OTP_MAX_ATTEMPTS
-from app.core.exceptions import OTPTooManyAttemptsError, OTPVerificationBusyError, RegistrationNotEligibleError
+from app.core.exceptions import (
+	OTPTooManyAttemptsError,
+	OTPVerificationBusyError,
+	RegistrationNotEligibleError,
+	StudentEmailNotVerifiedError,
+)
 from app.db.audit_repository import AuditContext, insert_audit_logs
 from app.db.connection import _connect, _log_db_access, limit_lock_wait, retry_on_deadlock
 from app.db.guild_repository import member_roles_audit_logs
@@ -22,6 +27,10 @@ NOT_ELIGIBLE_NOT_PRE_MEMBER = "入会予定者リストに登録されていま�
 NOT_ELIGIBLE_NOT_PAID = "入会費の支払いが確認できません"
 NOT_ELIGIBLE_ALREADY_MEMBER = "すでに会員として登録されているため、入会登録はできません"
 NOT_ELIGIBLE_SUB_USER = "サブアカウントは学生プロフィールを登録できません"
+
+# 大学メールを認証していない理由（StudentEmailNotVerifiedError の固定文言。400 の detail になる）
+OTP_NOT_VERIFIED = "OTP verification required"
+OTP_EMAIL_MISMATCH = "認証したメールアドレスと学生番号が一致しません"
 
 
 class PromotionResult(NamedTuple):
@@ -158,6 +167,11 @@ def upsert_student_profile_and_promote(
 	ただし sub_user の行がある人は、本アカウントと学生情報が重複しないよう RegistrationNotEligibleError で拒否する（#341）。
 	app_role は admin / member が優先されるため、行で判定する。
 
+	新規入会では、最新の OTP が認証済みで、その宛先が email_aoyama と一致することも確認し、
+	満たさなければ StudentEmailNotVerifiedError を送出してロールバックする（#360）。
+	登録済みの会員の更新では OTP を確認しないため、email_verified を TRUE にはしない。
+	メールアドレスが同じなら email_verified と email_verified_at を保ち、変わるなら未認証に戻す。
+
 	デッドロックで失敗した場合は、1 回だけ呼び直す（retry_on_deadlock。#264）。
 	"""
 	with _connect() as conn:
@@ -193,6 +207,22 @@ def upsert_student_profile_and_promote(
 				# member / sub垢 の人がこの経路に入っても、member と sub垢 の両方を持つ状態にしない（#264）
 				if is_member_or_sub_user(cur, discord_id, sub_user_role_ids):
 					raise RegistrationNotEligibleError(NOT_ELIGIBLE_ALREADY_MEMBER)
+
+				# 学生番号の表記が違っても同じ宛先になる場合があるため、メールアドレスどうしを比べる（#360）
+				cur.execute(
+					"""
+					SELECT verified, email_aoyama FROM otp_records
+					WHERE discord_id = %s
+					ORDER BY created_at DESC
+					LIMIT 1
+					""",
+					(discord_id,),
+				)
+				otp = cur.fetchone()
+				if otp is None or not otp[0]:
+					raise StudentEmailNotVerifiedError(OTP_NOT_VERIFIED)
+				if otp[1] != email_aoyama:
+					raise StudentEmailNotVerifiedError(OTP_EMAIL_MISMATCH)
 			else:
 				cur.execute(
 					"SELECT 1 FROM user_memberships WHERE discord_id = %s AND membership_type = 'sub_user'",
@@ -213,13 +243,21 @@ def upsert_student_profile_and_promote(
 					"""
 					UPDATE student_profiles
 					SET student_number = %s, name = %s, furigana = %s, department = %s,
-						gender = %s, phone = %s, email_aoyama = %s, email_verified = TRUE,
-						email_verified_at = now(), profile_submitted_at = now(), updated_at = now()
+						gender = %s, phone = %s, email_aoyama = %s,
+						email_verified = CASE
+							WHEN %s THEN TRUE WHEN email_aoyama = %s THEN email_verified ELSE FALSE END,
+						email_verified_at = CASE
+							WHEN %s THEN now() WHEN email_aoyama = %s THEN email_verified_at ELSE NULL END,
+						profile_submitted_at = now(), updated_at = now()
 					WHERE discord_id = %s
 					""",
 					(
 						student_number, name, furigana, department,
-						gender, phone, email_aoyama, discord_id,
+						gender, phone, email_aoyama,
+						# SET の右辺の email_aoyama は更新前の値。新規入会は上で OTP を確認済み
+						require_eligibility, email_aoyama,
+						require_eligibility, email_aoyama,
+						discord_id,
 					),
 				)
 				final_profile_id = existing[0]
@@ -229,11 +267,13 @@ def upsert_student_profile_and_promote(
 					INSERT INTO student_profiles
 					(id, discord_id, student_number, name, furigana, department, gender, phone,
 					 email_aoyama, email_verified, email_verified_at, profile_submitted_at)
-					VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE, now(), now())
+					VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+						CASE WHEN %s THEN now() END, now())
 					""",
 					(
 						profile_id, discord_id, student_number, name, furigana,
 						department, gender, phone, email_aoyama,
+						require_eligibility, require_eligibility,
 					),
 				)
 				final_profile_id = profile_id
