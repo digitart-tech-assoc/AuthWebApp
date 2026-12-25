@@ -480,7 +480,7 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
         role.category_id
       );
       const nextRoles = [...allRoles].sort((a, b) => b.position - a.position);
-      nextRoles.splice(insertionIndex, 0, { ...role, bot_manageable: true });
+      nextRoles.splice(insertionIndex, 0, { ...role, bot_manageable: true, bot_movable: true });
       setAllRoles(nextRoles.map((item, index) => ({
         ...item,
         position: nextRoles.length - index,
@@ -694,6 +694,7 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
           onSaved={handleRoleSaved}
           onClose={() => { setShowNewRole(false); setEditingRole(null); }}
           editingRole={editingRole}
+          categoryOnly={editingRole !== null && !editingRole.bot_manageable}
         />
       )}
 

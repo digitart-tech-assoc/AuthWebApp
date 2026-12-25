@@ -41,9 +41,9 @@ export function calcNewRoleInsertionIndex(
     }
   }
 
-  // Bot が操作できるロールの中で一番上より、上には入れない
-  const firstEditableIndex = orderedRoles.findIndex((role) => role.bot_manageable);
-  const minimumEditableIndex = firstEditableIndex === -1 ? orderedRoles.length : firstEditableIndex;
+  // Bot が並び替えられるロールの中で一番上より、上には入れない（Backend の _new_role_index と同じ規則）
+  const firstMovableIndex = orderedRoles.findIndex((role) => role.bot_movable);
+  const minimumIndex = firstMovableIndex === -1 ? orderedRoles.length : firstMovableIndex;
 
-  return Math.max(minimumEditableIndex, Math.min(insertionIndex, orderedRoles.length));
+  return Math.max(minimumIndex, Math.min(insertionIndex, orderedRoles.length));
 }

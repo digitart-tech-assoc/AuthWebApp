@@ -48,6 +48,8 @@ class Role(BaseModel):
 	membership_type: str | None = None
 	# Bot が操作できるロールか（GET でだけ返す。保存では使わない。#213）
 	bot_manageable: bool = False
+	# Bot が並び替えられるロールか（GET でだけ返す。Bot より下の managed ロールは、編集できなくても true になる）
+	bot_movable: bool = False
 
 
 class Manifest(BaseModel):
@@ -150,12 +152,12 @@ async def get_manifest(_principal: dict = Depends(require_member)) -> Manifest:
 	"""マニフェスト取得。member / sub_user / obog / admin のみ許可。"""
 	data, bot_control = await asyncio.gather(asyncio.to_thread(fetch_manifest), fetch_bot_role_control())
 	# 特定できないときは、すべて操作できないものとして返す（push・self-batch の判定と同じ）
-	unmanageable, bot_permissions = bot_control if bot_control is not None else (frozenset(), None)
 	role_types = _role_membership_types()
 	for role in data.get("roles", []):
 		role["membership_type"] = role_types.get(role["role_id"])
-		role["bot_manageable"] = bot_control is not None and role["role_id"] not in unmanageable
-	return Manifest(**data, bot_permissions=bot_permissions)
+		role["bot_manageable"] = bot_control is not None and role["role_id"] not in bot_control.unmanageable
+		role["bot_movable"] = bot_control is not None and role["role_id"] not in bot_control.immovable
+	return Manifest(**data, bot_permissions=bot_control.permissions if bot_control is not None else None)
 
 
 @router.put("/manifest", response_model=Manifest)
