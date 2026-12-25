@@ -29,6 +29,7 @@
 | `category_id` | string \| null | `null` | 所属するカテゴリID |
 | `is_our_bot` | boolean | `false` | アプリケーション用 Bot 自身のロールか |
 | `membership_type` | string \| null | `null` | 会員種別のロールなら種別名（`member` / `sub_user` / `obog` / `pre_member` / `admin`）。環境変数のロール ID から決める。GET でだけ返し、保存では使わない |
+| `bot_manageable` | boolean | `false` | Bot が操作できるロールか（下の「Bot が操作できるロールの判定」）。GET でだけ返し、保存では使わない |
 
 ---
 
@@ -67,14 +68,24 @@ DB に保存されている宣言型ロールマニフェスト（全カテゴ�
       "position": 50,
       "category_id": "cat_1",
       "is_our_bot": false,
-      "membership_type": null
+      "membership_type": null,
+      "bot_manageable": true
     }
   ],
+  "bot_permissions": 268435456,
   "role_assignments": {
     "123456789012345678": ["discord_user_id_1", "discord_user_id_2"]
   }
 }
 ```
+
+### Bot が操作できるロールの判定（#213）
+
+取得のたびに Discord のロールと Bot のメンバー情報を読み、push・`POST /api/v1/roles/self-batch` と同じ基準で判定します。画面では位置を比べず、この結果だけを使います。
+
+- `bot_manageable`: Bot メンバーが持つ最上位のロールより下にあり、managed ロールでも `@everyone` でもないロールなら `true`。Discord にないロール（保存前の新規ロールなど）は、push で作られるため `true`。
+- `bot_permissions`: Bot の実効権限（`@everyone` と、Bot メンバーが持つ全ロールの権限の和）。管理画面で、Bot が持たない権限を選べないようにするために使う。
+- Discord から 5 秒以内に取得できない場合と、Bot の最上位のロールを特定できない場合は、すべてのロールを `bot_manageable: false`、`bot_permissions: null` で返す（200）。画面はロールの操作を無効にし、理由を表示する。
 
 ---
 

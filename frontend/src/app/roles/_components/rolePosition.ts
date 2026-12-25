@@ -3,8 +3,7 @@ import type { Category, Role } from "@/types/roles";
 export function calcNewRoleInsertionIndex(
   roles: Role[],
   categories: Category[],
-  categoryId: string | null,
-  botPosition?: number
+  categoryId: string | null
 ): number {
   const orderedRoles = [...roles].sort((a, b) => b.position - a.position);
   const orderedCategories = [...categories].sort((a, b) => a.display_order - b.display_order);
@@ -42,9 +41,8 @@ export function calcNewRoleInsertionIndex(
     }
   }
 
-  const firstEditableIndex = botPosition === undefined
-    ? 0
-    : orderedRoles.findIndex((role) => role.position < botPosition);
+  // Bot が操作できるロールの中で一番上より、上には入れない
+  const firstEditableIndex = orderedRoles.findIndex((role) => role.bot_manageable);
   const minimumEditableIndex = firstEditableIndex === -1 ? orderedRoles.length : firstEditableIndex;
 
   return Math.max(minimumEditableIndex, Math.min(insertionIndex, orderedRoles.length));

@@ -16,7 +16,6 @@ export type SortableCategoryItemProps = {
   isOpen: boolean;
   isSelectMode: boolean;
   selectedRoleIds: Set<string>;
-  botPosition: number | undefined;
   onToggleCollapse: (id: string) => void;
   onOpenCategoryPermissions: (cat: Category) => void;
   onDeleteCategory: (id: string) => void;
@@ -35,7 +34,6 @@ export default function SortableCategoryItem({
   isOpen,
   isSelectMode,
   selectedRoleIds,
-  botPosition,
   onToggleCollapse,
   onOpenCategoryPermissions,
   onDeleteCategory,
@@ -136,7 +134,6 @@ export default function SortableCategoryItem({
           onDelete={!isSelectMode ? onDeleteRole : undefined}
           onMembers={!isSelectMode ? onOpenMemberModal : undefined}
           onEdit={!isSelectMode ? onEditRole : undefined}
-          botPosition={botPosition}
         />
       )}
     </div>

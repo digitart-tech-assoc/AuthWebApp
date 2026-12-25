@@ -30,6 +30,7 @@ type RoleItem = {
   hoist: boolean;
   mentionable: boolean;
   category_id: string | null;
+  bot_manageable: boolean;
 };
 
 type RoleListProps = {
@@ -42,7 +43,6 @@ type RoleListProps = {
   onDelete?: (roleId: string) => void;
   onMembers?: (role: RoleItem) => void;
   onEdit?: (role: RoleItem) => void;
-  botPosition?: number;
 };
 
 type SortableRoleRowProps = {
@@ -93,7 +93,7 @@ function SortableRoleRow({
       ref={setNodeRef}
       style={style}
       className={`flex min-h-11 flex-wrap items-center border-b border-slate-200 pr-3.5 pl-2.5 transition-colors duration-150 last:border-b-0 ${rowStateClass}`}
-      title={isDisabled ? "Botロール以上は編集できません" : undefined}
+      title={isDisabled ? "Bot が操作できないロールは編集できません" : undefined}
     >
       {/* Col 1: handle or checkbox */}
       <div className="flex w-8 shrink-0 items-center justify-center">
@@ -192,7 +192,6 @@ export default function RoleList({
   onDelete,
   onMembers,
   onEdit,
-  botPosition,
 }: RoleListProps) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } })
@@ -236,7 +235,7 @@ export default function RoleList({
           strategy={verticalListSortingStrategy}
         >
           {roles.map((role) => {
-            const isDisabled = botPosition !== undefined && role.position >= botPosition;
+            const isDisabled = !role.bot_manageable;
             return (
               <SortableRoleRow
                 key={role.role_id}

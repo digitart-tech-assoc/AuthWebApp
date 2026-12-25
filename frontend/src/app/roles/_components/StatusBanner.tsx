@@ -9,6 +9,10 @@ const KINDS = {
   info: { className: alertNeutral, Icon: Info, role: undefined },
 } as const;
 
+/** Bot の操作可能範囲を特定できず、すべてのロールを操作不可にしているときの説明（#213） */
+export const BOT_CONTROL_UNKNOWN_MESSAGE =
+  "Discord から Bot の情報を取得できないため、ロールを操作できません。時間をおいてページを再読み込みしてください。";
+
 export type Status = {
   kind: keyof typeof KINDS;
   msg: string;

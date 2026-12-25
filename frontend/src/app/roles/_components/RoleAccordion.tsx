@@ -31,7 +31,7 @@ import {
 import {
   btnPrimary, btnSecondary, chevron, groupCard, groupCount, groupHeader, groupName, textInput, unsavedBar, unsavedBarBtn,
 } from "./roleStyles";
-import StatusBanner, { type Status } from "./StatusBanner";
+import StatusBanner, { BOT_CONTROL_UNKNOWN_MESSAGE, type Status } from "./StatusBanner";
 import { choiceClass, inputClass } from "@/components/forms/FormField";
 import { isAdmin } from "@/lib/permissions";
 import type { MemberListResponse } from "@/actions/members";
@@ -49,6 +49,8 @@ export type PushResult = {
 type Props = {
   categories: Category[];
   roles: Role[];
+  /** Bot の実効権限。null なら、Bot の操作可能範囲を特定できていない（#213） */
+  botPermissions: number | null;
   /** 閲覧者のアプリロール。admin 以外では何も表示しない */
   accessRole: string;
   pushResult?: PushResult | null;
@@ -84,7 +86,7 @@ export default function RoleAccordion({ accessRole, ...props }: Props) {
   return <AdminRoleAccordion {...props} />;
 }
 
-function AdminRoleAccordion({ categories: initCategories, roles: initRoles, pushResult = null }: AdminRoleAccordionProps) {
+function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botPermissions: botPermissionsValue, pushResult = null }: AdminRoleAccordionProps) {
   const [query, setQuery] = useState("");
   const [allRoles, setAllRoles] = useState<Role[]>([]);
   const [localCategories, setLocalCategories] = useState<Category[]>([]);
@@ -475,11 +477,10 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
       const insertionIndex = calcNewRoleInsertionIndex(
         allRoles,
         localCategories,
-        role.category_id,
-        botPosition
+        role.category_id
       );
       const nextRoles = [...allRoles].sort((a, b) => b.position - a.position);
-      nextRoles.splice(insertionIndex, 0, role);
+      nextRoles.splice(insertionIndex, 0, { ...role, bot_manageable: true });
       setAllRoles(nextRoles.map((item, index) => ({
         ...item,
         position: nextRoles.length - index,
@@ -507,10 +508,9 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
   }
 
 
-  // Determine the bot role: prefer is_our_bot flag, fall back to name 'bot' as a safety net
-  const botRole = allRoles.find((r) => r.is_our_bot) ?? allRoles.find((r) => r.name.toLowerCase() === "bot");
-  const botPosition = botRole ? botRole.position : undefined;
-  const botPermissions = botRole ? BigInt(botRole.permissions) : 0n;
+  // Bot の操作可能範囲は Backend が判定する。特定できないときは、push と同じくすべて操作不可にする（#213）
+  const botControlUnknown = botPermissionsValue === null;
+  const botPermissions = BigInt(botPermissionsValue ?? 0);
 
   return (
     <div className="flex w-full flex-col gap-5">
@@ -523,6 +523,8 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
       {/* Status banner */}
       {/* key: 種別が変わったら要素を作り直し、role="alert" を読み上げ環境に新しい通知として伝える */}
       {status && <StatusBanner key={status.kind} status={status} onClose={() => setStatus(null)} />}
+
+      {botControlUnknown && <StatusBanner status={{ kind: "error", msg: BOT_CONTROL_UNKNOWN_MESSAGE }} />}
 
       {/* Top action bar */}
       <div className="flex flex-wrap items-center gap-3">
@@ -538,7 +540,7 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
           />
         </div>
         {/* PushButton は executeSave() 内で自動呼出しされるため非表示 */}
-        <button type="button" className={btnPrimary} onClick={() => setShowNewRole(true)}>
+        <button type="button" className={btnPrimary} onClick={() => setShowNewRole(true)} disabled={botControlUnknown}>
           <Plus className="size-4" aria-hidden="true" />
           ロール作成
         </button>
@@ -611,7 +613,6 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
                   isOpen={isOpen}
                   isSelectMode={isSelectMode}
                   selectedRoleIds={selectedRoleIds}
-                  botPosition={botPosition}
                   onToggleCollapse={toggleCollapse}
                   onOpenCategoryPermissions={openCategoryPermissions}
                   onDeleteCategory={deleteCategory}
@@ -655,7 +656,6 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
               onDelete={!isSelectMode ? deleteRole : undefined}
               onMembers={!isSelectMode ? openMemberModalReadOnly : undefined}
               onEdit={!isSelectMode ? openEditRoleModal : undefined}
-              botPosition={botPosition}
             />
           )}
         </div>
@@ -715,7 +715,7 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
           currentMemberIds={membersByRole[memberModalRole.role_id] ?? []}
           onCommit={(add, remove) => handleMemberCommit(memberModalRole.role_id, add, remove)}
           onClose={() => setMemberModalRole(null)}
-          isLocked={botPosition !== undefined && memberModalRole.position >= botPosition}
+          isLocked={!memberModalRole.bot_manageable}
           readOnly={memberModalReadOnly}
         />
       )}

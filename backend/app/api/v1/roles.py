@@ -101,6 +101,9 @@ DISCORD_ROLE_AUDIT_FIELDS = ("name", "color", "hoist", "mentionable", "permissio
 SHARED_SECRET = os.getenv("SHARED_SECRET", "")
 _self_create_limiter = SlidingWindowRateLimiter(ROLE_SELF_CREATE_RATE_LIMIT, ROLE_SELF_CREATE_RATE_WINDOW_SECONDS)
 
+# マニフェストの取得で、Bot の操作可能範囲を Discord に問い合わせる時間の上限（超えたら操作不可として返す。#213）
+BOT_ROLE_CONTROL_TIMEOUT_SECONDS = 5.0
+
 # Push の errors で、Discord のロール数の上限によるロール作成の失敗を表す文言
 PUSH_ERROR_ROLE_LIMIT_REACHED = "Discord guild role limit reached"
 # Push の errors で、Discord にない会員種別のロールを作り直さなかったことを表す文言（#322）
@@ -607,6 +610,18 @@ def _bot_top_role_position(roles: list[dict], bot_member: dict | None) -> int | 
 	return max(positions) if positions else None
 
 
+def _bot_effective_permissions(roles: list[dict], bot_member: dict | None) -> int:
+	"""Bot の実効権限（@everyone と、Bot メンバーが持つ全ロールの権限の和）を返す。"""
+	if bot_member is None:
+		return 0
+	held_role_ids = {*bot_member.get("role_ids", []), DISCORD_GUILD_ID}
+	permissions = 0
+	for role in roles:
+		if role["role_id"] in held_role_ids:
+			permissions |= int(role.get("permissions") or 0)
+	return permissions
+
+
 def _manageable_role_ids(roles: list[dict], bot_member: dict | None) -> set[str]:
 	"""Bot が付与・解除できるロール ID を返す。基準ロールを特定できない場合は全て拒否する。"""
 	bot_position = _bot_top_role_position(roles, bot_member)
@@ -619,6 +634,32 @@ def _manageable_role_ids(roles: list[dict], bot_member: dict | None) -> set[str]
 		and role["role_id"] != DISCORD_GUILD_ID
 		and role.get("position", 0) < bot_position
 	}
+
+
+async def fetch_bot_role_control() -> tuple[frozenset[str], int] | None:
+	"""画面の表示用に、(Bot が操作できないロールの ID, Bot の実効権限) を返す（#213）。
+
+	Discord から取得できない場合と、Bot の最上位ロールを特定できない場合は None を返す。
+	"""
+	token = _get_token()
+	if not token:
+		return None
+	try:
+		discord_roles, bot_member = await asyncio.wait_for(
+			asyncio.gather(
+				fetch_guild_roles(DISCORD_GUILD_ID, token),
+				fetch_bot_guild_member(DISCORD_GUILD_ID, token),
+			),
+			BOT_ROLE_CONTROL_TIMEOUT_SECONDS,
+		)
+	except Exception as exc:
+		logger.warning("Failed to determine the roles the bot can manage (%s)", describe_exception(exc))
+		return None
+	manageable = _manageable_role_ids(discord_roles, bot_member)
+	if _bot_top_role_position(discord_roles, bot_member) is None:
+		return None
+	unmanageable = frozenset(role["role_id"] for role in discord_roles if role["role_id"] not in manageable)
+	return unmanageable, _bot_effective_permissions(discord_roles, bot_member)
 
 
 async def fetch_protected_role_ids() -> frozenset[str]:
