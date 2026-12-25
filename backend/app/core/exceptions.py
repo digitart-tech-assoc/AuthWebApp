@@ -89,3 +89,24 @@ class RoleLimitExceededError(Exception):
 	@property
 	def response_detail(self) -> str:
 		return f"追加するとロール数が上限（{self.limit} 個）を超えるため、ロールを追加できません"
+
+
+class YearEndError(Exception):
+	"""進級・卒業の確認で、操作や回答を受け付けられない（#353）
+
+	レスポンスの detail には、code と response_detail（固定文言）を使う。
+	"""
+
+	MESSAGES = {
+		"not_in_season": "確認を始められるのは 2 月と 3 月だけです",
+		"invalid_closing_date": "締め切りは、今日から 4 月 30 日までの日付にしてください",
+		"already_started": "この年度の確認は、すでに始まっています",
+	}
+
+	def __init__(self, code: str) -> None:
+		self.code = code
+		super().__init__(self.response_detail)
+
+	@property
+	def response_detail(self) -> str:
+		return self.MESSAGES[self.code]

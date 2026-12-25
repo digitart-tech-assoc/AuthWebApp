@@ -16,6 +16,7 @@
 | `/profile` | プロフィール確認・編集 | 認証済みメンバー | [profile/index.md](./profile/index.md) |
 | `/roles` | ロール確認・マニフェスト管理 | メンバー / 管理者 | [roles/index.md](./roles/index.md)<br>・[一般メンバー表示](./roles/member-view.md)<br>・[管理者表示](./roles/admin-view.md) |
 | `/members` | 会員管理・入会費照合 | 管理者 | [members/index.md](./members/index.md) |
+| `/members/year-end` | 進級・卒業の確認 | 管理者 | [members/year-end/index.md](./members/year-end/index.md) |
 | `/join` | 入会案内トップ | 入会希望者 | [join/index.md](./join/index.md) |
 | `/join/form` | 仮入会フォーム区分選択 | 入会希望者 | [join/form/index.md](./join/form/index.md) |
 | `├─ /aoyama-student` | 青学在学生向け仮入会 | 在学生 | [join/form/aoyama-student/index.md](./join/form/aoyama-student/index.md) |
@@ -37,6 +38,7 @@
 ├─ /profile : メンバー向けプロフィール編集ページ。未認証時はログインへ
 ├─ /roles : ロール管理ページ。member は自分の権限、admin は編集画面
 ├─ /members : 仮入会者一覧と入会費清算の管理ページ（管理者限定）
+│   └─ /members/year-end : 進級・卒業の確認（管理者限定）
 └─ /join : 入会案内の起点ページ。仮入会、本入会、問い合わせへ分岐
 	├─ /join/form : 入会区分の選択ページ。在学生・入学見込み・その他を案内
 	│  ├─ /join/form/aoyama-student : 在学生向け仮入会フォーム。学生番号からメール補完
