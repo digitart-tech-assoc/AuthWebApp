@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { discordName, exportTargetsOf, filterMembers, fiscalYear, formatDate, formTypeLabel, memberName, NO_FILTERS, paginate, sortByNewest, toCsv } from "./memberList.ts";
+import { discordName, exportTargetsOf, filterMembers, fiscalYear, formatDate, formTypeLabel, memberName, NO_FILTERS, paginate, searchMembers, sortByNewest, toCsv } from "./memberList.ts";
 
 const member = (discord_id, discord_username, discord_display_name, is_paid, assigned_at = null, extra = {}) => ({
   discord_id,
@@ -36,18 +36,26 @@ const members = [
 ];
 const ids = (list) => list.map((m) => m.discord_id);
 
-test("表示名・ユーザー名の部分一致で絞り込む", () => {
-  assert.deepEqual(ids(filter(members, { query: "SAMPLE", payment: "all" })), ["1001", "1002"]);
-  assert.deepEqual(ids(filter(members, { query: "見本", payment: "all" })), ["1001"]);
-  assert.deepEqual(ids(filter(members, { query: " two ", payment: "all" })), ["1002"]);
-  assert.deepEqual(ids(filter(members, { query: "該当なし", payment: "all" })), []);
+test("学生番号・氏名・Discord 名の部分一致で探し、全角や空白の違いは無視する", () => {
+  const list = [...members, student];
+  const search = (query) => ids(searchMembers(list, query));
+  assert.deepEqual(search("125001"), ["4001"]);
+  assert.deepEqual(search("１ａ１２５"), ["4001"]);
+  assert.deepEqual(search("見本四"), ["4001"]);
+  assert.deepEqual(search("見本　一"), ["1001"]);
+  assert.deepEqual(search(" TWO "), ["1002"]);
+  assert.deepEqual(search("該当なし"), []);
+  assert.deepEqual(search(" "), []);
 });
 
-test("入会費の状態で絞り込み、検索語と組み合わせられる", () => {
-  assert.deepEqual(ids(filter(members, { query: "", payment: "all" })), ["1001", "1002", "2003"]);
-  assert.deepEqual(ids(filter(members, { query: "", payment: "paid" })), ["1001"]);
-  assert.deepEqual(ids(filter(members, { query: "", payment: "unpaid" })), ["1002", "2003"]);
-  assert.deepEqual(ids(filter(members, { query: "sample", payment: "unpaid" })), ["1002"]);
+test("検索結果は、未払いの人を先に出す", () => {
+  assert.deepEqual(ids(searchMembers([...members, student], "sample")), ["1002", "1001", "4001"]);
+});
+
+test("入会費の状態で絞り込む", () => {
+  assert.deepEqual(ids(filter(members, { payment: "all" })), ["1001", "1002", "2003"]);
+  assert.deepEqual(ids(filter(members, { payment: "paid" })), ["1001"]);
+  assert.deepEqual(ids(filter(members, { payment: "unpaid" })), ["1002", "2003"]);
 });
 
 test("区分と本入会の状態で絞り込む", () => {
@@ -105,7 +113,7 @@ test("書き出すのは選択した人で、選択がなければ絞り込ん�
 
 test("選択した人が清算で絞り込みから外れても、残りの全員を書き出さない", () => {
   const settled = members.map((m) => (m.discord_id === "1002" ? { ...m, is_paid: true } : m));
-  const unpaid = filter(settled, { query: "", payment: "unpaid" });
+  const unpaid = filter(settled, { payment: "unpaid" });
   assert.deepEqual(ids(unpaid), ["2003"]);
   assert.deepEqual(ids(exportTargetsOf(unpaid, new Set(["1002"]))), []);
 });
