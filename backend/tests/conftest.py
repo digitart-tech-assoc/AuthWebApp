@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import pytest
 
-from app.api.v1 import contact, join, roles, student
+from app.api.v1 import contact, join, roles, student, sub_accounts
 
 
 @pytest.fixture(autouse=True)
@@ -18,6 +18,7 @@ def reset_rate_limiters():
 		student._otp_send_limiter, join._request_limiter, join._relaxed_request_limiter, contact._contact_limiter,
 		roles._self_create_limiter, student._otp_verify_limiter,
 		join._verify_limiter, join._relaxed_verify_limiter, join._verify_per_request_limiter,
+		sub_accounts._invite_limiter,
 	]
 	for limiter in limiters:
 		limiter.reset()
