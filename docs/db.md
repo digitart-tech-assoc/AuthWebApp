@@ -412,7 +412,10 @@ CREATE TABLE year_end_rounds (
   fiscal_year SMALLINT PRIMARY KEY,  -- 終わる年度（2027 年 3 月に行うなら 2026）
   closes_on   DATE NOT NULL,         -- 回答の締め切りの日（日本時間のその日の終わりまで）
   started_by  TEXT,                  -- 始めた admin の Discord ID（ない場合は Supabase のユーザー ID）
-  started_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+  started_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  notice_message_id   TEXT,          -- 投稿したお知らせのメッセージ ID（未投稿なら NULL）
+  question_message_id TEXT,          -- 投稿した回答ボタンのメッセージ ID（未投稿なら NULL）
+  posting_at          TIMESTAMPTZ    -- 投稿中の印。同時の投稿を防ぐ
 );
 ```
 

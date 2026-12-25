@@ -101,6 +101,11 @@ class YearEndError(Exception):
 		"not_in_season": "確認を始められるのは 2 月と 3 月だけです",
 		"invalid_closing_date": "締め切りは、今日から 4 月 30 日までの日付にしてください",
 		"already_started": "この年度の確認は、すでに始まっています",
+		"discord_not_configured": "Discord への投稿に必要な設定が足りません",
+		"not_started": "この年度の確認は、まだ始まっていません",
+		"already_posting": "Discord に投稿しています。しばらく待ってから、もう一度お試しください",
+		"closed": "回答の受付は終了しています",
+		"not_target": "回答の対象ではありません",
 	}
 
 	def __init__(self, code: str) -> None:

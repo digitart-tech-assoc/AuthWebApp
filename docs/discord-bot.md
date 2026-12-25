@@ -31,7 +31,12 @@ discord.py (Python 3.11+) をベースに、FastAPI による内部受信用 HTT
      | `sub_user`（登録済みのサブアカウント。手作業で sub垢 を付けた人の再参加を含む） | `SUB_USER_ROLE_IDS`。pre-member ロールは付けない |
      | `member`（再参加した会員） | `MEMBER_ROLE_IDS`。pre-member ロールは付けない。会員種別以外のロール（自分で付けたロールなど）は次の push で、割当に合わせて付く |
      | 確認できない（Backend のエラー・タイムアウトなど） | `PRE_MEMBER_ROLE_ID` |
-5. **制約・例外処理**:
+5. **進級・卒業の確認の回答ボタン (`on_interaction`)**:
+   - ボタンの投稿は Backend が行う（[api/v1/year-end.md](./api/v1/year-end.md)）。Bot は、`custom_id` が `year_end:<年度>:<回答>` のボタンだけを処理する（`app/year_end.py`）。
+   - 押した人の Discord ID と回答を `POST /api/v1/year-end/internal/answer` に送り、結果を本人にだけ見える返信で伝える。対象者かどうかと締め切りは Backend が判断する。
+   - 必要な情報はすべて `custom_id` に入っているため、Bot を再起動しても、起動前に投稿したボタンを使える。
+   - お知らせと回答ボタンのロールへのメンションで通知を届けるには、投稿先のチャンネルで Bot に「メッセージを送信」と「@everyone、@here、全てのロールにメンション」の権限が必要（後者は、対象のロールの「このロールに対して@mentionを許可する」がオンなら不要）。
+6. **制約・例外処理**:
    - Bot 自身の最上位ロールより上位のロールは Discord の仕様上操作不可。
    - レート制限（HTTP 429）や Discord API エラー時は適切にハンドリングし、サマリーにエラー詳細を記録。
 

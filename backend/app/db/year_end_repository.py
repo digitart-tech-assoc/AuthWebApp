@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Literal
 
 from app.core.exceptions import YearEndError
-from app.core.year_end import classify, is_open
+from app.core.year_end import KIND_GRADUATING, classify, is_open
 from app.db.connection import _connect, _log_db_access
 
 
@@ -64,7 +64,13 @@ def get_overview(fiscal_year: int) -> dict[str, Any]:
 	_log_db_access("get_year_end_overview", {"fiscal_year": fiscal_year})
 	with _connect() as conn:
 		with conn.cursor() as cur:
-			cur.execute("SELECT closes_on, started_at FROM year_end_rounds WHERE fiscal_year = %s", (fiscal_year,))
+			cur.execute(
+				"""
+				SELECT closes_on, started_at, notice_message_id IS NOT NULL AND question_message_id IS NOT NULL
+				FROM year_end_rounds WHERE fiscal_year = %s
+				""",
+				(fiscal_year,),
+			)
 			round_row = cur.fetchone()
 			cur.execute(
 				"SELECT fiscal_year FROM year_end_rounds UNION SELECT fiscal_year FROM year_end_responses ORDER BY 1 DESC"
@@ -92,6 +98,7 @@ def get_overview(fiscal_year: int) -> dict[str, Any]:
 			"closes_on": _isoformat(round_row[0]),
 			"started_at": _isoformat(round_row[1]),
 			"is_open": is_open(round_row[0]),
+			"posted": round_row[2],
 		},
 		"members": [
 			{
@@ -110,3 +117,73 @@ def get_overview(fiscal_year: int) -> dict[str, Any]:
 			for row in rows
 		],
 	}
+
+
+def claim_posting(fiscal_year: int) -> dict[str, Any]:
+	"""Discord への投稿を始める印を付け、締め切りと投稿済みのメッセージを返す。
+
+	同時に 2 つの処理が投稿しないよう、印が付いている間は YearEndError にする。
+	処理が途中で落ちて印が残った場合に備え、5 分たった印は無視する。
+	"""
+	_log_db_access("claim_posting", {"fiscal_year": fiscal_year})
+	with _connect() as conn:
+		with conn.cursor() as cur:
+			cur.execute(
+				"""
+				UPDATE year_end_rounds SET posting_at = now()
+				WHERE fiscal_year = %s AND (posting_at IS NULL OR posting_at < now() - interval '5 minutes')
+				RETURNING closes_on, notice_message_id, question_message_id
+				""",
+				(fiscal_year,),
+			)
+			row = cur.fetchone()
+			if row is None:
+				cur.execute("SELECT 1 FROM year_end_rounds WHERE fiscal_year = %s", (fiscal_year,))
+				raise YearEndError("not_started" if cur.fetchone() is None else "already_posting")
+			if not is_open(row[0]):
+				raise YearEndError("closed")
+			conn.commit()
+	return {"closes_on": row[0], "notice_message_id": row[1], "question_message_id": row[2]}
+
+
+def save_posted(fiscal_year: int, message: Literal["notice", "question"], message_id: str) -> None:
+	"""投稿したメッセージの ID を保存する。"""
+	column = {"notice": "notice_message_id", "question": "question_message_id"}[message]
+	with _connect() as conn:
+		with conn.cursor() as cur:
+			cur.execute(f"UPDATE year_end_rounds SET {column} = %s WHERE fiscal_year = %s", (message_id, fiscal_year))
+			conn.commit()
+
+
+def release_posting(fiscal_year: int) -> None:
+	"""claim_posting で付けた印を外す。"""
+	with _connect() as conn:
+		with conn.cursor() as cur:
+			cur.execute("UPDATE year_end_rounds SET posting_at = NULL WHERE fiscal_year = %s", (fiscal_year,))
+			conn.commit()
+
+
+def save_button_answer(fiscal_year: int, discord_id: str, answer: str) -> None:
+	"""卒業の対象者がボタンで選んだ回答を保存する。締め切りまでは上書きできる。
+
+	対象者でない人（確認の途中で会員でなくなった人を含む）と、締め切りの後の回答は YearEndError にする。
+	"""
+	_log_db_access("save_button_answer", {"fiscal_year": fiscal_year})
+	with _connect() as conn:
+		with conn.cursor() as cur:
+			cur.execute("SELECT closes_on FROM year_end_rounds WHERE fiscal_year = %s", (fiscal_year,))
+			row = cur.fetchone()
+			if row is None or not is_open(row[0]):
+				raise YearEndError("closed")
+			cur.execute(
+				"""
+				UPDATE year_end_responses r SET answer = %s, after_leaving = NULL, answered_at = now()
+				WHERE r.fiscal_year = %s AND r.discord_id = %s AND r.kind = %s
+				  AND EXISTS (SELECT 1 FROM user_memberships m
+				              WHERE m.discord_id = r.discord_id AND m.membership_type = 'member')
+				""",
+				(answer, fiscal_year, discord_id, KIND_GRADUATING),
+			)
+			if cur.rowcount == 0:
+				raise YearEndError("not_target")
+			conn.commit()

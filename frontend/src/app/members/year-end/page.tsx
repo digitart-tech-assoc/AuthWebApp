@@ -9,6 +9,7 @@ import { getYearEndOverview, type YearEndOverview } from "@/actions/yearEnd"
 import { inputClass } from "@/components/forms/FormField"
 import { alertError, alertNeutral, textLink } from "@/components/site/siteStyles"
 import { formatDate } from "../_components/memberList"
+import PostRetry from "./_components/PostRetry"
 import StartPanel from "./_components/StartPanel"
 import { ANSWER_LABELS, answerLabel, countYearEnd, filterYearEnd, gradeLabel, KIND_LABELS, membershipLabel, type YearEndFilters } from "./_components/yearEndList"
 
@@ -81,6 +82,8 @@ export default function YearEndPage() {
               : `${overview.fiscal_year}年度の確認は始めていません。始められるのは、年度末の 2 月と 3 月です。`}
           </p>
         )}
+
+        {overview?.round?.is_open && !overview.round.posted && <PostRetry onPosted={() => load(overview.fiscal_year)} />}
 
         <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-slate-200 bg-slate-200 lg:grid-cols-4">
           {(

@@ -37,6 +37,7 @@ export default function StartPanel({ fiscalYear, onStarted }: { fiscalYear: numb
       </h2>
       <p className="text-sm leading-relaxed text-slate-700">
         始めたときの会員全員を対象者として保存し、締め切りの日まで回答を受け付けます。
+        同時に、全体へのお知らせと、卒業の対象者への回答ボタンを Discord に投稿します。
       </p>
       <form
         className="flex flex-col gap-4 sm:flex-row sm:items-end"
@@ -70,7 +71,7 @@ export default function StartPanel({ fiscalYear, onStarted }: { fiscalYear: numb
               {fiscalYear}年度の確認を始めますか？
             </h2>
             <p className="text-sm leading-relaxed text-slate-700">
-              締め切りは {closesOn} です。始められるのは年度に 1 回だけで、始めた後は対象者と締め切りを変えられません。
+              締め切りは {closesOn} です。会員全員に通知が届きます。始められるのは年度に 1 回だけで、始めた後は対象者と締め切りを変えられません。
             </p>
             {error && (
               <div role="alert" className={alertError}>

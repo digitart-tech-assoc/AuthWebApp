@@ -654,6 +654,8 @@ async def send_message_to_channel(
 	*,
 	silent: bool = False,
 	mention_role_ids: list[str] | None = None,
+	components: list[dict] | None = None,
+	nonce: str | None = None,
 ) -> dict:
 	"""チャンネルにメッセージを送信する
 
@@ -665,6 +667,8 @@ async def send_message_to_channel(
 		client: 使い回す httpx.AsyncClient（省略時はこの呼び出しの間だけ生成する）
 		silent: True なら @silent と同じ扱いで送信する（プッシュ・デスクトップ通知を出さない）
 		mention_role_ids: 指定すると、本文のメンションのうち、これらのロールだけを有効にする
+		components: ボタンなど（Discord の Message Components 形式）
+		nonce: 25 文字以内。同じ値で短時間に送り直しても、Discord は新しく投稿しない（enforce_nonce）
 
 	Returns:
 		送信されたメッセージのペイロード
@@ -684,6 +688,11 @@ async def send_message_to_channel(
 		payload["flags"] = MESSAGE_FLAG_SUPPRESS_NOTIFICATIONS
 	if mention_role_ids is not None:
 		payload["allowed_mentions"] = {"parse": [], "roles": mention_role_ids}
+	if components:
+		payload["components"] = components
+	if nonce is not None:
+		payload["nonce"] = nonce
+		payload["enforce_nonce"] = True
 
 	async with _client_scope(client, DISCORD_API_TIMEOUT) as client:
 		response = await _request(client, "POST", url, headers=_headers(token), json=payload)

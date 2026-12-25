@@ -71,6 +71,17 @@ def grade_role_key(student_number: str, grade: int | None) -> str | None:
 	return None if grade is None or prefix is None else f"{prefix}{grade}"
 
 
+def grade_only_role_ids(keys: frozenset[str]) -> list[str]:
+	"""keys の学年だけに付くロールを返す。ほかの学年にも付くロール（院生など）は除く。
+
+	付くロールがない学年が 1 つでもあれば、空のリストを返す（その学年にだけ知らせ損ねないため）。
+	"""
+	role_map = _load_role_map(GRADE_ROLE_IDS_ENV)
+	shared = {role_id for key, role_ids in role_map.items() if key not in keys for role_id in role_ids}
+	own = [set(role_map.get(key, ())) - shared for key in sorted(keys)]
+	return sorted(set().union(*own)) if all(own) else []
+
+
 def grade_role_plan(student_number: str, grade: int | None, *, is_obog: bool = False) -> RolePlan | None:
 	"""学年のロールの付け外しを返す。OB/OG では、すべて外す。
 

@@ -26,6 +26,8 @@ services:
       CONTACT_CHANNEL_ID: ${CONTACT_CHANNEL_ID:-1333116246006431816}
       # 新規ロールの作成の通知先（未設定なら通知しない）
       ROLE_NOTIFY_CHANNEL_ID: ${ROLE_NOTIFY_CHANNEL_ID:-}
+      # 進級・卒業の確認の投稿先（未設定なら確認を始められない）
+      YEAR_END_CHANNEL_ID: ${YEAR_END_CHANNEL_ID:-}
       DATABASE_URL: ${DATABASE_URL}
       # クライアント側コネクションプール設定（空文字だと起動時に数値変換で失敗するため既定値を指定）
       DB_POOL_SIZE: ${DB_POOL_SIZE:-5}

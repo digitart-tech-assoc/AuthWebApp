@@ -14,6 +14,7 @@ from fastapi import FastAPI
 
 from app.shared_secret import validate_shared_secret
 from app.web.internal_api import router as internal_router
+from app.year_end import handle_year_end_button
 
 
 logging.basicConfig(level=logging.INFO)
@@ -84,6 +85,12 @@ async def on_member_join(member: discord.Member) -> None:
 
 	except Exception as e:
 		logger.error(f"Failed to process member join for {member.id}: {e}")
+
+
+@bot.event
+async def on_interaction(interaction: discord.Interaction) -> None:
+	# custom_id だけで判断するため、Bot の再起動後も、起動前に投稿したボタンを処理できる
+	await handle_year_end_button(interaction)
 
 
 async def _assign_roles(member: discord.Member, configured_ids: str, label: str) -> None:
