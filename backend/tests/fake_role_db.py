@@ -270,7 +270,7 @@ class FakeCursor:
 			self._rows = [(1,)] if params[0] in db.paid_invitations else []
 		elif q.startswith("SELECT verified, email_aoyama FROM otp_records WHERE discord_id = %s"):
 			self._rows = [db.otp_records[params[0]]] if params[0] in db.otp_records else []
-		elif q.startswith("SELECT id, student_number, grade, department FROM student_profiles WHERE discord_id = %s"):
+		elif q.startswith("SELECT id, student_number, grade, department FROM student_profiles WHERE discord_id = %s FOR UPDATE"):
 			profile_id = db.student_profiles.get(params[0])
 			self._rows = [(profile_id, "", None, "")] if profile_id is not None else []
 		elif q.startswith("INSERT INTO student_profiles"):
