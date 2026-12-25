@@ -28,6 +28,39 @@ def classify(student_number: str | None, grade: int | None) -> str:
 	return KIND_CONTINUING if grade < max_grade(student_number) else KIND_REVIEW
 
 
+# 一括反映（#358）で、その人に行うこと
+ACTION_OBOG = "obog"  # 会員をやめ、OB/OG にする
+ACTION_GRADE_UP = "grade_up"  # 学年を 1 つ上げる
+ACTION_KEEP = "keep"  # 変えない
+ACTION_MANUAL = "manual"  # 自動では変えず、管理者が確認する
+ACTION_APPLIED = "applied"  # 反映済み
+
+
+def decide_action(
+	*,
+	kind: str | None,
+	answer: str | None,
+	student_number: str | None,
+	grade_before: int | None,
+	grade: int | None,
+	is_applied: bool,
+) -> str:
+	"""会員 1 人について、一括反映で行うことを決める（#353 の表）。"""
+	if is_applied:
+		return ACTION_APPLIED
+	if answer == "graduate":
+		return ACTION_OBOG
+	if answer in ("graduate_school", "stay"):
+		return ACTION_KEEP
+	if answer is not None or kind != KIND_CONTINUING:
+		return ACTION_MANUAL
+	if grade != grade_before:
+		# 確認を始めた後に、本人が学年を変えている。二重に上げないよう、そのままにする
+		return ACTION_KEEP
+	# 学生番号を変えて課程が変わった人などは、上の学年がないことがある
+	return ACTION_GRADE_UP if grade is not None and grade < max_grade(student_number or "") else ACTION_MANUAL
+
+
 def startable_year(now: datetime | None = None) -> int | None:
 	"""今、確認を始められる年度。期間の外なら None"""
 	current = (now or datetime.now(JST)).astimezone(JST)

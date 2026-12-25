@@ -10,6 +10,8 @@ const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8000";
 export type YearEndKind = "graduating" | "continuing" | "review";
 export type YearEndAnswer = "graduate" | "graduate_school" | "stay" | "leave" | "other";
 
+export type YearEndAction = "obog" | "grade_up" | "keep" | "manual" | "applied";
+
 export interface YearEndMember {
 	discord_id: string;
 	name: string | null;
@@ -25,6 +27,8 @@ export interface YearEndMember {
 	after_leaving: "obog" | "withdraw" | null;
 	answered_at: string | null;
 	membership_types: string[];
+	/** 一括反映で行うこと。反映の対象にならない人（会員でなくなった人）は null */
+	action: YearEndAction | null;
 }
 
 export interface YearEndOverview {
@@ -33,6 +37,8 @@ export interface YearEndOverview {
 	can_start: boolean;
 	round: { closes_on: string; started_at: string; is_open: boolean; posted: boolean } | null;
 	members: YearEndMember[];
+	/** 反映する内容を表す値。確認した内容から変わっていないかを Backend が確かめる */
+	plan_token: string;
 }
 
 /** 失敗したときの code は Backend のエラーの種類（分からないときは null） */
@@ -123,4 +129,9 @@ export async function getPendingLeaves(): Promise<{ fiscal_year: number; count: 
 	} catch {
 		return [];
 	}
+}
+
+/** 締め切った確認の回答を一括で反映する */
+export async function applyYearEnd(fiscalYear: number, planToken: string): Promise<YearEndResult> {
+	return sendYearEnd("POST", "apply", { fiscal_year: fiscalYear, plan_token: planToken });
 }

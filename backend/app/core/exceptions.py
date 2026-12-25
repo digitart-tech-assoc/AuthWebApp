@@ -107,6 +107,9 @@ class YearEndError(Exception):
 		"closed": "回答の受付は終了しています",
 		"not_target": "回答の対象ではありません",
 		"not_member": "届け出を出せるのは会員だけです",
+		"still_open": "締め切りの前は反映できません",
+		"plan_changed": "確認した後に、反映する内容が変わりました",
+		"obog_role_not_configured": "OB/OG のロールが設定されていないため、反映できません",
 	}
 
 	def __init__(self, code: str) -> None:
