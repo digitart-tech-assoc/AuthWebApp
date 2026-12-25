@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import ipaddress
 import logging
 import os
+import secrets
 import traceback
 import unicodedata
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
+from app.core.auth import get_current_principal
 from app.core.config import (
+	JOIN_DISCORD_RATE_LIMIT,
+	JOIN_DISCORD_RATE_WINDOW_SECONDS,
 	JOIN_REQUEST_RATE_LIMIT,
 	JOIN_REQUEST_RATE_WINDOW_SECONDS,
 	JOIN_REQUEST_RELAXED_RATE_LIMIT,
@@ -20,12 +25,12 @@ from app.core.config import (
 	JOIN_VERIFY_RELAXED_RATE_LIMIT,
 	RATE_LIMIT_RELAXED_NETWORKS,
 )
-from app.core.errors import log_exception_without_message
+from app.core.errors import describe_exception, log_exception_without_message
 from app.core.exceptions import OTPTooManyAttemptsError, OTPVerificationBusyError
 from app.core.rate_limit import SlidingWindowRateLimiter, enforce_rate_limit, get_client_ip, is_in_networks
 from app.db import repository
 from app.services.brevo_client import BrevoClient
-from app.services.discord_client import create_channel_invite
+from app.services.discord_client import add_guild_member, create_channel_invite
 from app.services.provisional_survey import sanitize_join_metadata
 from app.utils.otp import generate_otp_code, hash_otp_code
 
@@ -41,6 +46,7 @@ _relaxed_request_limiter = SlidingWindowRateLimiter(JOIN_REQUEST_RELAXED_RATE_LI
 _verify_limiter = SlidingWindowRateLimiter(JOIN_VERIFY_RATE_LIMIT, JOIN_REQUEST_RATE_WINDOW_SECONDS)
 _relaxed_verify_limiter = SlidingWindowRateLimiter(JOIN_VERIFY_RELAXED_RATE_LIMIT, JOIN_REQUEST_RATE_WINDOW_SECONDS)
 _verify_per_request_limiter = SlidingWindowRateLimiter(JOIN_VERIFY_RATE_LIMIT, JOIN_REQUEST_RATE_WINDOW_SECONDS)
+_discord_limiter = SlidingWindowRateLimiter(JOIN_DISCORD_RATE_LIMIT, JOIN_DISCORD_RATE_WINDOW_SECONDS)
 _relaxed_networks = [ipaddress.ip_network(network) for network in RATE_LIMIT_RELAXED_NETWORKS]
 
 
@@ -74,6 +80,12 @@ class JoinVerifyRequest(BaseModel):
 	otp_code: str
 
 
+class JoinDiscordRequest(BaseModel):
+	"""「Discord で参加」のリクエスト。どちらの値もログ・DB に残さない"""
+	link_token: str = Field(min_length=1, max_length=100)
+	provider_token: str = Field(min_length=1, max_length=500)
+
+
 # ==================== Response Models ====================
 
 class JoinRequestResponse(BaseModel):
@@ -91,6 +103,19 @@ class JoinVerifyResponse(BaseModel):
 	status: str
 	message: str
 	discord_invite_url: str | None = None
+	# 「Discord で参加」で、申請と Discord アカウントを結び付けるための使い切りトークン（#347）
+	discord_link_token: str | None = None
+
+
+class JoinDiscordResponse(BaseModel):
+	"""「Discord で参加」のレスポンス"""
+	# サーバーに参加しているか。False なら招待リンクから参加してもらう（申請との結び付けは済んでいる）
+	joined: bool
+
+
+def _hash_link_token(token: str) -> str:
+	# 256 ビットの乱数で総当たりできないため、OTP と違い、検索できる SHA-256 で足りる
+	return hashlib.sha256(token.encode()).hexdigest()
 
 
 # ==================== Endpoints ====================
@@ -200,12 +225,14 @@ async def verify_otp(req: JoinVerifyRequest, request: Request) -> JoinVerifyResp
 	await enforce_rate_limit(limiter, f"ip:{client_ip}", "join verify")
 	await enforce_rate_limit(_verify_per_request_limiter, f"join_request_id:{req.join_request_id}", "join verify")
 
+	link_token = secrets.token_urlsafe(32)
 	try:
 		# OTP 検証
 		await asyncio.to_thread(
 			repository.verify_otp,
 			join_request_id=req.join_request_id,
 			code_plain=req.otp_code,
+			link_token_hash=_hash_link_token(link_token),
 		)
 	except OTPTooManyAttemptsError:
 		raise HTTPException(status_code=429, detail="Maximum OTP attempts exceeded")
@@ -254,4 +281,35 @@ async def verify_otp(req: JoinVerifyRequest, request: Request) -> JoinVerifyResp
 		status="verified",
 		message="OTP verified successfully. Discord invite sent.",
 		discord_invite_url=discord_invite_url,
+		discord_link_token=link_token,
 	)
+
+
+@router.post("/discord", response_model=JoinDiscordResponse)
+async def join_with_discord(
+	req: JoinDiscordRequest,
+	principal: dict = Depends(get_current_principal),
+) -> JoinDiscordResponse:
+	"""仮入会の申請に Discord アカウントを結び付け、サーバーに追加する（#347）。
+
+	結び付ける Discord ID は、リクエストの値ではなく認証情報から取る。
+	先に結び付けるため、サーバーへの追加に失敗しても、招待リンクから参加すれば申請と結び付いたままになる。
+	pre-member の付与は、参加時に Bot が行う。
+	"""
+	discord_id = principal.get("discord_id")
+	if not discord_id:
+		raise HTTPException(status_code=401, detail="Discord account not linked")
+	await enforce_rate_limit(_discord_limiter, discord_id, "join discord")
+
+	if not await asyncio.to_thread(repository.link_discord_account, _hash_link_token(req.link_token), discord_id):
+		raise HTTPException(status_code=400, detail="Invalid or expired link token")
+
+	bot_token, guild_id = os.getenv("DISCORD_TOKEN"), os.getenv("DISCORD_GUILD_ID")
+	if not bot_token or not guild_id:
+		return JoinDiscordResponse(joined=False)
+	try:
+		await add_guild_member(guild_id, discord_id, req.provider_token, bot_token)
+	except Exception as exc:
+		logger.warning("Failed to add an applicant to the server (%s)", describe_exception(exc))
+		return JoinDiscordResponse(joined=False)
+	return JoinDiscordResponse(joined=True)

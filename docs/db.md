@@ -300,15 +300,23 @@ CREATE TABLE join_requests (
   status TEXT NOT NULL DEFAULT 'pending', -- pending, verified, completed, failed
   metadata JSON,                     -- フォーム固有の追加項目
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  discord_id TEXT,                   -- 結び付いた Discord アカウント（#347）
+  discord_linked_at TIMESTAMPTZ,
+  link_token_hash TEXT UNIQUE,       -- 結び付け用の使い切りトークンのハッシュ
+  link_token_expires_at TIMESTAMPTZ
 );
 
 CREATE INDEX idx_join_requests_email ON join_requests (email);
 CREATE INDEX idx_join_requests_status ON join_requests (status);
+CREATE INDEX idx_join_requests_discord_id ON join_requests (discord_id) WHERE discord_id IS NOT NULL;
 ```
 
 * `status`: 申請時は `pending`。OTP の認証に成功すると `verified` にする。
 * `metadata.pending_application`: 認証済みの申請に同じメールアドレスから再申請があったとき、認証されるまで新しい申請内容（`{name, form_type, metadata}`）を置いておく。認証に成功すると反映して消す（[join.md](api/v1/join.md#同じメールアドレスからの再申請)）。
+
+* `discord_id`: 「Discord で参加」で認可した人の Discord ID。招待リンクから参加した人と、#347 より前の申請は `NULL`。1 つの Discord アカウントが、メールアドレスの違う複数の申請に結び付くことがある。
+* `link_token_hash`: 認証に成功した人に渡すトークンの SHA-256。期限は 15 分で、使うと `NULL` に戻す（[join.md](api/v1/join.md#post-apiv1joindiscord)）。
 
 ### `otp_codes`
 `join_requests` に紐づくメール認証用のワンタイムパスワード（OTP）。

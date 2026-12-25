@@ -156,6 +156,7 @@ OTP コード検証・仮入会完了
 {
   "status": "verified",
   "message": "メール認証が完了しました。以下のリンクからDiscordサーバーに参加してください。",
+  "discord_link_token": "<結び付け用のトークン>",
   "discord_invite_url": "https://discord.gg/xxxxxx"
 }
 ```
