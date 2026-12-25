@@ -198,11 +198,36 @@ CREATE TABLE user_memberships (
   assigned_by TEXT,
   assigned_at TIMESTAMPTZ DEFAULT now(),
   created_at TIMESTAMPTZ DEFAULT now(),
-  PRIMARY KEY (discord_id, membership_type)
+  owner_discord_id TEXT, -- 本アカウントの Discord ID（#340）
+  PRIMARY KEY (discord_id, membership_type),
+  CONSTRAINT user_memberships_owner_check
+    CHECK (owner_discord_id IS NULL OR (membership_type = 'sub_user' AND owner_discord_id <> discord_id))
 );
 
 CREATE INDEX idx_user_memberships_discord_id ON user_memberships (discord_id);
 CREATE INDEX idx_user_memberships_membership_type ON user_memberships (membership_type);
+CREATE INDEX idx_user_memberships_owner_discord_id ON user_memberships (owner_discord_id)
+  WHERE owner_discord_id IS NOT NULL;
+```
+
+`owner_discord_id` は、サブアカウント側の `sub_user` の行にだけ入れます。1 つの本アカウントに複数のサブアカウントを紐づけられます。手作業で sub垢 を付けた人は `NULL` です（本アカウントが分からないため）。
+
+### `sub_account_invites`
+サブアカウントの招待リンク（Alembic `0011_sub_account_invites`、#339）。リンクのトークンそのものは保存せず、ハッシュだけを保存します。
+
+```sql
+CREATE TABLE sub_account_invites (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::TEXT,
+  token_hash TEXT UNIQUE NOT NULL,
+  issuer_discord_id TEXT NOT NULL,   -- 招待を発行した本アカウント
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at TIMESTAMPTZ,               -- NULL なら未使用
+  used_by_discord_id TEXT,           -- 登録したサブアカウント
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT sub_account_invites_used_check CHECK ((used_at IS NULL) = (used_by_discord_id IS NULL))
+);
+
+CREATE INDEX idx_sub_account_invites_issuer ON sub_account_invites (issuer_discord_id);
 ```
 
 ### `v_users_with_app_role`（VIEW）
