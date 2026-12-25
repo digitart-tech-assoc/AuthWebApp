@@ -9,6 +9,7 @@ from app.api.v1 import join as join_api
 from app.api.v1 import student as student_api
 from app.api.v1 import survey as survey_api
 from app.db.student_repository import OTPVerificationResult, PromotionResult
+from app.services import discord_client
 from app.services.member_survey import ANSWER_KEYS
 from tests.request_factory import TEST_AUDIT, make_request
 
@@ -123,7 +124,7 @@ async def test_join_verify_offloads_join_request_lookup(monkeypatch, recorder):
 	monkeypatch.setenv("DISCORD_TOKEN", "dummy-token")
 	monkeypatch.setenv("DISCORD_INVITE_CHANNEL_ID", "dummy-channel")
 	monkeypatch.setattr(join_api.repository, "verify_otp", recorder.fake("verify_otp"))
-	monkeypatch.setattr(join_api, "create_channel_invite", fake_create_channel_invite)
+	monkeypatch.setattr(discord_client, "create_channel_invite", fake_create_channel_invite)
 	monkeypatch.setattr(
 		join_api.repository,
 		"get_join_request",

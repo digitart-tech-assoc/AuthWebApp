@@ -34,6 +34,72 @@
 
 ---
 
+## POST `/api/v1/sub-accounts/invites/preview`
+
+招待の確認画面に出す情報を返します。何も変更しません。
+
+* **認可レベル**: `Authenticated`（Discord 連携済み）。サブアカウントにする Discord アカウントでログインして呼びます。
+* **レート制限**: `accept` と合わせて、discord_id ごとに 20 回 / 10 分（`SUB_ACCOUNT_INVITE_USE_RATE_LIMIT`）
+* **リクエストボディ**: `{"token": "<招待トークン>"}`（アクセスログに残らないよう、URL には入れません）
+
+### レスポンス (200 OK)
+```json
+{
+  "issuer": {"username": "sample", "display_name": "見本"},
+  "expires_at": "2026-12-25T12:30:00+00:00",
+  "registered": false
+}
+```
+
+* `issuer` は招待した人です。名前を取得できなければ `null` になります。Discord ID は返しません。
+* `registered` は、ログイン中のアカウントがこの招待で登録済みなら `true` です。
+
+エラーは `accept` と同じです。
+
+---
+
+## POST `/api/v1/sub-accounts/invites/accept`
+
+ログイン中のアカウントを、招待した人のサブアカウントとして登録します。
+
+* **認可レベル・レート制限・リクエストボディ**: `preview` と同じ
+
+次の変更を 1 つのトランザクションで行い、監査ログ（`operation = 'sub_account_register'`）に記録します。
+
+1. `sub_user` の行（`owner_discord_id` は招待した人）と、sub垢 ロールの割当を追加する
+2. `pre_member` の行と、pre-member ロールの割当を外す
+3. 招待を使用済みにする
+
+保存した後、サーバーに参加済みなら Discord のロールを更新し、未参加なら Discord の招待 URL を作ります。Discord の処理に失敗しても、登録は取り消しません。同じ人がもう一度呼ぶと、登録は変えずに Discord の処理だけをやり直します。
+
+### レスポンス (200 OK)
+```json
+{
+  "registered": true,
+  "in_server": false,
+  "roles_synced": false,
+  "discord_invite_url": "https://discord.gg/xxxx"
+}
+```
+
+* `in_server`: サーバーに参加しているか。確認できなければ `null`
+* `roles_synced`: 参加済みの人のロールを更新できたか
+* `discord_invite_url`: 未参加の人への招待（1 回限り・1 週間有効）。作れなければ `null`
+
+### エラー
+| ステータス | `code` | 意味 |
+|---|---|---|
+| 404 | `invite_not_found` | 招待がない（発行し直して無効になったものを含む） |
+| 409 | `invite_used` | 使用済み |
+| 410 | `invite_expired` | 期限切れ |
+| 409 | `self_invite` | 招待を発行した本人が開いた |
+| 409 | `already_member` | member・OB/OG・admin のアカウント |
+| 409 | `already_sub_account` | すでにサブアカウント |
+| 403 | `issuer_not_eligible` | 招待した人が member でも OB/OG でもなくなった |
+| 409 | `limit_reached` | 招待した人のサブアカウントの数が上限に達している |
+
+---
+
 ## GET `/api/v1/sub-accounts`
 
 自分に紐づくサブアカウントの一覧を返します。

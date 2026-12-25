@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import re
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -643,6 +644,20 @@ async def create_channel_invite(
 		response = await _request(client, "POST", url, headers=_headers(token), json=payload)
 		response.raise_for_status()
 		return response.json()
+
+
+async def create_single_use_invite_url(token: str) -> str | None:
+	"""DISCORD_INVITE_CHANNEL_ID のチャンネルへの、1 回限り・1 週間有効の招待 URL を作る。未設定・失敗なら None を返す。"""
+	channel_id = os.getenv("DISCORD_INVITE_CHANNEL_ID")
+	if not channel_id:
+		return None
+	try:
+		invite = await create_channel_invite(channel_id, token, max_uses=1, max_age_seconds=7 * 24 * 60 * 60)
+	except Exception as exc:
+		logger.warning("Failed to create Discord channel invite: %s", exc, exc_info=True)
+		return None
+	code = invite.get("code") or invite.get("id")
+	return f"https://discord.gg/{code}" if code else None
 
 
 async def send_message_to_channel(
