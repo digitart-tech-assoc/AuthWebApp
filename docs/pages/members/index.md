@@ -34,8 +34,9 @@ UI 刷新済みの画面です（[UI 設計方針](../../frontend/ui-design-poli
 | 絞り込み | 一覧の入会費（すべて・未払い・支払済み）・区分（すべて・在学生・入学見込み・不明）・本入会（すべて・未申請・完了）の選択欄。選ぶとすぐに反映し、行の選択は解除する |
 | 一覧 | 仮入会者と今年度の入会者の表（列: 選択・氏名と Discord 名・学生番号・区分・仮入会日・入会費・本入会・操作）。仮入会日（本入会を終えた人は本入会日）の新しい順に並べる。1 行目に氏名、2 行目に Discord 名を出し、申請と結び付いていない人は Discord 名だけを出す。Discord 名は表示名を優先し、なければユーザー名を出す。支払い状態は「支払済み」（緑）・「未払い」（無彩色）のバッジで示す。画面幅 `lg`（1024px）未満では区分と仮入会日、`md`（768px）未満では本入会、`sm`（640px）未満では学生番号の列を省き、「支払いを記録」を「記録」に縮める |
 | ページ送り | 表示中の件数・選択中の件数と「前へ」「次へ」。1 ページは 20 件 |
-| 会員の詳細のモーダル | 支払済みの人の氏名・学生番号・区分・Discord 名・ユーザー名・Discord ID・仮入会日（本入会を終えた人は本入会日）・入会費・本入会と「閉じる」 |
-| 支払いを記録するモーダル（`components/site/ModalFrame.tsx`） | 本人であることの確認の案内、対象のメンバー（詳細のモーダルと同じ項目）、結果の表示、メモ、「キャンセル」（副ボタン）、「支払いを記録する」（主ボタン）。枠の外を押しても閉じない |
+| 会員の詳細のモーダル | 支払済みの人の氏名・学生番号・区分・Discord 名・ユーザー名・Discord ID・仮入会日（本入会を終えた人は本入会日）・入会費・本入会、支払いの履歴（記録と取り消しの日時・管理者・メモ・理由）と「閉じる」。その支払いを記録した管理者には、本入会が済むまで「記録を取り消す」を出す（`PaidMemberModal.tsx`） |
+| 記録を取り消すモーダル | 取り消すとどうなるかの説明、対象のメンバー、取り消しの理由（必須・500 文字まで）、「戻る」（副ボタン）、「記録を取り消す」（赤枠）。枠の外を押しても閉じない |
+| 支払いを記録するモーダル（`components/site/ModalFrame.tsx`） | 本人であることの確認の案内、対象のメンバー（詳細のモーダルと同じ項目）、結果の表示、支払いの履歴（取り消した後に記録し直すときだけ）、メモ、「キャンセル」（副ボタン）、「支払いを記録する」（主ボタン）。枠の外を押しても閉じない |
 
 画面写真は [会員管理](../../manuals/members-admin.md#2-画面の見方) を参照。
 
@@ -61,6 +62,7 @@ API は `supabase_user_id`・`user_id` も返すが、管理者が判断に使�
 |--------|------|------|
 | 支払いを記録 | `is_paid === false` | 支払いを記録するモーダルを開く |
 | 詳細 | `is_paid === true` | 会員の詳細のモーダルを開く |
+| 記録を取り消す | 支払いを記録した本人で、本入会が済んでいない | 理由を入力して、支払いの記録を取り消す |
 | CSV を書き出す | 対象が 1 件以上 | 選択した人（選択がなければ、絞り込んだ一覧のすべて）の氏名・学生番号・区分・Discord 名・仮入会日・入会費・本入会を CSV で保存する |
 
 CSV は画面の中で作り、サーバーには送らない。Excel 向けに BOM を付け、`=` などで始まる値は数式にならないよう先頭に `'` を付ける。
@@ -136,23 +138,31 @@ interface PreMember {
 async function registerPaidInvitation(
   discord_id: string,
   note?: string
-): Promise<{ ok: boolean }>
+): Promise<{ ok: true } | { ok: false; code: string | null }>
 ```
 
 **パラメータ**
 - `discord_id`: 対象メンバーのDiscord ID
 - `note`（オプション）: 清算に関するメモ（例：「銀行振込済み」）
 
-**レスポンス**
-```json
-{ "ok": true | false }
+`code` が `already_recorded` のとき（ほかの管理者が先に記録していたとき）は、一覧も読み込み直す。
+
+### Server Action: cancelPaidInvitation / getPaymentHistory
+**ファイル**: `/frontend/src/actions/members.ts`
+
+```typescript
+async function cancelPaidInvitation(discordId: string, reason: string): Promise<{ ok: true } | { ok: false; code: string | null }>
+async function getPaymentHistory(discordId: string): Promise<{ can_cancel: boolean; history: PaymentHistoryItem[] } | null>
 ```
+
+履歴は、詳細または支払いを記録するモーダルを開いたときに読み込む。取り消せるかどうかは Backend が判定する（[API 仕様](../../api/v1/members.md)）。エラーの文言は `paymentMessages.ts` で `code` から決める。
 
 ## 関連DB
 
 - `user_memberships` テーブル（`pre_member` の行と、今年度の `member` の行）
 - `join_requests` テーブル（結び付いた申請の氏名・メールアドレス・区分）
 - `paid_invitations` テーブル（入会費清算・照合記録）
+- `role_audit_logs` テーブル（支払いの記録と取り消しの履歴）
 
 
 ## 備考
@@ -160,6 +170,7 @@ async function registerPaidInvitation(
 - 本ページは admin 権限推定（アクセス制御は middleware で実施）
 - 支払い済みメンバーには「支払いを記録」の代わりに「詳細」を表示する
 - 選択欄がすべて「すべて」の場合は全件を表示
+- メモと取り消しの理由の入力欄には、個人情報を書かないよう注意書きを出す。内容はログ・エラーに出さない
 - まとめて記録する機能は、対面で都度記録するため設けていない
 - モーダルのメモ入力は入会費の支払い方法などを記録するためのフリーテキスト
 

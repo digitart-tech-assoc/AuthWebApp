@@ -82,6 +82,11 @@ export function formatDate(iso: string | null): string {
   return iso ? inTokyo({ year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso)) : "";
 }
 
+/** 日本時間の日時（YYYY-MM-DD HH:mm） */
+export function formatDateTime(iso: string): string {
+  return inTokyo({ year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
+}
+
 /** 4 月始まりの年度（日本時間） */
 export function fiscalYear(date: Date): number {
   const [year, month] = formatDate(date.toISOString()).split("-").map(Number);

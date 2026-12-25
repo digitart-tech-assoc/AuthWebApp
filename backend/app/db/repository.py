@@ -62,10 +62,15 @@ from app.db.membership_repository import (
 	is_obog,
 	is_pre_member,
 	is_prospective_form_open,
-	register_paid_invitation,
 	register_pre_member,
 	remove_from_user_membership,
 	sync_member_lists,
+)
+
+from app.db.payment_repository import (
+	cancel_paid_invitation,
+	get_paid_invitation_history,
+	register_paid_invitation,
 )
 
 # 5. OTP・参加申請関連
@@ -131,6 +136,8 @@ __all__ = [
 	"get_pre_member_list_with_users",
 	"add_to_member_list",
 	"register_paid_invitation",
+	"cancel_paid_invitation",
+	"get_paid_invitation_history",
 	"create_join_request",
 	"create_otp_code",
 	"verify_otp",

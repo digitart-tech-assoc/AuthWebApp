@@ -15,6 +15,7 @@ from app.db.audit_repository import AuditContext, insert_audit_logs
 from app.db.connection import _connect, _log_db_access, retry_on_deadlock
 from app.db.guild_repository import member_roles_audit_logs, replace_role_assignments, role_assignment_audit_logs
 from app.db.membership_assignment_repository import SAVE_MANAGED_TYPES, is_member_or_sub_user, lock_memberships
+from app.db.payment_repository import payment_recorded_log
 
 logger = logging.getLogger(__name__)
 
@@ -670,7 +671,7 @@ def add_to_member_list(
 	同じトランザクションで、ロールの割当も種別に合わせる（#251）。
 	sub_user の行または sub垢 の割当がある人は、member と sub垢 の両方を持つことになるため ValueError を送出する。
 	member ロール（MEMBER_ROLE_IDS）の割当を追加し、pre-member ロール（PRE_MEMBER_ROLE_ID）の割当を外す。
-	audit を渡すと、実際に変えた割当を監査ログに記録する。Discord への反映は次の push で行う。
+	audit を渡すと、実際に変えた割当と、新しく作った支払い記録（#349）を監査ログに記録する。Discord への反映は次の push で行う。
 
 	トランザクションの最初に lock_memberships を取り、sub垢 の確認から書き込みまでを、種別を変えるほかの経路と直列化する。
 	デッドロックで失敗した場合は、1 回だけ呼び直す（retry_on_deadlock。#264）。
@@ -742,6 +743,7 @@ def add_to_member_list(
 					""",
 					(discord_id, note, assigned_by)
 				)
+				insert_audit_logs(cur, audit, [payment_recorded_log(discord_id, note)])
 			
 			# Remove from pre_member membership if present
 			cur.execute(
@@ -775,46 +777,4 @@ def add_to_member_list(
 				"discord_id": discord_id,
 				"added_to_member_list": True,
 				"created_at": result[0].isoformat() if result and result[0] else None
-			}
-
-
-def register_paid_invitation(
-	discord_id: str,
-	note: str | None = None,
-	assigned_by: str | None = None,
-) -> dict[str, Any]:
-	"""入会費支払い済みユーザーを paid_invitations に登録。
-	
-	Args:
-		discord_id: Discord user ID
-		note: Payment method or note
-		assigned_by: admin's discord_id or user_id
-		
-	Returns:
-		{"discord_id": "...", "created": True/False}
-	"""
-	# assigned_by が None の場合はデフォルト値を使用
-	final_assigned_by = assigned_by or "unknown"
-	# 対象者・登録者の Discord ID はログに出さない
-	_log_db_access("register_paid_invitation", {"note": note})
-
-	with _connect() as conn:
-		with conn.cursor() as cur:
-			cur.execute(
-				"""
-				INSERT INTO paid_invitations (discord_id, note, assigned_by)
-				VALUES (%s, %s, %s)
-				ON CONFLICT (discord_id) DO UPDATE SET note = EXCLUDED.note, assigned_by = EXCLUDED.assigned_by, assigned_at = now()
-				RETURNING id, created_at, assigned_at
-				""",
-				(discord_id, note, final_assigned_by)
-			)
-			result = cur.fetchone()
-			conn.commit()
-			
-			return {
-				"discord_id": discord_id,
-				"created": True,
-				"assigned_at": result[2].isoformat() if result[2] else None,
-				"assigned_by": final_assigned_by
 			}

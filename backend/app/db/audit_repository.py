@@ -32,6 +32,8 @@ OP_SELF_CREATE = "self_create"
 OP_STUDENT_PROFILE = "student_profile"
 OP_PRE_MEMBER_REGISTER = "pre_member_register"
 OP_MEMBER_ADD = "member_add"
+OP_PAYMENT_RECORD = "payment_record"
+OP_PAYMENT_CANCEL = "payment_cancel"
 OP_MEMBERS_SYNC = "members_sync"
 OP_MEMBERSHIP_BACKFILL = "membership_backfill"
 
@@ -45,6 +47,7 @@ TARGET_ROLE = "role"
 TARGET_ROLE_ASSIGNMENT = "role_assignment"
 TARGET_MEMBER_ROLES = "member_roles"
 TARGET_MEMBERSHIP = "membership"
+TARGET_PAID_INVITATION = "paid_invitation"
 
 # action
 ACTION_CREATE = "create"

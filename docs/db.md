@@ -53,7 +53,7 @@ CREATE TABLE role_member_assignments (
 
 ### `role_audit_logs`
 ロール定義・割り当ての変更履歴（監査ログ）。DB への変更と、Backend が Discord に加えた変更の両方を記録します（Alembic `0007_add_role_audit_logs`）。
-保存するのは ID（Supabase UUID / Discord ID）とロール定義だけで、メンバーの名前などの個人情報は保存しません。閲覧用の API・画面はないため、Supabase の SQL エディタで確認します。
+保存するのは ID（Supabase UUID / Discord ID）とロール定義、入会費の支払い記録のメモと取り消しの理由（#349）で、メンバーの名前などの個人情報は保存しません（メモと理由は自由記述のため、入力欄に個人情報を書かないよう注意書きを出しています）。支払いの履歴だけは `/members` で確認できます。ほかは閲覧用の API・画面がないため、Supabase の SQL エディタで確認します。
 
 ```sql
 CREATE TABLE role_audit_logs (
@@ -87,6 +87,8 @@ CREATE INDEX idx_role_audit_logs_occurred_at ON role_audit_logs (occurred_at DES
 | | `student_profile` | `POST /api/v1/student/profile` |
 | | `pre_member_register` | `POST /api/v1/members/pre_member/register`（Bot からの内部呼び出し） |
 | | `member_add` | `POST /api/v1/members/member/add` |
+| | `payment_record` | `POST /api/v1/members/paid_invitation/register`（#349） |
+| | `payment_cancel` | `POST /api/v1/members/paid_invitation/cancel`（#349） |
 | | `members_sync` | `POST /api/v1/roles/members/sync`（Bot が操作できないロールの割当。#239） |
 | | `membership_backfill` | 保守用スクリプト `python -m app.scripts.fix_membership_assignments --apply`（[backend.md](backend.md) の「保守用スクリプト」） |
 | `system` | `db` | DB への変更 |
@@ -96,6 +98,7 @@ CREATE INDEX idx_role_audit_logs_occurred_at ON role_audit_logs (occurred_at DES
 | | `role_assignment` | `target_id` = ロール ID（ロール単位で見た割り当ての変更。マニフェスト保存・メンバーの同期で使う） |
 | | `member_roles` | `target_id` = Discord ユーザー ID（メンバー単位で見たロールの付け外し。push・self-batch・入会・pre-member 登録・本会員の承認（`member/add`）・保守用スクリプトで使う） |
 | | `membership` | `target_id` = Discord ユーザー ID（`user_memberships` の会員種別の追加・削除。マニフェスト保存・保守用スクリプトで使う） |
+| | `paid_invitation` | `target_id` = 支払った人の Discord ユーザー ID（入会費の支払いの記録・取り消し。`member/add` で記録される場合も含む。#349） |
 | `action` | `create` / `update` / `delete` | 作成・更新・削除 |
 | | `rename_id` | 仮 ID（`draft-…`）、または Discord で削除されたロールの古い ID を、push で作成したロールの ID に置き換え（#322） |
 | | `reorder` | 並び順の変更 |
@@ -113,6 +116,7 @@ CREATE INDEX idx_role_audit_logs_occurred_at ON role_audit_logs (occurred_at DES
   - 対象は「順序を保ったまま残せる最大のロールの集まり（最長増加部分列）に含まれないロール」です。最長増加部分列が複数ある場合はそのうち1つを使うため、**どのロールが記録されるかは一意ではありません**（件数は push のレスポンスの `reordered` と一致します）。
 - **割り当て（`role_assignment` / `member_roles`）:** 実際に追加・削除されたものだけを `after = {"added": [...], "removed": [...]}` で記録します（`before` は NULL）。
 - **会員種別（`membership`）:** 実際に追加・削除された種別（`member` / `sub_user` / `obog` / `pre_member`）だけを `after = {"added": [...], "removed": [...]}` で記録します（`before` は NULL）。
+- **入会費の支払い（`paid_invitation`）:** 記録（`create`）は `after = {"note": <メモ>}`。取り消し（`delete`）は、`before` に取り消した記録（`note`, `assigned_by`, `assigned_at`）、`after` に `{"reason": <理由>}` を入れます（削除でも `after` を使います）。#349 より前の記録はありません。
 
 #### `color` の表記
 `color` は正規化していないため、大文字・小文字の表記が混ざります。
@@ -243,6 +247,8 @@ CREATE TABLE paid_invitations (
   created_at TIMESTAMPTZ DEFAULT now()
 );
 ```
+
+記録があるときは上書きしない。取り消せるのは `assigned_by`（記録した admin の Discord ID。ない場合は Supabase のユーザー ID）の本人だけで、行を削除し、記録と取り消しを `role_audit_logs` に残す（#349）。
 
 ### `guild_members`
 Discord サーバーに所属するメンバーのキャッシュ情報。`POST /api/v1/roles/members/sync` で全メンバーを保存し、サーバーを退出したユーザーの行は削除します（#188）。

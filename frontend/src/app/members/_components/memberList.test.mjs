@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { discordName, exportTargetsOf, filterMembers, fiscalYear, formatDate, formTypeLabel, memberName, NO_FILTERS, paginate, searchMembers, sortByNewest, toCsv } from "./memberList.ts";
+import { discordName, exportTargetsOf, filterMembers, fiscalYear, formatDate, formatDateTime, formTypeLabel, memberName, NO_FILTERS, paginate, searchMembers, sortByNewest, toCsv } from "./memberList.ts";
 
 const member = (discord_id, discord_username, discord_display_name, is_paid, assigned_at = null, extra = {}) => ({
   discord_id,
@@ -94,6 +94,7 @@ test("名前は表示名を優先し、なければユーザー名にする", ()
 test("日付は日本時間で示し、年度は 4 月に切り替わる", () => {
   assert.equal(formatDate("2026-03-31T15:00:00Z"), "2026-04-01");
   assert.equal(formatDate(null), "");
+  assert.equal(formatDateTime("2026-03-31T15:05:00Z"), "2026-04-01 00:05");
   assert.equal(fiscalYear(new Date("2026-03-31T14:59:59Z")), 2025);
   assert.equal(fiscalYear(new Date("2026-03-31T15:00:00Z")), 2026);
 });
