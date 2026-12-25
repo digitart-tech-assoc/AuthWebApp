@@ -503,7 +503,7 @@ def test_department_roles_follow_replaced_role_ids(db_url, monkeypatch):
 		"""
 		INSERT INTO role_categories (id, name) VALUES ('c1', '学部学科'), ('c2', 'その他');
 		INSERT INTO role_manifests (role_id, name, category_id, position)
-		VALUES ('11', '文学部', 'c1', 1), ('12', '理工情報テクノロジー', 'c1', 2), ('13', '文学部', 'c2', 3);
+		VALUES ('11', '文学部', 'c1', 1), ('12', '理工-情報テクノロジー', 'c1', 2), ('13', '文学部', 'c2', 3);
 		INSERT INTO role_member_assignments (role_id, user_id) VALUES ('12', '100'), ('13', '100');
 		""",
 	)
