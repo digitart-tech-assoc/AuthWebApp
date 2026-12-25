@@ -168,12 +168,14 @@ Discord Bot が admin ロールの変更、またはサーバーからの退出�
 * **リクエストボディ**:
 ```json
 {
-  "discord_id": "123456789012345678"
+  "discord_id": "123456789012345678",
+  "left_guild": false
 }
 ```
 
-* 受け取るのは Discord ID だけです。admin かどうかは、Backend が Discord API で取り直したロールと `ADMIN_ROLE_IDS` で判定します。通知の順序が入れ替わっても、最後は Discord の状態に一致します。
-* `ADMIN_ROLE_IDS` のいずれかのロールを持っていれば行を追加し、持っていない場合やサーバーにいない場合は削除します。既存の行の `assigned_by` / `assigned_at` は変更しません。
+* `left_guild`（省略可。既定は `false`）は、サーバーからの退出の通知であることを表します。`true` で `admin` の行がない場合は、消すものがないため、Discord API を呼ばずに `is_admin: false`、`changed: false` を返します（一度に多くの人が抜けたときに、直列化の待ちが長くならないようにするため）。行がある場合は、`false` のときと同じく Discord の状態で判定します。
+* admin かどうかは、Backend が Discord API で取り直したロールと `ADMIN_ROLE_IDS` で判定します。通知の順序が入れ替わっても、最後は Discord の状態に一致します。
+* `ADMIN_ROLE_IDS` のいずれかのロールを持っていれば行を追加し、持っていない場合やサーバーにいない場合は削除します。サーバーにいない人の行は、`ADMIN_ROLE_IDS` の設定が正しくなくても削除します（どのロールが設定されていても admin ではないため）。既存の行の `assigned_by` / `assigned_at` は変更しません。
 * 変更するのは `admin` の行だけです。ほかの会員種別の行と、ロールの割当（`role_member_assignments`）は変更しません。admin ロールの割当の表示は、次の `POST /api/v1/roles/members/sync` で更新されます。
 * 行を追加または削除したときだけ、同じトランザクションで監査ログ（`operation = 'admin_role_change'`、`target_type = 'membership'`）に記録します。
 * `POST /api/v1/roles/members/sync` と、このエンドポイント同士は、Discord の取得から DB の更新までを直列化します（Backend のプロセス内のロック）。先に取得した古い状態で、後から上書きしないためです。
@@ -192,7 +194,7 @@ Discord Bot が admin ロールの変更、またはサーバーからの退出�
 
 ### エラーレスポンス
 どの場合も行は変更しません。
-* `400 Bad Request`: `ADMIN_ROLE_IDS` が未設定、または設定したロールが Discord にない場合（`"Admin role IDs are not configured correctly"`）
+* `400 Bad Request`: `ADMIN_ROLE_IDS` が未設定、または設定したロールが Discord にない場合（サーバーにいる人だけ。`"Admin role IDs are not configured correctly"`）
 * `401 Unauthorized`: `SHARED_SECRET` がない、または誤っている場合
 * `422 Unprocessable Entity`: `discord_id` が数字でない場合
 * `502 Bad Gateway`: Discord API の取得、または DB の更新に失敗した場合（`"Failed to sync admin membership"`）

@@ -31,10 +31,12 @@ discord.py (Python 3.11+) をベースに、FastAPI による内部受信用 HTT
      | `sub_user`（登録済みのサブアカウント。手作業で sub垢 を付けた人の再参加を含む） | `SUB_USER_ROLE_IDS`。pre-member ロールは付けない |
      | `member`（再参加した会員） | `MEMBER_ROLE_IDS`。pre-member ロールは付けない。会員種別以外のロール（自分で付けたロールなど）は次の push で、割当に合わせて付く |
      | 確認できない（Backend のエラー・タイムアウトなど） | `PRE_MEMBER_ROLE_ID` |
-5. **admin ロールの変更の通知 (`on_member_update` / `on_member_remove`)**（#252）:
+5. **admin ロールの変更の通知 (`on_member_update` / `on_raw_member_remove`)**（#252）:
    - `ADMIN_ROLE_IDS` のロールが付いた・外れたとき、または誰かがサーバーを抜けたときに、`POST /api/v1/members/internal/admin/sync` を呼ぶ。Backend が Discord の状態を取り直し、`user_memberships` の `admin` の行を合わせる。
-   - 送るのは Discord ID だけ。ほかのロールや表示名の変更では通知しない。
-   - 失敗した場合はログに残すだけで、再送しない。Bot の停止中や再接続中の変更も検知できない。これらは管理画面の「Discord から同期」で直す。
+   - 送るのは Discord ID と、退出の通知かどうか（`left_guild`）だけ。ほかのロールや表示名の変更では通知しない。
+   - 退出は `on_raw_member_remove` で受け取る。`on_member_remove` は、Bot のキャッシュにいない人（起動直後など）の退出では呼ばれないため使わない。
+   - 通信エラー・タイムアウト・5xx の場合は、5 秒・30 秒・120 秒の間隔を空けて最大 3 回送り直す。400 などの設定の誤りは送り直さない。それでも失敗した場合はログに残す。
+   - Bot の停止中や再接続中の変更と、Bot のキャッシュにいない人（起動直後など）の admin ロールの変更は検知できない（`on_member_update` が呼ばれないため）。これらと、送り直しても失敗した通知は、管理画面の「Discord から同期」で直す。
    - Discord の Developer Portal で、Bot の Server Members Intent が有効になっている必要がある。
 6. **制約・例外処理**:
    - Bot 自身の最上位ロールより上位のロールは Discord の仕様上操作不可。
