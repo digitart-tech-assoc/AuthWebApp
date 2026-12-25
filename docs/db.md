@@ -88,6 +88,8 @@ CREATE INDEX idx_role_audit_logs_occurred_at ON role_audit_logs (occurred_at DES
 | | `pre_member_register` | `POST /api/v1/members/pre_member/register`（Bot からの内部呼び出し） |
 | | `member_add` | `POST /api/v1/members/member/add` |
 | | `members_sync` | `POST /api/v1/roles/members/sync`（Bot が操作できないロールの割当。#239） |
+| | `admin_role_change` | `POST /api/v1/members/internal/admin/sync`（Bot からの内部呼び出し。#252） |
+| | `admin_reconcile` | `POST /api/v1/members/internal/admin/reconcile`（Bot からの内部呼び出し。#404） |
 | | `profile_role_backfill` | 保守用スクリプト `python -m app.scripts.sync_profile_roles --apply`（[backend.md](backend.md) の「保守用スクリプト」） |
 | | `membership_backfill` | 保守用スクリプト `python -m app.scripts.fix_membership_assignments --apply`（[backend.md](backend.md) の「保守用スクリプト」） |
 | | `year_end_apply` | `POST /api/v1/year-end/apply`（進級・卒業の一括反映。#358） |
@@ -97,7 +99,7 @@ CREATE INDEX idx_role_audit_logs_occurred_at ON role_audit_logs (occurred_at DES
 | | `role` | `target_id` = ロール ID（ロール定義の変更） |
 | | `role_assignment` | `target_id` = ロール ID（ロール単位で見た割り当ての変更。マニフェスト保存・メンバーの同期で使う） |
 | | `member_roles` | `target_id` = Discord ユーザー ID（メンバー単位で見たロールの付け外し。push・self-batch・入会・pre-member 登録・本会員の承認（`member/add`）・保守用スクリプトで使う） |
-| | `membership` | `target_id` = Discord ユーザー ID（`user_memberships` の会員種別の追加・削除。マニフェスト保存・保守用スクリプトで使う） |
+| | `membership` | `target_id` = Discord ユーザー ID（`user_memberships` の会員種別の追加・削除。マニフェスト保存・admin ロールの変更の取り込み・保守用スクリプトで使う） |
 | | `student_profile` | `target_id` = Discord ユーザー ID（一括反映で上げた学年だけ。`before` と `after` は `{"grade": 3}` の形） |
 | `action` | `create` / `update` / `delete` | 作成・更新・削除 |
 | | `rename_id` | 仮 ID（`draft-…`）、または Discord で削除されたロールの古い ID を、push で作成したロールの ID に置き換え（#322） |
@@ -115,7 +117,7 @@ CREATE INDEX idx_role_audit_logs_occurred_at ON role_audit_logs (occurred_at DES
 - **並び替え（`reorder`）の行:** ほかのロールとの相対的な順序が変わったロールだけを、1ロール1行で `{"position": <Discord 上の値>}` → `{"position": <送信した値>}` として記録します。ロールの作成・削除で `position` が一律にずれただけのロールは記録しません。
   - 対象は「順序を保ったまま残せる最大のロールの集まり（最長増加部分列）に含まれないロール」です。最長増加部分列が複数ある場合はそのうち1つを使うため、**どのロールが記録されるかは一意ではありません**（件数は push のレスポンスの `reordered` と一致します）。
 - **割り当て（`role_assignment` / `member_roles`）:** 実際に追加・削除されたものだけを `after = {"added": [...], "removed": [...]}` で記録します（`before` は NULL）。
-- **会員種別（`membership`）:** 実際に追加・削除された種別（`member` / `sub_user` / `obog` / `pre_member`）だけを `after = {"added": [...], "removed": [...]}` で記録します（`before` は NULL）。
+- **会員種別（`membership`）:** 実際に追加・削除された種別（`member` / `sub_user` / `obog` / `pre_member` / `admin`）だけを `after = {"added": [...], "removed": [...]}` で記録します（`before` は NULL）。`admin` を記録するのは `admin_role_change` と `admin_reconcile` だけで、`members_sync` による admin の追加・削除は記録しません。
 
 #### `color` の表記
 `color` は正規化していないため、大文字・小文字の表記が混ざります。
@@ -183,7 +185,7 @@ CREATE TABLE users (
 
 ### `user_memberships`
 ユーザーに付与されたメンバーシップ権限を管理するテーブル（1ユーザーが複数の種別を持つことも可能）。
-会員種別（`member` / `sub_user` / `obog` / `pre_member`）はこのテーブルを正とします。管理画面で種別のロールの割当を保存すると、同じトランザクションでこのテーブルも更新します（[マニフェスト API](api/v1/manifest.md) の「会員種別のロールの割当」）。`admin` の行は保存では変更せず、`POST /api/v1/roles/members/sync` で Discord から取り込みます。
+会員種別（`member` / `sub_user` / `obog` / `pre_member`）はこのテーブルを正とします。管理画面で種別のロールの割当を保存すると、同じトランザクションでこのテーブルも更新します（[マニフェスト API](api/v1/manifest.md) の「会員種別のロールの割当」）。`admin` の行は保存では変更せず、Bot からの通知（`POST /api/v1/members/internal/admin/sync`。#252）、Bot が起動時と定期的に頼む照合（`POST /api/v1/members/internal/admin/reconcile`。#404）、`POST /api/v1/roles/members/sync` で Discord から取り込みます。
 
 会員種別を変える次の経路は、トランザクションの最初の文として共通のアドバイザリーロック（`pg_advisory_xact_lock(hashtext('membership'))`）を取り、互いに直列化します（#264）。同時に持てない種別（member と sub垢、pre-member と member / sub垢）の判定を、並行するほかの経路の変更が見えないまま通らないようにするためです。どの経路も「共通のロック → 割当・種別の行」の順にロックを取るため、経路の間でロックの順序が逆になりません。
 - 管理画面の割当の保存（`PUT` / `PATCH /api/v1/manifest`）: 会員種別のロールの割当を送るときだけ
@@ -192,7 +194,7 @@ CREATE TABLE users (
 - 仮入会の登録（`POST /api/v1/members/pre_member/register`。Bot が参加者ごとに呼ぶ。#276）
 
 これらの経路は、デッドロック（`DeadlockDetected`）で失敗した場合にトランザクション全体を 1 回だけやり直します（`retry_on_deadlock`。WARNING ログには関数名だけを出します）。2 回目も失敗した場合は 500 になります（`pre_member/register` は 400）。
-`POST /api/v1/roles/members/sync` はこのロックを取りません。会員種別のロールを含まない割当の保存（`PUT` / `PATCH`）同士が並行した場合のデッドロック（`replace_role_assignments` がロールを送られた順に行ロックするため）は、この対応の範囲外です（起きた場合も 1 回だけやり直します）。
+`POST /api/v1/roles/members/sync` と `POST /api/v1/members/internal/admin/sync`・`internal/admin/reconcile` はこのロックを取りません（`admin` は同時に持てない種別の判定に関わらないため）。これらの間は、Backend のプロセス内のロックで直列化します。会員種別のロールを含まない割当の保存（`PUT` / `PATCH`）同士が並行した場合のデッドロック（`replace_role_assignments` がロールを送られた順に行ロックするため）は、この対応の範囲外です（起きた場合も 1 回だけやり直します）。
 
 ```sql
 CREATE TABLE user_memberships (

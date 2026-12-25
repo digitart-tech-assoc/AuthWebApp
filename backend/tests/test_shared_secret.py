@@ -110,6 +110,8 @@ def test_verify_internal_authorization_accepts(monkeypatch):
 
 @pytest.mark.parametrize("path", [
 	"/api/v1/members/internal/lists",
+	"/api/v1/members/internal/admin/sync",
+	"/api/v1/members/internal/admin/reconcile",
 	"/api/v1/members/pre_member/cleanup",
 	"/api/v1/members/pre_member/register",
 ])
