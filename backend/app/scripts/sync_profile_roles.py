@@ -1,8 +1,8 @@
 """役割: 今の会員のロールの割当を、学生プロフィールの内容（学部学科）に合わせる（#351）
 
-既定では差分を表示するだけで、何も書き込まない。対応表にあるロールだけを変える。
+既定では差分を表示するだけで、何も書き込まない。対応表（app/core/profile_roles.py）にあるロールだけを変える。
 
-使い方（Backend のコンテナ内で実行する。DATABASE_URL と DEPARTMENT_ROLE_IDS の環境変数が必要）:
+使い方（Backend のコンテナ内で実行する。DATABASE_URL の環境変数が必要）:
 	python -m app.scripts.sync_profile_roles             # 件数の確認だけ（dry-run）
 	python -m app.scripts.sync_profile_roles --details   # 人ごとの差分（Discord ID とロール ID）も表示する
 	python -m app.scripts.sync_profile_roles --apply     # 反映する（監査ログに記録する）
@@ -18,10 +18,9 @@ import sys
 import uuid
 from collections import Counter
 
-from app.core.profile_roles import department_role_plan
 from app.db.audit_repository import OP_PROFILE_ROLE_BACKFILL, AuditContext
 from app.db.connection import _connect
-from app.db.profile_role_repository import apply_role_plans, fetch_profile_role_plans
+from app.db.profile_role_repository import apply_role_plans, fetch_department_roles, fetch_profile_role_plans
 
 ACTOR_SUB = "maintenance-script"
 
@@ -32,10 +31,6 @@ def main(argv: list[str] | None = None) -> int:
 	parser.add_argument("--details", action="store_true", help="人ごとの差分を表示する")
 	args = parser.parse_args(argv)
 
-	if department_role_plan("") is None:
-		print("DEPARTMENT_ROLE_IDS is not set or invalid", file=sys.stderr)
-		return 1
-
 	request_id = str(uuid.uuid4())
 	audit = AuditContext(request_id, ACTOR_SUB, None, OP_PROFILE_ROLE_BACKFILL) if args.apply else None
 	added_counts: Counter[str] = Counter()
@@ -43,7 +38,11 @@ def main(argv: list[str] | None = None) -> int:
 	details = []
 	with _connect() as conn:
 		with conn.cursor() as cur:
-			targets = fetch_profile_role_plans(cur)
+			department_roles = fetch_department_roles(cur)
+			if not department_roles.role_ids:
+				print("no roles in the category match the department role names", file=sys.stderr)
+				return 1
+			targets = fetch_profile_role_plans(cur, department_roles)
 			for discord_id, plans in targets:
 				added, removed = apply_role_plans(cur, discord_id, plans, audit)
 				added_counts.update(added)
@@ -59,7 +58,10 @@ def main(argv: list[str] | None = None) -> int:
 	print(json.dumps({
 		"mode": "apply" if args.apply else "dry-run",
 		"request_id": request_id if args.apply else None,
+		# 1 つに決まらなかったロール名と、そのためにロールを変えなかった人数
+		"unresolved_role_names": list(department_roles.unresolved),
 		"profiles": len(targets),
+		"skipped_members": sum(not plans for _, plans in targets),
 		"changed_members": len(details),
 		"added_by_role": dict(sorted(added_counts.items())),
 		"removed_by_role": dict(sorted(removed_counts.items())),
