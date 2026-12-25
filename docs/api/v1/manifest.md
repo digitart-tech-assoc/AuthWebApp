@@ -214,6 +214,7 @@ DB に保存されている宣言型ロールマニフェスト（全カテゴ�
 - 新しく追加する行の `assigned_by` は、保存した管理者の Discord ID です。既存の行の `assigned_by` / `assigned_at` は変更しません。
 - `admin` の行は保存では変更しません（admin ロールは Discord で直接付け外しし、`POST /api/v1/roles/members/sync` で取り込みます）。
 - 変更は監査ログ（`role_audit_logs`、`target_type = 'membership'`）に同じトランザクションで記録します。
+- `member` と `obog` の両方を失った人に紐づくサブアカウント（`owner_discord_id` がその人の行）は、`sub_user` の行と sub垢 ロールの割当も同じトランザクションで削除します（#343）。`member` から `obog` への付け替えでは外しません。手作業で sub垢 を付けた、本アカウントとの対応がない人は対象外です。
 
 次の状態になる保存は `400 Bad Request` を返し、何も保存しません（マニフェストの変更も含めてロールバックします）。判定は、その種別のロールの割当が変わった人だけに行います。
 

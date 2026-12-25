@@ -112,7 +112,7 @@ CREATE INDEX idx_role_audit_logs_occurred_at ON role_audit_logs (occurred_at DES
 - **並び替え（`reorder`）の行:** ほかのロールとの相対的な順序が変わったロールだけを、1ロール1行で `{"position": <Discord 上の値>}` → `{"position": <送信した値>}` として記録します。ロールの作成・削除で `position` が一律にずれただけのロールは記録しません。
   - 対象は「順序を保ったまま残せる最大のロールの集まり（最長増加部分列）に含まれないロール」です。最長増加部分列が複数ある場合はそのうち1つを使うため、**どのロールが記録されるかは一意ではありません**（件数は push のレスポンスの `reordered` と一致します）。
 - **割り当て（`role_assignment` / `member_roles`）:** 実際に追加・削除されたものだけを `after = {"added": [...], "removed": [...]}` で記録します（`before` は NULL）。
-- **会員種別（`membership`）:** 実際に追加・削除された種別（`member` / `sub_user` / `obog` / `pre_member`）だけを `after = {"added": [...], "removed": [...]}` で記録します（`before` は NULL）。
+- **会員種別（`membership`）:** 実際に追加・削除された種別（`member` / `sub_user` / `obog` / `pre_member`）だけを `after = {"added": [...], "removed": [...]}` で記録します（`before` は NULL。本アカウントとの対応がある `sub_user` の行を削除したときだけ `{"owner_discord_id": "<Discord ID>"}`。#343）。
 
 #### `color` の表記
 `color` は正規化していないため、大文字・小文字の表記が混ざります。
@@ -210,7 +210,7 @@ CREATE INDEX idx_user_memberships_owner_discord_id ON user_memberships (owner_di
   WHERE owner_discord_id IS NOT NULL;
 ```
 
-`owner_discord_id` は、サブアカウント側の `sub_user` の行にだけ入れます。1 つの本アカウントに複数のサブアカウントを紐づけられます。手作業で sub垢 を付けた人は `NULL` です（本アカウントが分からないため）。
+`owner_discord_id` は、サブアカウント側の `sub_user` の行にだけ入れます。1 つの本アカウントに複数のサブアカウントを紐づけられます。手作業で sub垢 を付けた人は `NULL` です（本アカウントが分からないため）。管理画面の保存で本アカウントが `member` と `obog` の両方を失うと、紐づくサブアカウントの行と sub垢 の割当も削除します（#343）。
 
 ### `sub_account_invites`
 サブアカウントの招待リンク（Alembic `0011_sub_account_invites`、#339）。リンクのトークンそのものは保存せず、ハッシュだけを保存します。
