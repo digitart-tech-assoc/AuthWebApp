@@ -48,6 +48,8 @@ class Role(BaseModel):
 	membership_type: str | None = None
 	# Bot が操作できるロールか（GET でだけ返す。保存では使わない。#213）
 	bot_manageable: bool = False
+	# Bot の最上位ロール以上のロールか（GET でだけ返す。保存では使わない。push で Discord に合わせて更新する。#327）
+	is_locked: bool = False
 
 
 class Manifest(BaseModel):

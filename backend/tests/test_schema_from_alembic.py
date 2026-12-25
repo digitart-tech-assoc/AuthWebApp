@@ -28,7 +28,7 @@ pytestmark = pytest.mark.skipif(not SERVER_URL, reason="MIGRATION_TEST_DATABASE_
 # 列を追加するときは、マイグレーションと合わせてここも更新する
 EXPECTED_COLUMNS = {
 	"role_categories": "id name display_order is_collapsed permissions is_restricted",
-	"role_manifests": "role_id name color hoist mentionable permissions position category_id is_managed_by_app is_our_bot updated_at",
+	"role_manifests": "role_id name color hoist mentionable permissions position category_id is_managed_by_app is_our_bot updated_at is_locked",
 	"role_member_assignments": "role_id user_id",
 	"role_audit_logs": "id occurred_at request_id operation system target_type target_id action before after actor_sub actor_discord_id",
 	"users": "id user_id discord_id created_at updated_at",
@@ -234,8 +234,20 @@ def _constraints_and_indexes(db_url):
 	)
 
 
-def _rows(db_url, tables):
-	return {table: _query(db_url, f"SELECT * FROM {table}") for table in tables}
+def _rows(db_url, tables, columns=None):
+	"""テーブル -> 全行。columns（_table_columns の戻り値）を渡すと、その列だけを読む。"""
+	columns = columns or _table_columns(db_url, tables)
+	return {table: _query(db_url, f"SELECT {', '.join(columns[table])} FROM {table}") for table in tables}
+
+
+def _table_columns(db_url, tables):
+	return {
+		table: [row[0] for row in _query(
+			db_url,
+			f"SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = '{table}' ORDER BY ordinal_position",
+		)]
+		for table in tables
+	}
 
 
 def _tables_without_rls(db_url):
@@ -316,11 +328,13 @@ def test_existing_db_keeps_data_and_matches_fresh_db(db_url, migrated_db_url):
 	"""init_db() で作られたテーブルがある DBに適用しても、失敗せずデータが変わらない"""
 	_alembic(db_url, "upgrade", "0009_member_survey_answers")
 	_query(db_url, LEGACY_INIT_DB + SAMPLE_ROWS)
+	# 新しい列の追加は許し、元からある列の値が変わらないことを確かめる
+	columns = _table_columns(db_url, SAMPLE_TABLES)
 	rows = _rows(db_url, SAMPLE_TABLES)
 
 	_alembic(db_url, "upgrade", "head")
 
-	assert _rows(db_url, SAMPLE_TABLES) == rows
+	assert _rows(db_url, SAMPLE_TABLES, columns) == rows
 	assert _columns(db_url) == _columns(migrated_db_url)
 	assert _constraints_and_indexes(db_url) == _constraints_and_indexes(migrated_db_url)
 	assert _tables_without_rls(db_url) == []
@@ -342,13 +356,14 @@ def test_deployed_structure_can_be_upgraded(db_url, migrated_db_url, structure, 
 	_alembic(db_url, "upgrade", structure)
 	_query(db_url, f"UPDATE alembic_version SET version_num = '{recorded}'")
 	_query(db_url, DEPLOYED_DIFFERENCES + SAMPLE_ROWS + "INSERT INTO role_assignments (user_id, role_id) VALUES ('u1', 'r1');")
+	columns = _table_columns(db_url, tables)
 	rows = _rows(db_url, tables)
 
 	if needs_stamp:
 		_alembic(db_url, "stamp", structure)
 	_alembic(db_url, "upgrade", "head")
 
-	assert _rows(db_url, tables) == rows
+	assert _rows(db_url, tables, columns) == rows
 	missing = {row[:2] for row in _columns(migrated_db_url)} - {row[:2] for row in _columns(db_url)}
 	assert missing == set()
 	assert _tables_without_rls(db_url) == []

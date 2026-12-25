@@ -36,6 +36,7 @@ CREATE TABLE role_manifests (
   category_id TEXT REFERENCES role_categories(id) ON DELETE SET NULL,
   is_managed_by_app BOOLEAN NOT NULL DEFAULT TRUE,
   is_our_bot BOOLEAN DEFAULT FALSE,
+  is_locked BOOLEAN NOT NULL DEFAULT FALSE, -- Bot の最上位ロール以上のロールか（#327）
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ```
@@ -105,7 +106,7 @@ CREATE INDEX idx_role_audit_logs_occurred_at ON role_audit_logs (occurred_at DES
 - 値の形式は `fetch_manifest` / `fetch_guild_roles` の戻り値に合わせます（`permissions` は int、`color` は文字列）。Discord API に送る形式（`permissions` は str、`color` は int）ではありません。
 - **DB 側の行:** 変更前と変更後の行を比べ、変わったフィールドだけを記録します。作成は `before` が NULL で `after` に全フィールド、削除は `before` に全フィールドで `after` が NULL です。
   - カテゴリの比較対象: `name`, `display_order`, `is_collapsed`, `permissions`, `is_restricted`
-  - ロールの比較対象: `name`, `color`, `hoist`, `mentionable`, `permissions`, `position`, `category_id`, `is_our_bot`
+  - ロールの比較対象: `name`, `color`, `hoist`, `mentionable`, `permissions`, `position`, `category_id`, `is_our_bot`, `is_locked`
   - カテゴリを削除すると、属していたロールの `category_id` が `ON DELETE SET NULL` で NULL になります。これもロールの `update` として記録します。
 - **Discord 側のロール更新の行:** Discord に実際に送ったフィールドだけを、`before` に Discord 側の変更前の値、`after` に DB の値で記録します。
 - **Discord 側のロール作成・削除の行:** 作成は `after` に Discord の応答（`name`, `color`, `hoist`, `mentionable`, `permissions`, `position`）、削除は `before` に削除前の定義を記録します。
@@ -409,7 +410,7 @@ CREATE TABLE pre_member_removal_log (
 2. **権限判定の原則**:
    - アプリケーション側の権限判定は、`user_memberships` から求めた `app_role` で行います（優先順位: admin > member > sub_user > obog > pre_member。`backend/app/db/user_repository.py`）。`v_users_with_app_role` ビューは使いません。JWT の `app_role` クレームは使いません（#269）。
 3. **ロール優先度（Position）**:
-   - `role_manifests.position` は Discord のロール階層順序と連動します。Bot による差分同期時に利用されます。
+   - `role_manifests.position` はカテゴリ内の順序です。全体の順序は、`is_locked` のロール → カテゴリの順番 → 未分類の順に導きます（[manifest.md](api/v1/manifest.md#ロールの並び順327)、#327）。`is_locked` は push のときに Discord に合わせて更新します。
 4. **マイグレーション運用**:
    - スキーマ変更時は Alembic マイグレーションスクリプトを作成し、ローカル検証後に CI で整合性を確認してください。
 5. **Row Level Security（RLS）**:

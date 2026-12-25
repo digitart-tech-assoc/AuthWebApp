@@ -53,11 +53,13 @@ from app.core.membership_roles import (
 	membership_role_ids,
 	missing_membership_role_id_env_vars,
 )
+from app.core.role_order import sort_roles
 from app.core.rate_limit import SlidingWindowRateLimiter, enforce_rate_limit
 from app.db.manifest_repository import (
 	RoleNameConflictError,
 	insert_member_created_role,
 	normalize_role_name,
+	update_locked_roles,
 )
 from app.db.membership_assignment_repository import save_managed_role_types
 from app.db.repository import (
@@ -309,14 +311,17 @@ async def _reorder_roles(
 	created_real_ids: set[str],
 	token: str,
 	audit: AuditContext | None = None,
+	categories: list[dict] | None = None,
 ) -> tuple[int, list[str]]:
 	"""ロール順序の再編成（contiguous 1..N positions）
+
+	送る順序は sort_roles で導く（カテゴリ順。#327）。
 
 	返す件数は、並び順が変わったロールの数（_moved_role_ids を参照）。送信したロールの数ではない。
 	監査ログには、並び順が変わったロールだけを1ロール1行で記録する。
 	"""
 	errors: list[str] = []
-	desired_roles_sorted = sorted(desired_roles, key=lambda x: int(x.get("position", 0)))
+	desired_roles_sorted = reversed(sort_roles(categories or [], desired_roles))
 	position_payload = []
 	current_pos = 1
 	for role in desired_roles_sorted:
@@ -683,6 +688,24 @@ async def fetch_protected_role_ids() -> frozenset[str]:
 	return frozenset(role["role_id"] for role in discord_roles if role["role_id"] not in manageable)
 
 
+async def _refresh_locked_roles(actual_roles: list[dict], token: str, audit: AuditContext) -> None:
+	"""Bot の最上位ロール以上のロール（is_locked）を Discord に合わせる（#327）。
+
+	Bot の最上位ロールを特定できない場合は、保存済みの値のまま push を続ける。
+	"""
+	try:
+		bot_member = await fetch_bot_guild_member(DISCORD_GUILD_ID, token)
+	except Exception as exc:
+		logger.warning("Discord role push: failed to fetch the bot member (%s)", describe_exception(exc))
+		return
+	bot_position = _bot_top_role_position(actual_roles, bot_member)
+	if bot_position is None:
+		logger.warning("Discord role push: the bot's highest role could not be determined; locked roles are not updated")
+		return
+	positions = {r["role_id"]: int(r.get("position", 0)) for r in actual_roles if r["role_id"] != DISCORD_GUILD_ID}
+	await asyncio.to_thread(update_locked_roles, positions, bot_position, audit)
+
+
 @router.post("/push")
 async def push_roles_to_discord(
 	_principal: dict = Depends(require_admin),
@@ -693,14 +716,15 @@ async def push_roles_to_discord(
 	if not token:
 		raise HTTPException(status_code=500, detail="DISCORD_TOKEN is not configured")
 
-	manifest = await asyncio.to_thread(fetch_manifest)
-	desired_roles = manifest.get("roles", [])
-
 	try:
 		actual_roles = await fetch_guild_roles(DISCORD_GUILD_ID, token)
 	except Exception as exc:  # noqa: BLE001
 		logger.exception("Discord role push: fetch guild roles failed")
 		raise HTTPException(status_code=502, detail="Failed to fetch roles from Discord") from exc
+	await _refresh_locked_roles(actual_roles, token, audit)
+
+	manifest = await asyncio.to_thread(fetch_manifest)
+	desired_roles = manifest.get("roles", [])
 
 	ids_before_sync = [str(r["role_id"]) for r in desired_roles]
 	missing_membership_types = _missing_membership_types(ids_before_sync, {str(r["role_id"]) for r in actual_roles})
@@ -716,7 +740,7 @@ async def push_roles_to_discord(
 	}
 
 	reordered, reorder_errors = await _reorder_roles(
-		desired_roles, actual_by_id, created_real_ids, token, audit
+		desired_roles, actual_by_id, created_real_ids, token, audit, manifest.get("categories", [])
 	)
 
 	assigned_adds, assigned_removes, skipped_members, assign_errors = await _apply_role_assignment_diffs(

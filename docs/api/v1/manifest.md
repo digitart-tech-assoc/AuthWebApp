@@ -25,11 +25,12 @@
 | `hoist` | boolean | `false` | メンバー一覧で別枠表示するか |
 | `mentionable` | boolean | `false` | メンション可能か |
 | `permissions` | integer | `0` | Discord 権限ビットフラグ |
-| `position` | integer | - | Discord 内のロール階層位置 |
+| `position` | integer | - | カテゴリ内の順序（大きいほど上。0 以下もありうる）。全体の順序は「ロールの並び順」で導く |
 | `category_id` | string \| null | `null` | 所属するカテゴリID |
 | `is_our_bot` | boolean | `false` | アプリケーション用 Bot 自身のロールか |
 | `membership_type` | string \| null | `null` | 会員種別のロールなら種別名（`member` / `sub_user` / `obog` / `pre_member` / `admin`）。環境変数のロール ID から決める。GET でだけ返し、保存では使わない |
 | `bot_manageable` | boolean | `false` | Bot が操作できるロールか（下の「Bot が操作できるロールの判定」）。GET でだけ返し、保存では使わない |
+| `is_locked` | boolean | `false` | Bot の最上位ロール以上のロールか（下の「ロールの並び順」）。GET でだけ返し、保存では使わない |
 
 ---
 
@@ -69,7 +70,8 @@ DB に保存されている宣言型ロールマニフェスト（全カテゴ�
       "category_id": "cat_1",
       "is_our_bot": false,
       "membership_type": null,
-      "bot_manageable": true
+      "bot_manageable": true,
+      "is_locked": false
     }
   ],
   "bot_permissions": 268435456,
@@ -78,6 +80,16 @@ DB に保存されている宣言型ロールマニフェスト（全カテゴ�
   }
 }
 ```
+
+### ロールの並び順（#327）
+
+`roles` は、次の規則で上から並べて返します。全体の順序は保存せず、カテゴリの順番から導きます。push と `POST /api/v1/roles/self-create` も同じ規則を使います（`backend/app/core/role_order.py` の `sort_roles`。画面は `roleOrder.ts` の `sortRoles`）。
+
+1. Bot の最上位ロール以上のロール（`is_locked: true`）: `position` の降順
+2. カテゴリに属するロール: カテゴリの `display_order` の昇順、カテゴリ内は `position` の降順
+3. 未分類のロール: `position` の降順
+
+`position` が同じロールは名前、ID の順に、`display_order` が同じカテゴリも名前、ID の順に並べます。`is_locked` は push のときに Discord に合わせて更新します（[roles.md](roles.md)）。
 
 ### Bot が操作できるロールの判定（#213）
 

@@ -18,6 +18,7 @@ from app.db.audit_repository import (
 	insert_audit_logs,
 )
 from app.core.config import DISCORD_GUILD_ROLE_LIMIT, ROLE_SELF_CREATE_TOTAL_LIMIT
+from app.core.role_order import position_at_bottom, sort_roles
 from app.core.exceptions import ProtectedRoleAssignmentError, RoleLimitExceededError
 from app.db.connection import _connect, retry_on_deadlock
 from app.db.guild_repository import apply_role_assignment_changes, replace_role_assignments, role_assignment_audit_logs
@@ -29,10 +30,11 @@ from app.db.membership_assignment_repository import (
 
 # 監査ログで比べるフィールド（updated_at・is_managed_by_app は含めない）
 CATEGORY_AUDIT_FIELDS = ("name", "display_order", "is_collapsed", "permissions", "is_restricted")
-ROLE_AUDIT_FIELDS = ("name", "color", "hoist", "mentionable", "permissions", "position", "category_id", "is_our_bot")
+ROLE_AUDIT_FIELDS = ("name", "color", "hoist", "mentionable", "permissions", "position", "category_id", "is_our_bot", "is_locked")
 
 
 def fetch_manifest() -> dict[str, list[dict[str, Any]]]:
+    """カテゴリを表示順に、ロールを全体の並び順（sort_roles）に並べて返す。"""
     with _connect() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -56,9 +58,8 @@ def fetch_manifest() -> dict[str, list[dict[str, Any]]]:
 
             cur.execute(
                 """
-                SELECT role_id, name, color, hoist, mentionable, permissions, position, category_id, is_our_bot
+                SELECT role_id, name, color, hoist, mentionable, permissions, position, category_id, is_our_bot, is_locked
                 FROM role_manifests
-                ORDER BY position DESC, name ASC
                 """
             )
             roles = [
@@ -72,10 +73,11 @@ def fetch_manifest() -> dict[str, list[dict[str, Any]]]:
                     "position": row[6],
                     "category_id": row[7],
                     "is_our_bot": bool(row[8]),
+                    "is_locked": row[9],
                 }
                 for row in cur.fetchall()
             ]
-    return {"categories": categories, "roles": roles}
+    return {"categories": categories, "roles": sort_roles(categories, roles)}
 
 
 def _upsert_categories(cur: Any, categories: list[dict[str, Any]]) -> None:
@@ -100,6 +102,7 @@ def _upsert_categories(cur: Any, categories: list[dict[str, Any]]) -> None:
 
 
 def _upsert_roles(cur: Any, roles: list[dict[str, Any]]) -> None:
+	"""ロールを追加・更新する。is_locked は変えない（Discord に合わせて update_locked_roles が更新する）。"""
 	for r in roles:
 		cur.execute(
 			"""
@@ -361,58 +364,53 @@ def normalize_role_name(name: str) -> str:
 	return name.strip().casefold()
 
 
-def _new_role_index(
-	ordered_roles: list[dict[str, Any]],
-	categories: dict[str, dict[str, Any]],
-	category_id: str,
-) -> int:
-	"""新規ロールを挿入する位置（上から並べたロール一覧での添字）を返す。
+def _locked_role_changes(
+	roles: dict[str, dict[str, Any]], discord_positions: dict[str, int], bot_position: int,
+) -> dict[str, tuple[bool, int]]:
+	"""Discord の並びに合わせるために変える (is_locked, position) を、ロール ID ごとに返す。
 
-	規則は管理者画面の新規作成（frontend の rolePosition.ts の calcNewRoleInsertionIndex）と同じにする。
-	- カテゴリにロールがあれば、その末尾のすぐ下
-	- なければ、表示順で前にある、ロールのある直近のカテゴリの末尾のすぐ下
-	- それもなければ、表示順で後ろにある、ロールのある直近のカテゴリの先頭のすぐ上
-	- どのカテゴリにもロールがなければ、最下位
-	いずれの場合も、Bot のロールより上にはしない。
+	- Bot の最上位ロール以上のロール: Bot が動かせないため、Discord での順序に合わせる。順序が同じなら position は変えない
+	- Bot より下になったロール: 属するカテゴリの末尾に入れる
+	Discord にないロールは変えない。
 	"""
-	indexes_by_category: dict[str, list[int]] = {}
-	for i, role in enumerate(ordered_roles):
-		if role["category_id"] is not None:
-			indexes_by_category.setdefault(role["category_id"], []).append(i)
-
-	category_ids = sorted(categories, key=lambda cid: (categories[cid]["display_order"], categories[cid]["name"]))
-	index = len(ordered_roles)
-	if category_id in categories:
-		selected = category_ids.index(category_id)
-		upper = next((cid for cid in reversed(category_ids[:selected + 1]) if cid in indexes_by_category), None)
-		lower = next((cid for cid in category_ids[selected + 1:] if cid in indexes_by_category), None)
-		if upper is not None:
-			index = indexes_by_category[upper][-1] + 1
-		elif lower is not None:
-			index = indexes_by_category[lower][0]
-
-	bot_role = next((r for r in ordered_roles if r["is_our_bot"]), None) or next(
-		(r for r in ordered_roles if str(r["name"]).lower() == "bot"), None
-	)
-	if bot_role is None:
-		return index
-	first_editable = next(
-		(i for i, r in enumerate(ordered_roles) if r["position"] < bot_role["position"]), len(ordered_roles)
-	)
-	return max(index, first_editable)
+	locked = [rid for rid in roles if discord_positions.get(rid, -1) >= bot_position]
+	in_db_order = sorted(locked, key=lambda rid: (-roles[rid]["position"], str(roles[rid]["name"]), rid))
+	in_discord_order = sorted(locked, key=lambda rid: -discord_positions[rid])
+	keeps_order = in_db_order == in_discord_order and all(roles[rid]["is_locked"] for rid in locked)
+	after = {
+		rid: (True, roles[rid]["position"] if keeps_order else discord_positions[rid]) for rid in locked
+	}
+	current = {rid: {**row, "is_locked": True} if rid in after else dict(row) for rid, row in roles.items()}
+	unlocked = [rid for rid, row in roles.items() if row["is_locked"] and rid in discord_positions and rid not in after]
+	for rid in sorted(unlocked, key=lambda rid: -roles[rid]["position"]):
+		current[rid]["position"] = position_at_bottom(current.values(), current[rid]["category_id"])
+		current[rid]["is_locked"] = False
+		after[rid] = (False, current[rid]["position"])
+	return {rid: v for rid, v in after.items() if v != (roles[rid]["is_locked"], roles[rid]["position"])}
 
 
-def _update_role_positions(cur: Any, positions: dict[str, int]) -> None:
-	if not positions:
-		return
-	cur.execute(
-		"""
-		UPDATE role_manifests AS r SET position = v.position, updated_at = now()
-		FROM unnest(%s::text[], %s::int[]) AS v(role_id, position)
-		WHERE r.role_id = v.role_id
-		""",
-		(list(positions.keys()), list(positions.values())),
-	)
+def update_locked_roles(
+	discord_positions: dict[str, int], bot_position: int, audit: AuditContext | None = None,
+) -> None:
+	"""Bot の最上位ロール以上のロール（is_locked）を、Discord の今の並びに合わせて更新する（#327）。
+
+	discord_positions は Discord のロール ID -> position、bot_position は Bot の最上位ロールの position。
+	変わった行だけを更新し、同じトランザクションで監査ログに記録する。
+	"""
+	with _connect() as conn:
+		with conn.cursor() as cur:
+			before = _snapshot_roles(cur, None, lock=True)
+			changes = _locked_role_changes(before, discord_positions, bot_position)
+			for role_id, (is_locked, position) in sorted(changes.items()):
+				cur.execute(
+					"UPDATE role_manifests SET is_locked = %s, position = %s, updated_at = now() WHERE role_id = %s",
+					(is_locked, position, role_id),
+				)
+			if changes:
+				insert_audit_logs(cur, audit, _row_audit_logs(
+					TARGET_ROLE, ROLE_AUDIT_FIELDS, before, _snapshot_roles(cur, None, lock=False),
+				))
+		conn.commit()
 
 
 def insert_member_created_role(
@@ -421,8 +419,7 @@ def insert_member_created_role(
 	"""member が作成したロールを、Discord で作成済みの実 ID でマニフェストに追加する。
 
 	同名ロールとロール数の確認から追加までを、member によるロール作成同士で直列化する。
-	選んだカテゴリの末尾に入れ（_new_role_index を参照）、それより上のロールの position を必要な分だけ上へずらす。
-	既存ロール同士の順序は変えない。position が同じロールは、画面の表示順（名前順）のまま別の値に分ける。
+	選んだカテゴリの末尾に入れる。既存のロールの position は変えない（#327）。
 	同じ名前のロールがあれば RoleNameConflictError を送出する。
 	マニフェストのロール数が ROLE_SELF_CREATE_TOTAL_LIMIT 以上なら RoleLimitExceededError を送出する（#235）。
 	追加した行と、それより上にあるロールの ID（近い順）を返す。
@@ -436,37 +433,15 @@ def insert_member_created_role(
 				raise RoleNameConflictError(role["name"])
 			if len(existing) >= ROLE_SELF_CREATE_TOTAL_LIMIT:
 				raise RoleLimitExceededError(ROLE_SELF_CREATE_TOTAL_LIMIT)
-			# 画面と同じく position の大きい順（同じなら名前順）に並べる（fetch_manifest を参照）
-			ordered = sorted(
-				({"role_id": role_id, **r} for role_id, r in existing.items()),
-				key=lambda r: (-r["position"], r["name"], r["role_id"]),
-			)
-			index = _new_role_index(ordered, _snapshot_categories(cur, None, lock=False), role["category_id"])
-			above, below = ordered[:index], ordered[index:]
+			rows = [{"role_id": role_id, **r} for role_id, r in existing.items()]
+			row = {**role, "position": position_at_bottom(rows, role["category_id"])}
+			categories = [{"id": cid, **c} for cid, c in _snapshot_categories(cur, None, lock=False).items()]
+			ordered_ids = [r["role_id"] for r in sort_roles(categories, [*rows, row])]
+			above_ids = ordered_ids[:ordered_ids.index(role["role_id"])]
 
-			# 下から順に、直下より大きい値を割り当てる。すでに大きければ変えない
-			changed: dict[str, int] = {}
-			last: int | None = None
-
-			def assign_position(current: int) -> int:
-				nonlocal last
-				last = current if last is None else max(current, last + 1)
-				return last
-
-			for r in reversed(below):
-				position = assign_position(r["position"])
-				if position != r["position"]:
-					changed[r["role_id"]] = position
-			row = {**role, "position": assign_position(1)}
-			for r in reversed(above):
-				position = assign_position(r["position"])
-				if position != r["position"]:
-					changed[r["role_id"]] = position
-
-			_update_role_positions(cur, changed)
 			_upsert_roles(cur, [row])
 			insert_audit_logs(cur, audit, _row_audit_logs(
 				TARGET_ROLE, ROLE_AUDIT_FIELDS, existing, _snapshot_roles(cur, None, lock=False),
 			))
 		conn.commit()
-	return row, [r["role_id"] for r in reversed(above)]
+	return row, above_ids[::-1]

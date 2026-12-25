@@ -17,7 +17,7 @@ from typing import Any
 from psycopg2 import errors as pg_errors
 
 CATEGORY_COLUMNS = ("id", "name", "display_order", "is_collapsed", "permissions", "is_restricted")
-ROLE_COLUMNS = ("role_id", "name", "color", "hoist", "mentionable", "permissions", "position", "category_id", "is_our_bot")
+ROLE_COLUMNS = ("role_id", "name", "color", "hoist", "mentionable", "permissions", "position", "category_id", "is_our_bot", "is_locked")
 AUDIT_COLUMNS = (
 	"request_id", "operation", "system", "target_type", "target_id", "action",
 	"before", "after", "actor_sub", "actor_discord_id",
@@ -56,7 +56,7 @@ class FakeRoleDB:
 	def add_role(self, role_id: str, name: str = "role", **kwargs: Any) -> None:
 		row = {
 			"role_id": role_id, "name": name, "color": "#000000", "hoist": False, "mentionable": False,
-			"permissions": 0, "position": 1, "category_id": None, "is_our_bot": False,
+			"permissions": 0, "position": 1, "category_id": None, "is_our_bot": False, "is_locked": False,
 		}
 		row.update(kwargs)
 		self.roles[role_id] = row
@@ -188,6 +188,8 @@ class FakeCursor:
 			self.rowcount = 1
 		elif q.startswith("INSERT INTO role_manifests"):
 			row = dict(zip(ROLE_COLUMNS, params))
+			# is_locked は INSERT に含まれない（既定値は FALSE。更新では変わらない）
+			row["is_locked"] = db.roles.get(row["role_id"], {}).get("is_locked", False)
 			if row["category_id"] is not None and row["category_id"] not in db.categories:
 				raise AssertionError(f"foreign key violation: {row['category_id']}")
 			db.roles[row["role_id"]] = row
@@ -199,11 +201,10 @@ class FakeCursor:
 				row["role_id"] = new_id
 				db.roles[new_id] = row
 				self.rowcount = 1
-		elif q.startswith("UPDATE role_manifests AS r SET position = v.position"):
-			for role_id, position in zip(*params, strict=True):
-				if role_id in db.roles:
-					db.roles[role_id]["position"] = position
-					self.rowcount += 1
+		elif q.startswith("UPDATE role_manifests SET is_locked = %s, position = %s"):
+			is_locked, position, role_id = params
+			db.roles[role_id].update(is_locked=is_locked, position=position)
+			self.rowcount = 1
 		elif q.startswith("UPDATE role_member_assignments SET role_id = %s WHERE role_id = %s"):
 			new_id, old_id = params
 			moved = {(r, u) for r, u in db.assignments if r == old_id}
