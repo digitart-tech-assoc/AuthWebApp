@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from dataclasses import replace
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -15,12 +17,20 @@ from app.core.auth import require_admin
 from app.core.errors import log_exception_without_message
 from app.core.shared_secret import verify_internal_authorization
 from app.db.audit_repository import (
+	ACTION_UPDATE,
+	OP_BOT_MEMBER_JOIN,
+	OP_BOT_RECONCILE,
 	OP_ADMIN_ROLE_CHANGE,
 	OP_MEMBER_ADD,
 	OP_PRE_MEMBER_REGISTER,
+	SYSTEM_DISCORD,
+	TARGET_MEMBER_ROLES,
 	AuditContext,
+	AuditLog,
+	assignment_diff,
 	get_audit_context,
 	internal_audit_context,
+	record_audit_logs,
 )
 from app.db.repository import (
 	register_pre_member,
@@ -47,6 +57,22 @@ class PreMemberRequest(BaseModel):
 class AdminSyncRequest(BaseModel):
 	# Discord API の URL に入れるため、数字だけを受け付ける
 	discord_id: str = Field(pattern=r"^[0-9]{1,20}$")
+
+
+Snowflake = Annotated[str, Field(pattern=r"^[0-9]{1,20}$")]
+
+
+class BotRoleChange(BaseModel):
+	discord_id: Snowflake
+	added: list[Snowflake] = []
+	removed: list[Snowflake] = []
+
+
+class BotRoleAuditRequest(BaseModel):
+	operation: Literal[OP_BOT_MEMBER_JOIN, OP_BOT_RECONCILE]
+	# push から起動された reconcile では、push の request_id（UUID）
+	request_id: str | None = Field(default=None, pattern=r"^[0-9a-f-]{36}$")
+	changes: list[BotRoleChange]
 
 
 class AddMemberRequest(BaseModel):
@@ -121,6 +147,32 @@ async def internal_sync_admin(
 	except Exception as e:
 		log_exception_without_message(logger, "internal_sync_admin", e)
 		raise HTTPException(status_code=502, detail="Failed to sync admin membership")
+
+
+@router.post("/internal/role-audit-logs")
+async def internal_record_role_changes(
+	payload: BotRoleAuditRequest,
+	authorization: str | None = Header(default=None),
+) -> dict:
+	"""内部用: Bot が Discord で付け外ししたロールを監査ログに記録する（Discord ボット専用。#229）。
+
+	認証: SHARED_SECRET によるベアラートークン
+	"""
+	verify_internal_authorization(authorization)
+	audit = internal_audit_context(payload.operation)
+	if payload.request_id:
+		audit = replace(audit, request_id=payload.request_id)
+	logs = [
+		AuditLog(SYSTEM_DISCORD, TARGET_MEMBER_ROLES, change.discord_id, ACTION_UPDATE, None, diff)
+		for change in payload.changes
+		if (diff := assignment_diff(change.added, change.removed))
+	]
+	try:
+		await asyncio.to_thread(record_audit_logs, audit, logs)
+	except Exception as e:
+		log_exception_without_message(logger, "internal_record_role_changes", e)
+		raise HTTPException(status_code=500, detail="Failed to record role changes")
+	return {"ok": True, "recorded": len(logs)}
 
 
 @router.post("/pre_member/cleanup")

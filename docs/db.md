@@ -89,13 +89,15 @@ CREATE INDEX idx_role_audit_logs_occurred_at ON role_audit_logs (occurred_at DES
 | | `member_add` | `POST /api/v1/members/member/add` |
 | | `members_sync` | `POST /api/v1/roles/members/sync`（Bot が操作できないロールの割当。#239） |
 | | `admin_role_change` | `POST /api/v1/members/internal/admin/sync`（Bot からの内部呼び出し。#252） |
+| | `bot_member_join` | サーバー参加時に Discord Bot が付けたロール（`POST /api/v1/members/internal/role-audit-logs`。#229） |
+| | `bot_reconcile` | Discord Bot の reconcile が付け外ししたロール（同上）。push から起動されたときは push と同じ `request_id` |
 | | `membership_backfill` | 保守用スクリプト `python -m app.scripts.fix_membership_assignments --apply`（[backend.md](backend.md) の「保守用スクリプト」） |
 | `system` | `db` | DB への変更 |
 | | `discord` | Discord への変更 |
 | `target_type` | `category` | `target_id` = カテゴリ ID |
 | | `role` | `target_id` = ロール ID（ロール定義の変更） |
 | | `role_assignment` | `target_id` = ロール ID（ロール単位で見た割り当ての変更。マニフェスト保存・メンバーの同期で使う） |
-| | `member_roles` | `target_id` = Discord ユーザー ID（メンバー単位で見たロールの付け外し。push・self-batch・入会・pre-member 登録・本会員の承認（`member/add`）・保守用スクリプトで使う） |
+| | `member_roles` | `target_id` = Discord ユーザー ID（メンバー単位で見たロールの付け外し。push・self-batch・入会・pre-member 登録・本会員の承認（`member/add`）・保守用スクリプト・Discord Bot で使う） |
 | | `membership` | `target_id` = Discord ユーザー ID（`user_memberships` の会員種別の追加・削除。マニフェスト保存・admin ロールの変更の取り込み・保守用スクリプトで使う） |
 | `action` | `create` / `update` / `delete` | 作成・更新・削除 |
 | | `rename_id` | 仮 ID（`draft-…`）、または Discord で削除されたロールの古い ID を、push で作成したロールの ID に置き換え（#322） |

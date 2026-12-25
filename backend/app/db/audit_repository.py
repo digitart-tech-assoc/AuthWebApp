@@ -35,6 +35,9 @@ OP_MEMBER_ADD = "member_add"
 OP_MEMBERS_SYNC = "members_sync"
 OP_ADMIN_ROLE_CHANGE = "admin_role_change"
 OP_MEMBERSHIP_BACKFILL = "membership_backfill"
+# Discord Bot が行ったロールの付け外し（#229）
+OP_BOT_MEMBER_JOIN = "bot_member_join"
+OP_BOT_RECONCILE = "bot_reconcile"
 
 # system
 SYSTEM_DB = "db"

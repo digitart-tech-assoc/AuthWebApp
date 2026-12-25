@@ -12,6 +12,7 @@ import uvicorn
 from discord.ext import commands, tasks
 from fastapi import FastAPI
 
+from app.services.role_audit import OP_MEMBER_JOIN, record_role_changes
 from app.shared_secret import validate_shared_secret
 from app.web.internal_api import router as internal_router
 
@@ -102,8 +103,13 @@ async def _assign_roles(member: discord.Member, configured_ids: str, label: str)
 		else:
 			logger.error(f"{label} role {role_id} not found in guild {DISCORD_GUILD_ID}")
 	if roles:
+		current_ids = {role.id for role in member.roles}
 		await member.add_roles(*roles)
 		logger.info(f"Assigned {label} role to {member.id}")
+		# 監査ログには、実際に付いたロールだけを残す（#229）
+		added = [str(role.id) for role in roles if role.id not in current_ids]
+		if added:
+			await record_role_changes(OP_MEMBER_JOIN, [{"discord_id": str(member.id), "added": added, "removed": []}])
 
 
 async def _register_pre_member(discord_id: int) -> str | None:

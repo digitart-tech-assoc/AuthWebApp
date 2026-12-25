@@ -7,6 +7,7 @@
 """
 
 import asyncio
+import json
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -25,8 +26,9 @@ MEMBER_ID = 300000000000000003
 
 
 class _FakeMember:
-	def __init__(self, events: list[str], missing_role_ids: tuple[str, ...]) -> None:
+	def __init__(self, events: list[str], missing_role_ids: tuple[str, ...], current_role_ids: tuple[str, ...]) -> None:
 		self.id = MEMBER_ID
+		self.roles = [SimpleNamespace(id=int(role_id)) for role_id in current_role_ids]
 		self.assigned: list[str] = []
 		self._events = events
 		self.guild = SimpleNamespace(
@@ -53,22 +55,31 @@ class OnMemberJoinTest(unittest.TestCase):
 		sub_role_ids: str = SUB_ROLE_ID,
 		member_role_ids: str = MEMBER_ROLE_ID,
 		missing_role_ids: tuple[str, ...] = (),
+		current_role_ids: tuple[str, ...] = (),
+		audit_status: int = 200,
 	):
-		"""参加を処理し、付けたロール・処理の順序・ログを返す。backend は Backend の応答、または送出する例外。"""
+		"""参加を処理し、付けたロール・処理の順序・ログを返す。backend は Backend の応答、または送出する例外。
+
+		監査ログとして送った内容は self.audits に入れる。
+		"""
 		events: list[str] = []
+		self.audits: list[dict] = []
 
 		def handle(request: httpx.Request) -> httpx.Response:
+			if request.url.path.endswith("/role-audit-logs"):
+				self.audits.append(json.loads(request.content))
+				return httpx.Response(audit_status)
 			events.append("register")
 			if isinstance(backend, Exception):
 				raise backend
 			return backend
 
-		client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
-		member = _FakeMember(events, missing_role_ids)
+		real_client = httpx.AsyncClient
+		member = _FakeMember(events, missing_role_ids, current_role_ids)
 		with mock.patch.multiple(
 			main, DISCORD_GUILD_ID=GUILD_ID, PRE_MEMBER_ROLE_ID=PRE_ROLE_ID,
 			SUB_USER_ROLE_IDS=sub_role_ids, MEMBER_ROLE_IDS=member_role_ids,
-		), mock.patch.object(main.httpx, "AsyncClient", return_value=client), \
+		), mock.patch.object(main.httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(handle), **kw)), \
 			self.assertLogs(main.logger, level="INFO") as logs:
 			asyncio.run(main.on_member_join(member))
 		return member.assigned, events, "\n".join(logs.output)
@@ -122,6 +133,27 @@ class OnMemberJoinTest(unittest.TestCase):
 
 		self.assertEqual(assigned, [MEMBER_ROLE_ID_2])
 		self.assertIn(f"member role {MEMBER_ROLE_ID} not found", output)
+
+	def test_only_newly_added_roles_are_recorded(self) -> None:
+		self._join(
+			_registered("member"), member_role_ids=f"{MEMBER_ROLE_ID},{MEMBER_ROLE_ID_2}", current_role_ids=(MEMBER_ROLE_ID,),
+		)
+
+		self.assertEqual(self.audits, [{
+			"operation": "bot_member_join", "request_id": None,
+			"changes": [{"discord_id": str(MEMBER_ID), "added": [MEMBER_ROLE_ID_2], "removed": []}],
+		}])
+
+	def test_nothing_is_recorded_when_roles_already_exist(self) -> None:
+		self._join(_registered("pre_member"), current_role_ids=(PRE_ROLE_ID,))
+
+		self.assertEqual(self.audits, [])
+
+	def test_failure_to_record_keeps_roles(self) -> None:
+		with self.assertLogs("app.services.role_audit", level="ERROR"):
+			assigned, _, _ = self._join(_registered("pre_member"), audit_status=500)
+
+		self.assertEqual(assigned, [PRE_ROLE_ID])
 
 	def test_falls_back_to_pre_member_role_when_type_is_unknown(self) -> None:
 		cases = {

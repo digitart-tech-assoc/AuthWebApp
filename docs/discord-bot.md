@@ -15,12 +15,13 @@ discord.py (Python 3.11+) をベースに、FastAPI による内部受信用 HTT
    - コンテナオーケストレーション（Kubernetes / Docker）用の稼働確認エンドポイント。
 3. **ロール差分同期 (Reconciliation)**:
    - バックエンドの内部エンドポイント（`GET /api/v1/members/internal/lists`）から最新のメンバーおよび仮入会者リストを取得。
-   - Discord REST API（`/guilds/{guild_id}/members/{user_id}/roles/{role_id}`）を用いて、`PRE_MEMBER_ROLE_ID`・`MEMBER_ROLE_IDS`・`SUB_USER_ROLE_IDS` の付与・剥奪を最小限の呼び出しで実行。
+   - Discord REST API（`/guilds/{guild_id}/members/{user_id}/roles/{role_id}`）を用いて、`PRE_MEMBER_ROLE_ID`・`MEMBER_ROLE_IDS`・`SUB_USER_ROLE_IDS` の付与・剥奪を最小限の呼び出しで実行。先に全メンバーの現在のロールを取得し、変更が必要な人にだけ送る（#229）。取得できない場合は対象者全員に送る。
    - DB（`user_memberships`）を正とし、各リストのユーザーにロールを付与する。
      - `member_list`: `MEMBER_ROLE_IDS` を付与し、`PRE_MEMBER_ROLE_ID` を外す。
      - `sub_user_list`: `SUB_USER_ROLE_IDS`（sub垢 ロール）を付与し、`PRE_MEMBER_ROLE_ID` を外す。`MEMBER_ROLE_IDS` は付与しない（member と sub垢 の両方を持つ状態は正常ではないものとして扱う。#251）。
      - `pre_member_list`（メンバー・sub_user を除く）: `PRE_MEMBER_ROLE_ID` を付与する。
    - リストにいないユーザーのロールは外さない。DB の割り当て（`role_member_assignments`）に合わせて外すのは `POST /api/v1/roles/push` の役割（Bot が操作できないロールは対象外で、`POST /api/v1/roles/members/sync` が Discord の状態を DB の割り当てに取り込む。#239）。
+   - 実際に付け外ししたロールを `POST /api/v1/members/internal/role-audit-logs` に送り、監査ログに記録する（#229）。push から起動されたときは push と同じ `request_id` で記録する。記録に失敗しても付け外しは取り消さない。現在のロールを取得できなかったときは、実際に変わったか分からないため記録しない。
    - 処理結果（成功・失敗件数、エラー理由）を JSON レスポンスとして返却・ログ出力。
 4. **サーバー参加時の登録とロール付与 (`on_member_join`)**:
    - 先に `POST /api/v1/members/pre_member/register` を呼び、応答の `result.membership_type` で付けるロールを決める（#342・#383）。
@@ -31,6 +32,8 @@ discord.py (Python 3.11+) をベースに、FastAPI による内部受信用 HTT
      | `sub_user`（登録済みのサブアカウント。手作業で sub垢 を付けた人の再参加を含む） | `SUB_USER_ROLE_IDS`。pre-member ロールは付けない |
      | `member`（再参加した会員） | `MEMBER_ROLE_IDS`。pre-member ロールは付けない。会員種別以外のロール（自分で付けたロールなど）は次の push で、割当に合わせて付く |
      | 確認できない（Backend のエラー・タイムアウトなど） | `PRE_MEMBER_ROLE_ID` |
+
+   - 新しく付いたロールを、差分同期と同じ API で監査ログに記録する（#229）。
 5. **admin ロールの変更の通知 (`on_member_update` / `on_member_remove`)**（#252）:
    - `ADMIN_ROLE_IDS` のロールが付いた・外れたとき、または誰かがサーバーを抜けたときに、`POST /api/v1/members/internal/admin/sync` を呼ぶ。Backend が Discord の状態を取り直し、`user_memberships` の `admin` の行を合わせる。
    - 送るのは Discord ID だけ。ほかのロールや表示名の変更では通知しない。

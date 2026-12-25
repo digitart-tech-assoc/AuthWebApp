@@ -126,8 +126,10 @@ def _get_token() -> str:
 	return DISCORD_TOKEN.strip()
 
 
-async def _notify_bot_to_reconcile() -> bool:
+async def _notify_bot_to_reconcile(request_id: str) -> bool:
 	"""Discord Bot に対して reconcile を実行するよう要求する。
+
+	request_id を渡し、Bot が付け外ししたロールの監査ログを push と同じ request_id で記録する（#229）。
 	
 	成功した場合は True を返す。失敗した場合はログして False を返す。
 	"""
@@ -135,7 +137,7 @@ async def _notify_bot_to_reconcile() -> bool:
 		async with httpx.AsyncClient(timeout=10.0) as client:
 			resp = await client.post(
 				get_bot_sync_endpoint(),
-				json={"action": "sync_roles"},
+				json={"action": "sync_roles", "request_id": request_id},
 				headers={"Authorization": f"Bearer {SHARED_SECRET}"},
 			)
 			if resp.status_code == 200:
@@ -694,7 +696,7 @@ async def push_roles_to_discord(
 
 	# Notify Discord Bot to reconcile member_list / pre_member_list
 	logger.debug("Notifying Discord Bot to reconcile member lists...")
-	bot_reconciled = await _notify_bot_to_reconcile()
+	bot_reconciled = await _notify_bot_to_reconcile(audit.request_id)
 
 	return {
 		"ok": len(all_errors) == 0,
