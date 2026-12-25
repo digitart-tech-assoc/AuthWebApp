@@ -20,7 +20,7 @@ from app.db.audit_repository import AuditContext, insert_audit_logs
 from app.db.connection import _connect, _log_db_access, limit_lock_wait, retry_on_deadlock
 from app.db.guild_repository import member_roles_audit_logs
 from app.db.membership_assignment_repository import is_member_or_sub_user, lock_memberships
-from app.db.profile_role_repository import apply_role_plans, is_obog
+from app.db.profile_role_repository import apply_role_plans, fetch_department_roles, is_obog
 from app.utils.otp import verify_otp_code
 
 logger = logging.getLogger(__name__)
@@ -355,7 +355,7 @@ def upsert_student_profile_and_promote(
 
 			role_plans: list[RolePlan] = []
 			if require_eligibility or existing is None or existing[3] != department:
-				department_plan = department_role_plan(department)
+				department_plan = department_role_plan(department, fetch_department_roles(cur))
 				if department_plan is not None:
 					role_plans.append(department_plan)
 			if (
