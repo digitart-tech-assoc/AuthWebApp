@@ -4,6 +4,7 @@ import { pushErrorMessage } from "./saveError.ts";
 
 const RETRY = "時間をおいて再度お試しください";
 const DO_NOT_SAVE = "更新が終わるまで保存せず、システム管理者に連絡してください";
+const UPDATE_BOTH_IDS = "環境変数と DB の両方のロール ID を更新";
 const DELETE_AND_SAVE = "不要なロールを削除して保存";
 
 test("原因が分からない失敗は、件数と再試行の案内を出す", () => {
@@ -26,20 +27,21 @@ test("会員種別のロールがないときは、種別を示し、再試行�
   const message = pushErrorMessage({ errors: types, missing_membership_types: types });
   assert.ok(message.includes("（5 件）"));
   assert.ok(message.includes("会員種別（admin、member、OB/OG、sub垢、pre-member）のロールが Discord に見つかりません"));
-  assert.ok(message.includes(DO_NOT_SAVE));
+  assert.ok(message.includes(`${UPDATE_BOTH_IDS}する必要があるため、${DO_NOT_SAVE}`));
+  assert.ok(message.endsWith("更新が終わったら、ページを再読み込みしてから操作してください。"));
   assert.ok(!message.includes(RETRY));
   assert.ok(!message.includes(DELETE_AND_SAVE));
 });
 
-test("両方が原因のときは、枠を空ける・作り直す・ID を更新する・保存する の順に案内する", () => {
+test("両方が原因のときは、枠を空ける・作り直す・ID を更新する・再読み込みする・保存する の順に案内する", () => {
   const message = pushErrorMessage({ errors: ["x", "y"], role_limit_reached: true, missing_membership_types: ["member"] });
   assert.ok(message.includes(DO_NOT_SAVE));
   const steps = [
     DO_NOT_SAVE,
     "Discord で直接、不要なロールを削除して枠を空け",
     "会員種別のロールを作り直してから",
-    "ロール ID の設定を更新してください",
-    "更新が終わったら、Discord で削除したロールを管理画面でも削除して保存してください",
+    `${UPDATE_BOTH_IDS}してください`,
+    "更新が終わったら、ページを再読み込みしてから、Discord で削除したロールを管理画面でも削除して保存してください",
   ];
   const positions = steps.map((step) => message.indexOf(step));
   assert.ok(positions.every((position) => position >= 0));
