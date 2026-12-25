@@ -401,6 +401,17 @@ def test_new_role_is_placed_by_category(ordered_categories, roles, category_id, 
 	assert above == list(reversed(expected[:expected.index(NEW_ROLE_ID)]))
 
 
+def test_new_role_is_placed_below_top_role_of_bot(ordered_categories):
+	# Bot が統合ロール（bot）より上のロール（admin）を持つときは、統合ロールではなく admin が基準になる（#213）
+	db = ordered_categories
+	_set_roles(db, ("admin", None), ("1", "cat-game"), ("bot", None))
+	db.roles["bot"]["is_locked"] = False
+
+	_insert(db, "cat-game")
+
+	assert _db_order(db) == ["admin", "1", "900", "bot"]
+
+
 def test_existing_positions_are_not_changed(ordered_categories):
 	# 新しいロールは、カテゴリの最小値より 1 小さい position にする（0 以下になってもよい。#327）
 	db = ordered_categories

@@ -5,7 +5,7 @@ import asyncio
 import bisect
 import logging
 import os
-from typing import Any
+from typing import Any, NamedTuple
 
 from fastapi import APIRouter, Depends, HTTPException
 import httpx
@@ -628,22 +628,40 @@ def _bot_effective_permissions(roles: list[dict], bot_member: dict | None) -> in
 	return permissions
 
 
-def _manageable_role_ids(roles: list[dict], bot_member: dict | None) -> set[str]:
-	"""Bot が付与・解除できるロール ID を返す。基準ロールを特定できない場合は全て拒否する。"""
+def _movable_role_ids(roles: list[dict], bot_member: dict | None) -> set[str]:
+	"""Bot が並び替えられるロール（Bot の最上位ロールより下のロール。managed ロールも含む）の ID を返す。
+
+	基準ロールを特定できない場合は全て拒否する。
+	"""
 	bot_position = _bot_top_role_position(roles, bot_member)
 	if bot_position is None:
 		return set()
 	return {
 		role["role_id"]
 		for role in roles
-		if not role.get("managed")
-		and role["role_id"] != DISCORD_GUILD_ID
-		and role.get("position", 0) < bot_position
+		if role["role_id"] != DISCORD_GUILD_ID and role.get("position", 0) < bot_position
 	}
 
 
-async def fetch_bot_role_control() -> tuple[frozenset[str], int] | None:
-	"""画面の表示用に、(Bot が操作できないロールの ID, Bot の実効権限) を返す（#213）。
+def _manageable_role_ids(roles: list[dict], bot_member: dict | None) -> set[str]:
+	"""Bot が付与・解除できるロール ID を返す。基準ロールを特定できない場合は全て拒否する。"""
+	managed = {role["role_id"] for role in roles if role.get("managed")}
+	return _movable_role_ids(roles, bot_member) - managed
+
+
+class BotRoleControl(NamedTuple):
+	"""Bot が操作できるロールの範囲（#213）。Discord にないロールは、push で作り直さない会員種別のロールだけを含める。"""
+
+	unmanageable: frozenset[str]
+	"""Bot が編集・削除・割当できないロールの ID"""
+	immovable: frozenset[str]
+	"""Bot が並び替えられないロールの ID（unmanageable のうち、Bot より下の managed ロールを除いたもの）"""
+	permissions: int
+	"""Bot の実効権限"""
+
+
+async def fetch_bot_role_control() -> BotRoleControl | None:
+	"""Bot が操作できるロールの範囲を Discord から取得する（#213）。
 
 	Discord から取得できない場合と、Bot の最上位ロールを特定できない場合は None を返す。
 	"""
@@ -661,11 +679,16 @@ async def fetch_bot_role_control() -> tuple[frozenset[str], int] | None:
 	except Exception as exc:
 		logger.warning("Failed to determine the roles the bot can manage (%s)", describe_exception(exc))
 		return None
-	manageable = _manageable_role_ids(discord_roles, bot_member)
 	if _bot_top_role_position(discord_roles, bot_member) is None:
 		return None
-	unmanageable = frozenset(role["role_id"] for role in discord_roles if role["role_id"] not in manageable)
-	return unmanageable, _bot_effective_permissions(discord_roles, bot_member)
+	# 会員種別のロールは Discord になくても push で作り直さないため、操作できないものとして扱う（#322）
+	role_ids = {role["role_id"] for role in discord_roles}
+	role_ids |= {role_id for ids in membership_role_ids().values() for role_id in ids}
+	return BotRoleControl(
+		unmanageable=frozenset(role_ids - _manageable_role_ids(discord_roles, bot_member)),
+		immovable=frozenset(role_ids - _movable_role_ids(discord_roles, bot_member)),
+		permissions=_bot_effective_permissions(discord_roles, bot_member),
+	)
 
 
 async def fetch_protected_role_ids() -> frozenset[str]:
@@ -1400,7 +1423,9 @@ async def self_create_role(
 
 	# --- 3. マニフェストに保存 ---
 	try:
-		saved, above_role_ids = await asyncio.to_thread(insert_member_created_role, {**role, "role_id": role_id}, audit)
+		saved, above_role_ids = await asyncio.to_thread(
+			insert_member_created_role, {**role, "role_id": role_id}, audit,
+		)
 	except RoleNameConflictError as exc:
 		# 検証後に同名のロールが作られた。作ったロールは取り消す
 		await _rollback_created_role(role_id, created, token, audit)

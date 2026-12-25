@@ -468,7 +468,7 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
       // 新規作成モード
       setAllRoles([
         ...allRoles,
-        { ...role, position: positionAtBottom(allRoles, role.category_id), bot_manageable: true, is_locked: false },
+        { ...role, position: positionAtBottom(allRoles, role.category_id), bot_manageable: true, bot_movable: true, is_locked: false },
       ]);
       setShowNewRole(false);
       showStatus({ kind: "success", msg: `ロール「${role.name}」を追加しました。「変更を確定」で保存してDiscordに同期します` });
@@ -703,6 +703,7 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
           onSaved={handleRoleSaved}
           onClose={() => { setShowNewRole(false); setEditingRole(null); }}
           editingRole={editingRole}
+          categoryOnly={editingRole !== null && !editingRole.bot_manageable}
         />
       )}
 
