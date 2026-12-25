@@ -99,6 +99,8 @@ API リクエスト時は、`Authorization` ヘッダーに以下のいずれか
 - `POST /api/v1/members/member/add` (Admin): 正式メンバー登録・ロール付与 → [詳細](./v1/members.md#post-apiv1membersmemberadd)
 - `POST /api/v1/members/pre_member/register` (Internal): Botからの仮入会登録 → [詳細](./v1/members.md#post-apiv1memberspre_memberregister)
 - `POST /api/v1/members/pre_member/cleanup` (Admin/Internal): 期限切れ仮入会ロールの一括自動解除 → [詳細](./v1/members.md#post-apiv1memberspre_membercleanup)
+- `POST /api/v1/members/internal/admin/sync` (Internal): 1人分の admin を Discord の状態に合わせる（Bot からの通知） → [詳細](./v1/members.md#post-apiv1membersinternaladminsync)
+- `POST /api/v1/members/internal/admin/reconcile` (Internal): 全員分の admin を Discord と照合する（Bot が起動時と定期的に呼ぶ） → [詳細](./v1/members.md#post-apiv1membersinternaladminreconcile)
 - `GET /api/v1/members/internal/lists` (Internal): 内部用メンバーIDリスト照会 → [詳細](./v1/members.md#get-apiv1membersinternallists)
 - `GET /api/v1/year-end` (Admin): 進級・卒業の対象者と回答の一覧 → [詳細](./v1/year-end.md#get-apiv1year-end)
 - `POST /api/v1/year-end/start` (Admin): 進級・卒業の確認の開始 → [詳細](./v1/year-end.md#post-apiv1year-endstart)
