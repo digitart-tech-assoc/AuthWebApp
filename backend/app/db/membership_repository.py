@@ -209,8 +209,11 @@ def _membership_diff(cur: Any, m_type: str, discord_ids: set[str]) -> dict[str, 
 	return {"discord_only": discord_only, "db_only": db_only}
 
 
-def _sync_membership_type(cur: Any, m_type: str, desired_ids: set[str]) -> None:
-	"""1 種別分の user_memberships を、desired_ids（その種別であるべき Discord ID の集合）に合わせて差分更新する。"""
+def _sync_membership_type(cur: Any, m_type: str, desired_ids: set[str]) -> tuple[set[str], set[str]]:
+	"""1 種別分の user_memberships を、desired_ids（その種別であるべき Discord ID の集合）に合わせて差分更新する。
+
+	追加した Discord ID と、削除した Discord ID の集合を返す。
+	"""
 	existing_ids = _existing_membership_ids(cur, m_type)
 
 	removed_ids = existing_ids - desired_ids
@@ -230,9 +233,10 @@ def _sync_membership_type(cur: Any, m_type: str, desired_ids: set[str]) -> None:
 			(discord_id, m_type),
 		)
 	logger.info(
-		"sync_member_lists: membership_type='%s' added=%d removed=%d",
+		"user_memberships synced: membership_type='%s' added=%d removed=%d",
 		m_type, len(added_ids), len(removed_ids),
 	)
+	return added_ids, removed_ids
 
 
 def set_admin_membership(discord_id: str, is_admin_in_discord: bool, audit: AuditContext | None = None) -> bool:
@@ -264,6 +268,31 @@ def set_admin_membership(discord_id: str, is_admin_in_discord: bool, audit: Audi
 				insert_audit_logs(cur, audit, membership_audit_logs(discord_id, added, removed))
 		conn.commit()
 	return changed
+
+
+def reconcile_admin_memberships(
+	guild_member_ids: set[str], admin_ids: set[str] | None, audit: AuditContext | None = None,
+) -> tuple[int, int]:
+	"""全員分の admin の行を、Discord の状態に合わせる（#404）。ほかの種別の行には触れない。
+
+	既存の行は残すため、assigned_by / assigned_at は保たれる。変わった行だけを、同じトランザクションで監査ログに記録する。
+
+	Parameters:
+	- guild_member_ids: サーバーにいる全員の Discord ID
+	- admin_ids: admin ロールを持つ人の Discord ID。判定できないときは None とし、サーバーにいない人の行だけを消す
+
+	Returns: 追加した行の数と、削除した行の数
+	"""
+	with _connect() as conn:
+		with conn.cursor() as cur:
+			if admin_ids is None:
+				admin_ids = _existing_membership_ids(cur, MembershipType.ADMIN) & guild_member_ids
+			added, removed = _sync_membership_type(cur, MembershipType.ADMIN, admin_ids)
+			logs = [log for i in sorted(added) for log in membership_audit_logs(i, [MembershipType.ADMIN], [])]
+			logs += [log for i in sorted(removed) for log in membership_audit_logs(i, [], [MembershipType.ADMIN])]
+			insert_audit_logs(cur, audit, logs)
+		conn.commit()
+	return len(added), len(removed)
 
 
 def _fetch_membership_rows(cur: Any, m_type: str) -> list[dict[str, Any]]:

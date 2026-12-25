@@ -5,6 +5,7 @@
 - 送るのは Discord ID と、退出の通知かどうかだけにする
 - 通信エラー・タイムアウト・5xx のときだけ、間隔を空けて送り直す
 - 通知に失敗しても例外を出さず、ログに残す（ユーザー名は出さない）
+- 起動時・再接続時と定期的に、全員分の照合を頼む（#404）
 """
 
 import asyncio
@@ -158,7 +159,7 @@ class AdminRoleChangeTest(unittest.TestCase):
 		cases = {
 			"backend error": httpx.Response(502, json={"detail": "Failed to sync admin membership"}),
 			"timeout": httpx.ReadTimeout("timeout"),
-			"unexpected response": httpx.Response(200, json={"ok": True}),
+			"unexpected response": httpx.Response(200, content=b"not json"),
 		}
 		for name, backend in cases.items():
 			with self.subTest(name):
@@ -168,6 +169,58 @@ class AdminRoleChangeTest(unittest.TestCase):
 				for call in logger.error.call_args_list + logger.warning.call_args_list:
 					self.assertIn(str(MEMBER_ID), call.args[0])
 					self.assertNotIn(USERNAME, call.args[0])
+
+	def test_reconcile_requests_all_admins(self) -> None:
+		response = httpx.Response(200, json={"ok": True, "admin_roles_valid": True, "added": 0, "removed": 1})
+		requests, logger = self._run(main.admin_reconcile, backend=response)
+
+		self.assertEqual([r.url.path for r in requests], ["/api/v1/members/internal/admin/reconcile"])
+		self.assertEqual(requests[0].headers["Authorization"], "Bearer test-secret")
+		self.assertEqual(requests[0].content, b"")
+		logger.error.assert_not_called()
+
+	def test_reconcile_retries_and_never_raises(self) -> None:
+		"""例外を出すと定期実行が止まる。"""
+		for failure in (httpx.Response(502), httpx.ConnectError("refused")):
+			with self.subTest(failure):
+				requests, logger = self._run(main.admin_reconcile, backend=failure)
+				self.assertEqual(len(requests), len(main.ADMIN_SYNC_RETRY_DELAYS_SECONDS) + 1)
+				logger.error.assert_called_once()
+
+	def test_reconcile_logs_wrong_configuration(self) -> None:
+		response = httpx.Response(200, json={"ok": True, "admin_roles_valid": False, "added": 0, "removed": 0})
+		_, logger = self._run(main.admin_reconcile, backend=response)
+
+		logger.error.assert_called_once()
+
+	def test_reconciles_on_ready(self) -> None:
+		"""初回の on_ready で開始し、再接続時の on_ready では次の定期実行を待たずにやり直す。"""
+		for running, expected in ((False, "start"), (True, "restart")):
+			with self.subTest(expected), mock.patch.object(main, "daily_cleanup"), \
+				mock.patch.object(main, "admin_reconcile") as loop:
+				loop.is_running.return_value = running
+				asyncio.run(main.on_ready())
+				self.assertEqual([c[0] for c in loop.method_calls], ["is_running", expected])
+
+	def test_reconcile_runs_immediately_and_after_restart(self) -> None:
+		"""discord.py のループは、開始とやり直しの直後に 1 回実行する。"""
+		calls: list[str] = []
+
+		async def post(action, *_args):
+			calls.append(action)
+			return None
+
+		async def scenario() -> None:
+			main.admin_reconcile.start()
+			await asyncio.sleep(0.05)
+			self.assertEqual(len(calls), 1)
+			main.admin_reconcile.restart()
+			await asyncio.sleep(0.05)
+			main.admin_reconcile.cancel()
+
+		with mock.patch.multiple(main, DISCORD_GUILD_ID=GUILD_ID, SHARED_SECRET="test-secret", _post_admin_sync=post):
+			asyncio.run(scenario())
+		self.assertEqual(calls, ["reconcile", "reconcile"])
 
 
 if __name__ == "__main__":
