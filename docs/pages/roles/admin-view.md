@@ -36,6 +36,7 @@
 6. **差分プレビューモーダル（`RoleDiffModal`）**:
    - ローカル変更とサーバー（Discord/DB）上の現在状態を比較し、作成・更新・削除・並び替えの差分を一覧表示。
    - 並び替えの差分は position の数値ではなく、追加・削除したロールを除いた全体の順位で判定し、「上から n 番目 → m 番目」と表示する。カテゴリの並び替えやカテゴリの変更で Discord 上の順序が変わるロールも表示する。
+   - Discord で直接変更され、保存すると失われるロールがあれば、内容を注意として表示する（#323）。画面で Discord と同じ値に編集済みの変更は出さない。確認が終わるまで保存ボタンは押せない。確認に失敗した場合は、その旨を表示し、保存はできる。
 7. **反映アクションバー（`PushButton`）**:
    - **DiscordへPush**: マニフェスト差分（`ManifestPatch`）をバックエンドへ保存し、Discord Bot を通じて Discord サーバーへ反映。
    - メンバーが自分で付けられるロールを新しく作成した場合は、Discord のチャンネルに知らせる（[`docs/api/v1/roles.md`](../../api/v1/roles.md) の「新規ロールの作成の通知」を参照）。通知の成否は画面に表示しない。
@@ -55,6 +56,8 @@
 - **マニフェスト差分保存**: `PATCH /api/manifest`
   - バックエンド `PATCH /api/v1/manifest` を呼び出し。
   - メンバーの割当は、画面を開いた時点の割当と比べて追加・削除したメンバーだけを `role_assignment_changes` で送る（`buildManifestPatchPayload`。#228）。画面を開いた後に別の経路（self-batch・入会フロー・別の管理者の保存など）で付いた割当は、この保存で外れない。
+- **Discord で直接行われた変更の確認**: `GET /api/roles/push/preview`
+  - バックエンド `GET /api/v1/roles/push/preview` を呼び出し。
 - **Discord への差分 Push**: `POST /api/roles/push`
   - バックエンド `POST /api/v1/roles/push` を呼び出し。
 - **ロールメンバー一覧取得**: `GET /api/roles/members`

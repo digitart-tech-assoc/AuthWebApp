@@ -52,6 +52,21 @@ CREATE TABLE role_member_assignments (
 );
 ```
 
+### `role_push_baselines`
+最後の push の後に Discord にあったロールの値（基準値）。Discord の現在の値と比べ、Discord で直接変更されたロールを検出するために使います（Alembic `0012_role_push_baselines`、#323）。行は push のときに Backend だけが書き換えます。
+
+```sql
+CREATE TABLE role_push_baselines (
+  role_id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  color TEXT NOT NULL,
+  hoist BOOLEAN NOT NULL,
+  mentionable BOOLEAN NOT NULL,
+  permissions BIGINT NOT NULL,
+  pushed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+```
+
 ### `role_audit_logs`
 ロール定義・割り当ての変更履歴（監査ログ）。DB への変更と、Backend が Discord に加えた変更の両方を記録します（Alembic `0007_add_role_audit_logs`）。
 保存するのは ID（Supabase UUID / Discord ID）とロール定義だけで、メンバーの名前などの個人情報は保存しません。閲覧用の API・画面はないため、Supabase の SQL エディタで確認します。

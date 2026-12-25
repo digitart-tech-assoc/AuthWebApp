@@ -733,9 +733,10 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
       <MembersPanel onSynced={refreshAfterSync} />
 
       {/* Diff confirmation modal */}
-      {showDiffModal && diffData && (
+      {showDiffModal && diffData && pendingRoles && (
         <RoleDiffModal
           diffData={diffData}
+          nextRoles={pendingRoles}
           onClose={() => setShowDiffModal(false)}
           onConfirm={executeSave}
         />

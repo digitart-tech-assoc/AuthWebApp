@@ -78,6 +78,7 @@ DB のマニフェスト（`role_manifests`）を Desired State として読み�
 * **ロール定義**: マニフェストにないロールの削除を先に行い、そのあとでロールの作成・更新を行います（#235）。ロール数が Discord の上限ちょうどのときに、1 つ削除して 1 つ追加する保存を、削除前の作成が上限（`30005`）で失敗せずに反映するためです。
   * マニフェストにあって Discord にないロールは作成し、DB のロール ID（`role_manifests` / `role_member_assignments`）を作成したロールの ID に置き換えます。仮 ID（`draft-…`）の新規ロールも、Discord で直接削除されたロールも同じです。同じ push の中で並び替えと割り当ても反映するため、作り直したロールは元のメンバーに付きます（#322）。
   * 会員種別のロール（`ADMIN_ROLE_IDS` / `MEMBER_ROLE_IDS` / `OBOG_ROLE_IDS` / `SUB_USER_ROLE_IDS` / `PRE_MEMBER_ROLE_ID` で指定したロール）が Discord にない場合は作り直しません。作り直すと環境変数の ID と一致しなくなるためです。`errors` に `Failed to create role <role_id> (membership role is missing in Discord; restore it and update the role ID settings)` が入り、`ok` は `false` になります。Discord でロールを作り直し、環境変数と DB のロール ID を新しい ID に更新してください。DB にないロールは push で削除されるため、更新が終わるまで push しないでください。
+* **基準値の保存**: ロール定義の反映後、Discord にある各ロールの値を `role_push_baselines` に保存します（#323）。更新に失敗したロールは、Discord に残っている値を保存します。保存に失敗した場合はエラーログだけを残し、push を続けます。
 * **並び順**: [マニフェスト API の「ロールの並び順」](manifest.md#ロールの並び順327)で導いた順序を、下から `1..N` の `position` にして送ります。
   * push の最初に、Bot の最上位ロール以上のロール（`is_locked`）を Discord に合わせて更新します（#327）。Bot はこれらのロールを動かせないため、順序も Discord に合わせます。Bot より下に移ったロールは、属するカテゴリの末尾に入れます。変わった行は監査ログに記録します。
   * Bot の最上位ロールを特定できない場合は、保存済みの `is_locked` のまま続けます。
@@ -95,6 +96,33 @@ DB のマニフェスト（`role_manifests`）を Desired State として読み�
   * メンバーのロール割り当ての反映中に上限を超えた場合は、続けて送っても 429 を重ねるだけで、Discord の無効リクエスト数の上限（超えると IP 単位で一時的に遮断される）に近づくため、残りのメンバーへの反映を打ち切ります。`errors` には反映できなかった残りの人数を記録します（Discord ID は含めません）。時間をおいて push をやり直してください。
   * 429 を受ける前でも、応答の `X-RateLimit-Remaining` が 0 であれば `X-RateLimit-Reset-After` の秒数（最大 10 秒）だけ待ってから次のリクエストを送ります。この待機は、同じバケットへ続けて送るとき（push のロールの作成・更新・削除とメンバーへの割り当て、`GET /api/v1/members/pre_member/list` の人数分のメンバー情報の取得）だけ行います。最後のメンバーへの反映の後と、1 回だけ呼ぶ API（self-batch、本会員登録など）では待ちません。
   * 429 の警告ログでは、URL 内の ID を `:id` に置き換えます。
+
+---
+
+## GET `/api/v1/roles/push/preview`
+
+push すると失われる、Discord で直接行われたロールの変更を返します（#323）。DB も Discord も変更しません。管理画面が、保存前の確認ダイアログに表示するために使います。push は、この API の結果に関わらず実行できます。
+
+* **認可レベル**: `Admin`
+
+### レスポンス (200 OK)
+```json
+{
+  "changed": [{ "role_id": "1111", "name": "advisor", "discord": { "permissions": 8 } }],
+  "added": [{ "role_id": "2222", "name": "イベント" }],
+  "removed": [{ "role_id": "3333", "name": "ゲーム", "recreated": true }]
+}
+```
+
+| フィールド | 説明 |
+|---|---|
+| `changed` | 最後の push の後に Discord で変更され、DB の値とも違うロール。`discord` には、変わったフィールド（`name` / `color` / `hoist` / `mentionable` / `permissions`）の Discord の値だけが入る |
+| `added` | Discord で作成され、DB にないロール（push で削除される） |
+| `removed` | Discord で削除されたロール。`recreated` が `false` のロール（会員種別）は、push で作り直されない |
+
+* 最後に push した値は `role_push_baselines` から読みます。記録がないロールは DB の値と比べます。
+* 並び順の変更は対象外です。managed ロールと `@everyone` は含めません。`is_locked` のロールは `changed` に含めません（Bot が上書きできないため）。
+* Discord からロールを取得できない場合は 502 を返します。
 
 ---
 

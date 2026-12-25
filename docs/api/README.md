@@ -85,6 +85,7 @@ API リクエスト時は、`Authorization` ヘッダーに以下のいずれか
 - `PUT /api/v1/manifest` (Admin): マニフェスト一括更新 → [詳細](./v1/manifest.md#put-apiv1manifest)
 - `PATCH /api/v1/manifest` (Admin): マニフェスト差分更新 → [詳細](./v1/manifest.md#patch-apiv1manifest)
 - `POST /api/v1/roles/push` (Admin): DBのロール定義をDiscordへ反映 → [詳細](./v1/roles.md#post-apiv1rolespush)
+- `GET /api/v1/roles/push/preview` (Admin): push で失われる、Discord で直接行われたロールの変更を返す → [詳細](./v1/roles.md#get-apiv1rolespushpreview)
 - `POST /api/v1/roles/self-batch` (Member): 自身のロール一括付与・解除（バッチ更新） → [詳細](./v1/roles.md#post-apiv1rolesself-batch)
 - `GET /api/v1/roles/me/assignments` (Member): 自身のロール割り当て取得 → [詳細](./v1/roles.md#get-apiv1rolesmeassignments)
 - `GET /api/v1/roles/lists` (Admin): 管理ロール名・メンバー一覧取得 → [詳細](./v1/roles.md#get-apiv1roleslists)

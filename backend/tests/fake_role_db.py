@@ -32,6 +32,8 @@ class FakeRoleDB:
 	def __init__(self):
 		self.categories: dict[str, dict[str, Any]] = {}
 		self.roles: dict[str, dict[str, Any]] = {}
+		# role_push_baselines。role_id -> 基準値
+		self.push_baselines: dict[str, dict[str, Any]] = {}
 		self.assignments: set[tuple[str, str]] = set()
 		# (discord_id, membership_type) -> assigned_by
 		self.memberships: dict[tuple[str, str], str | None] = {}
@@ -201,6 +203,12 @@ class FakeCursor:
 				row["role_id"] = new_id
 				db.roles[new_id] = row
 				self.rowcount = 1
+		elif q.startswith("DELETE FROM role_push_baselines"):
+			db.push_baselines = {rid: r for rid, r in db.push_baselines.items() if rid in params[0]}
+		elif q.startswith("INSERT INTO role_push_baselines"):
+			db.push_baselines[params[0]] = dict(zip(("name", "color", "hoist", "mentionable", "permissions"), params[1:]))
+		elif q.startswith("SELECT role_id, name, color, hoist, mentionable, permissions FROM role_push_baselines"):
+			self._rows = [(rid, *r.values()) for rid, r in db.push_baselines.items()]
 		elif q.startswith("UPDATE role_manifests SET is_locked = %s, position = %s"):
 			is_locked, position, role_id = params
 			db.roles[role_id].update(is_locked=is_locked, position=position)
