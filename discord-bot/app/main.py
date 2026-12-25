@@ -27,8 +27,16 @@ DISCORD_GUILD_ID = os.getenv("DISCORD_GUILD_ID", "")
 PRE_MEMBER_ROLE_ID = os.getenv("PRE_MEMBER_ROLE_ID", "")
 MEMBER_ROLE_IDS = os.getenv("MEMBER_ROLE_IDS", "")  # カンマ区切り（会員ロール）
 SUB_USER_ROLE_IDS = os.getenv("SUB_USER_ROLE_IDS", "")  # カンマ区切り（sub垢 ロール）
+ADMIN_ROLE_IDS = os.getenv("ADMIN_ROLE_IDS", "")  # カンマ区切り（admin ロール）
 BACKEND_URL = os.getenv("BACKEND_URL", "http://backend:8000")
 SHARED_SECRET = os.getenv("SHARED_SECRET", "")
+# Backend は Discord API で取り直してから応答し、前の処理が終わるのを待つこともあるため、長めに取る
+ADMIN_SYNC_TIMEOUT_SECONDS = 30.0
+# 全員分の照合は、Backend がメンバーの一覧を取得し終わるまで待つ
+ADMIN_RECONCILE_TIMEOUT_SECONDS = 120.0
+ADMIN_RECONCILE_INTERVAL_HOURS = 1
+# 失敗したときに、次に送るまで待つ秒数。Backend の再デプロイや Discord API の一時的なエラーが収まるのを待つ
+ADMIN_SYNC_RETRY_DELAYS_SECONDS = (5.0, 30.0, 120.0)
 # 稼働環境。production のときは SHARED_SECRET が弱いと起動しない（#80）
 BOT_ENV = os.getenv("BOT_ENV", "").strip().lower()
 
@@ -52,6 +60,12 @@ async def on_ready() -> None:
 			daily_cleanup.start()
 	except Exception:
 		logger.exception("Failed to start daily_cleanup task")
+
+	# 起動時と再接続時（停止中・切断中の変更を受け取れていない）は、次の定期実行を待たずに照合する（#404）
+	if admin_reconcile.is_running():
+		admin_reconcile.restart()
+	else:
+		admin_reconcile.start()
 
 
 @bot.event
@@ -134,6 +148,94 @@ async def _register_pre_member(discord_id: int) -> str | None:
 	except Exception as e:
 		logger.error(f"Failed to register {discord_id} in pre_member_list: {e}")
 		return None
+
+
+@bot.event
+async def on_member_update(before: discord.Member, after: discord.Member) -> None:
+	"""admin ロールが付いた・外れたときだけ、Backend に確認を頼む（#252）。"""
+	if not DISCORD_GUILD_ID or str(after.guild.id) != DISCORD_GUILD_ID:
+		return
+	if _admin_roles_of(before) != _admin_roles_of(after):
+		await _notify_admin_change(after.id)
+
+
+@bot.event
+async def on_raw_member_remove(payload: discord.RawMemberRemoveEvent) -> None:
+	"""サーバーを抜けた人の admin の行が残らないよう、Backend に確認を頼む（#252）。
+
+	on_member_remove は、Bot のキャッシュにいない人（起動直後など）の退出では呼ばれないため使わない。
+	Bot が知っているロールと DB の行が食い違っていても消えるよう、admin ロールの有無では絞らない。
+	"""
+	if not DISCORD_GUILD_ID or str(payload.guild_id) != DISCORD_GUILD_ID:
+		return
+	await _notify_admin_change(payload.user.id, left_guild=True)
+
+
+def _admin_roles_of(member: discord.Member) -> set[str]:
+	"""member が持つロールのうち、ADMIN_ROLE_IDS にあるものの ID を返す。"""
+	admin_role_ids = {r.strip() for r in ADMIN_ROLE_IDS.split(",") if r.strip()}
+	return admin_role_ids & {str(role.id) for role in member.roles}
+
+
+async def _notify_admin_change(discord_id: int, left_guild: bool = False) -> None:
+	"""admin の行を Discord の状態に合わせるよう Backend に頼む。
+
+	送るのは Discord ID と、退出の通知かどうかだけで、admin かどうかは Backend が Discord API で判定する。
+	失敗したときは、次の定期的な照合（admin_reconcile）で直る。
+	"""
+	target = f"admin membership of {discord_id}"
+	result = await _post_admin_sync(
+		"sync", {"discord_id": str(discord_id), "left_guild": left_guild}, target, ADMIN_SYNC_TIMEOUT_SECONDS,
+	)
+	if result is not None:
+		logger.info(f"Synced {target}: is_admin={result.get('is_admin')} changed={result.get('changed')}")
+
+
+@tasks.loop(hours=ADMIN_RECONCILE_INTERVAL_HOURS)
+async def admin_reconcile() -> None:
+	"""全員分の admin の行を Discord と照合するよう Backend に頼む（#404）。
+
+	Bot の停止中の変更、キャッシュにいない人のロール変更（on_member_update が呼ばれない）、失敗した通知を補う。
+	"""
+	if not DISCORD_GUILD_ID or not SHARED_SECRET:
+		return
+	result = await _post_admin_sync("reconcile", None, "all admin memberships", ADMIN_RECONCILE_TIMEOUT_SECONDS)
+	if result is None:
+		return
+	logger.info(f"Reconciled all admin memberships: added={result.get('added')} removed={result.get('removed')}")
+	if not result.get("admin_roles_valid"):
+		logger.error("ADMIN_ROLE_IDS is not configured correctly; only users who left the guild were reconciled")
+
+
+async def _post_admin_sync(action: str, body: dict | None, target: str, timeout: float) -> dict | None:
+	"""Backend の内部 API（/members/internal/admin/<action>）を呼び、応答を返す。失敗したときはログに残し、None を返す。
+
+	通信エラー・タイムアウト・5xx のときは、間隔を空けて送り直す。Backend は毎回 Discord の状態を取り直すため、
+	送り直しても古い状態にはならない。設定の誤り（400）などは送り直しても直らないため、対象にしない。
+	"""
+	try:
+		async with httpx.AsyncClient(timeout=timeout) as client:
+			for delay in (*ADMIN_SYNC_RETRY_DELAYS_SECONDS, None):
+				try:
+					response = await client.post(
+						f"{BACKEND_URL}/api/v1/members/internal/admin/{action}",
+						json=body,
+						headers={"Authorization": f"Bearer {SHARED_SECRET}"},
+					)
+				except httpx.TransportError as e:
+					failure, retryable = type(e).__name__, True
+				else:
+					if response.status_code == 200:
+						return response.json()
+					failure, retryable = str(response.status_code), response.status_code >= 500
+				if not retryable or delay is None:
+					logger.error(f"Failed to sync {target}: {failure}")
+					return None
+				logger.warning(f"Retrying to sync {target} in {delay:g}s: {failure}")
+				await asyncio.sleep(delay)
+	except Exception as e:
+		logger.error(f"Failed to sync {target}: {type(e).__name__}")
+	return None
 
 
 async def run_bot_if_configured() -> None:
