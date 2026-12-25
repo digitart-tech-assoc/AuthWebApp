@@ -6,38 +6,41 @@
 
 ## GET `/api/v1/members/pre_member/list`
 
-仮入会ロール（`pre_member`）を持つユーザーの一覧と、部費の支払いステータスを取得します。
+仮入会者（`user_memberships` の `pre_member`）の一覧と、入会費の支払い状態、結び付いた申請の内容を取得します。
 
 * **認可レベル**: `Admin`
 * **リクエストヘッダー**: `Authorization: Bearer <SUPABASE_JWT_TOKEN>`
+* **クエリパラメータ**（どちらも任意）:
+  * `search`: Discord ID の部分一致
+  * `include_joined`: `true` で、今年度に本入会を終えた人（`member`）も含める（#325）。年度は 4 月 1 日 0 時（日本時間）に切り替わり、`member` の行の `assigned_at` で判定する
 
 ### レスポンス (200 OK)
 ```json
 {
-  "pre_members": [
+  "ok": true,
+  "data": [
     {
       "discord_id": "123456789012345678",
-      "username": "taro_yamada",
-      "display_name": "山田太郎",
-      "avatar": "avatar_hash",
-      "assigned_at": "2026-03-25T10:00:00Z",
+      "discord_username": "sample_user",
+      "discord_display_name": "見本",
+      "assigned_at": "2026-04-10T10:00:00+00:00",
+      "joined_at": null,
+      "join_status": "not_applied",
       "is_paid": true,
-      "paid_at": "2026-03-26T14:30:00Z",
-      "note": "PayPay支払い確認済み"
-    },
-    {
-      "discord_id": "987654321098765432",
-      "username": "hanako_suzuki",
-      "display_name": "鈴木花子",
-      "avatar": null,
-      "assigned_at": "2026-03-27T08:00:00Z",
-      "is_paid": false,
-      "paid_at": null,
-      "note": null
+      "name": "見本 太郎",
+      "student_number": "1A125001",
+      "form_type": "aoyama-student"
     }
   ]
 }
 ```
+
+* `name`・`student_number`・`form_type`: 「Discord で参加」で結び付いた申請（[join.md](join.md#post-apiv1joindiscord)）の内容。結び付きがない人は `null`。複数の申請に結び付いている人は、最後に結び付けた申請を使う
+* `student_number`: 在学生向けフォーム（`aoyama-student`）の大学メールから求める。ほかの区分は `null`
+* `join_status`: `not_applied`（仮入会のまま）または `completed`（本入会を終えた）。申請だけして完了していない状態は、本入会の処理にないため設けていない
+* `assigned_at` は仮入会日、`joined_at` は本入会日。本入会で `pre_member` の行を消すため、本入会を終えた人の `assigned_at` は `null` になる
+
+氏名・学生番号は個人情報のため、ログ・エラーには出しません。
 
 ---
 

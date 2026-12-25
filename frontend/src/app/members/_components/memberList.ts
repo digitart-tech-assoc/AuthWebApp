@@ -2,29 +2,55 @@
 
 import type { PreMember } from "@/actions/members";
 
-export type PaymentFilter = "all" | "paid" | "unpaid";
+export type MemberFilters = {
+  query: string;
+  payment: "all" | "paid" | "unpaid";
+  /** 申請の区分（form_type）。none は、申請と結び付いていない人 */
+  formType: "all" | "aoyama-student" | "prospective-student" | "none";
+  joinStatus: "all" | PreMember["join_status"];
+};
+
+export const NO_FILTERS: MemberFilters = { query: "", payment: "all", formType: "all", joinStatus: "all" };
+
+export const FORM_TYPE_LABELS: Record<string, string> = {
+  "aoyama-student": "在学生",
+  "prospective-student": "入学見込み",
+};
+export const JOIN_STATUS_LABELS = { not_applied: "未申請", completed: "完了" } as const;
 
 export const PAGE_SIZE = 20;
 
-/** 一覧に出す名前。サーバーでの表示名を優先し、なければユーザー名にする（取得できないときは空文字） */
-export function memberName(member: PreMember): string {
+/** Discord 名。サーバーでの表示名を優先し、なければユーザー名にする（取得できないときは空文字） */
+export function discordName(member: PreMember): string {
   return member.discord_display_name || member.discord_username || "";
 }
 
-/** Discord の表示名・ユーザー名の部分一致（大文字と小文字は区別しない）と、入会費の状態で絞り込む */
-export function filterMembers(members: PreMember[], query: string, payment: PaymentFilter): PreMember[] {
+/** 一覧の見出しに出す名前。申請の氏名を優先し、申請と結び付いていない人は Discord 名にする */
+export function memberName(member: PreMember): string {
+  return member.name || discordName(member);
+}
+
+/** 申請の区分。申請と結び付いていない人は空文字 */
+export function formTypeLabel(member: PreMember): string {
+  return member.form_type ? (FORM_TYPE_LABELS[member.form_type] ?? "その他") : "";
+}
+
+/** Discord の表示名・ユーザー名の部分一致（大文字と小文字は区別しない）と、入会費・区分・本入会の状態で絞り込む */
+export function filterMembers(members: PreMember[], { query, payment, formType, joinStatus }: MemberFilters): PreMember[] {
   const keyword = query.trim().toLowerCase();
   return members.filter((member) => {
     if (payment !== "all" && member.is_paid !== (payment === "paid")) return false;
+    if (formType !== "all" && (member.form_type ?? "none") !== formType) return false;
+    if (joinStatus !== "all" && member.join_status !== joinStatus) return false;
     return [member.discord_display_name, member.discord_username].some((value) =>
       (value ?? "").toLowerCase().includes(keyword),
     );
   });
 }
 
-/** 仮入会日の新しい順に並べる。仮入会日がない人は最後にする */
+/** 仮入会日（本入会を終えた人は本入会日）の新しい順に並べる。どちらもない人は最後にする */
 export function sortByNewest(members: PreMember[]): PreMember[] {
-  const time = (member: PreMember) => (member.assigned_at ? Date.parse(member.assigned_at) : 0);
+  const time = (member: PreMember) => Date.parse(member.assigned_at ?? member.joined_at ?? "") || 0;
   return [...members].sort((a, b) => time(b) - time(a));
 }
 
@@ -59,12 +85,15 @@ function csvCell(value: string): string {
 /** 一覧に出している項目の CSV。Excel で文字化けしないよう BOM を付ける */
 export function toCsv(members: PreMember[]): string {
   const lines = members.map((member) => [
-    memberName(member),
+    member.name ?? "",
+    member.student_number ?? "",
+    formTypeLabel(member),
+    discordName(member),
     formatDate(member.assigned_at),
     member.is_paid ? "支払済み" : "未払い",
-    "未申請",
+    JOIN_STATUS_LABELS[member.join_status],
   ]);
-  return "\uFEFF" + [["Discord 名", "仮入会日", "入会費", "本入会"], ...lines].map((line) => line.map(csvCell).join(",")).join("\r\n") + "\r\n";
+  return "\uFEFF" + [["氏名", "学生番号", "区分", "Discord 名", "仮入会日", "入会費", "本入会"], ...lines].map((line) => line.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }
 
 /**
