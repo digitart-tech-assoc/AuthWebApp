@@ -3,14 +3,13 @@
 import type { PreMember } from "@/actions/members";
 
 export type MemberFilters = {
-  query: string;
   payment: "all" | "paid" | "unpaid";
   /** 申請の区分（form_type）。none は、申請と結び付いていない人 */
   formType: "all" | "aoyama-student" | "prospective-student" | "none";
   joinStatus: "all" | PreMember["join_status"];
 };
 
-export const NO_FILTERS: MemberFilters = { query: "", payment: "all", formType: "all", joinStatus: "all" };
+export const NO_FILTERS: MemberFilters = { payment: "all", formType: "all", joinStatus: "all" };
 
 export const FORM_TYPE_LABELS: Record<string, string> = {
   "aoyama-student": "在学生",
@@ -35,16 +34,29 @@ export function formTypeLabel(member: PreMember): string {
   return member.form_type ? (FORM_TYPE_LABELS[member.form_type] ?? "その他") : "";
 }
 
-/** Discord の表示名・ユーザー名の部分一致（大文字と小文字は区別しない）と、入会費・区分・本入会の状態で絞り込む */
-export function filterMembers(members: PreMember[], { query, payment, formType, joinStatus }: MemberFilters): PreMember[] {
-  const keyword = query.trim().toLowerCase();
+/** 全角と半角、大文字と小文字、空白の有無の違いをなくす */
+const normalize = (value: string) => value.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+
+/** 学生番号・氏名・Discord の表示名とユーザー名の部分一致で探す。支払いを記録していない人を先に出す */
+export function searchMembers(members: PreMember[], query: string): PreMember[] {
+  const keyword = normalize(query);
+  if (!keyword) return [];
+  return members
+    .filter((member) =>
+      [member.student_number, member.name, member.discord_display_name, member.discord_username].some((value) =>
+        normalize(value ?? "").includes(keyword),
+      ),
+    )
+    .sort((a, b) => Number(a.is_paid) - Number(b.is_paid));
+}
+
+/** 入会費・区分・本入会の状態で絞り込む */
+export function filterMembers(members: PreMember[], { payment, formType, joinStatus }: MemberFilters): PreMember[] {
   return members.filter((member) => {
     if (payment !== "all" && member.is_paid !== (payment === "paid")) return false;
     if (formType !== "all" && (member.form_type ?? "none") !== formType) return false;
     if (joinStatus !== "all" && member.join_status !== joinStatus) return false;
-    return [member.discord_display_name, member.discord_username].some((value) =>
-      (value ?? "").toLowerCase().includes(keyword),
-    );
+    return true;
   });
 }
 
