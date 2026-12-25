@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 import { CircleAlert, Lock } from "lucide-react"
 import { getYearEndOverview, type YearEndOverview } from "@/actions/yearEnd"
 import { inputClass } from "@/components/forms/FormField"
@@ -28,9 +29,11 @@ function FilterField({ id, label, children }: { id: string; label: string; child
 }
 
 export default function YearEndPage() {
+  // 会員管理のお知らせから、届け出のある年度を開くために使う
+  const initialYear = Number(useSearchParams().get("fiscal_year")) || undefined
   const [overview, setOverview] = useState<YearEndOverview | null>(null)
   const [failed, setFailed] = useState(false)
-  const [filters, setFilters] = useState<YearEndFilters>({ kind: "all", answer: "all" })
+  const [filters, setFilters] = useState<YearEndFilters>({ kind: "all", answer: initialYear ? "leave" : "all" })
 
   const load = useCallback(
     (fiscalYear?: number) =>
@@ -44,8 +47,8 @@ export default function YearEndPage() {
   )
 
   useEffect(() => {
-    load()
-  }, [load])
+    load(initialYear)
+  }, [load, initialYear])
 
   const rows = overview ? filterYearEnd(overview.members, filters) : []
   const counts = overview ? countYearEnd(overview.members) : null

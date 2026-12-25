@@ -17,6 +17,8 @@
 - 「進級」の人は、届け出がないことが進級を意味するため、「未回答」ではなく「届け出なし」と表示する
 - 表示の決まりは `_components/yearEndList.ts` にまとめ、`yearEndList.test.mjs` でテストする
 
+- `?fiscal_year=2026` を付けて開くと、その年度の「退学・転出」に絞り込んだ状態で表示する（会員管理のお知らせから使う）
+
 ## 仕様API
 
 - `GET /api/v1/year-end`、`POST /api/v1/year-end/start`、`POST /api/v1/year-end/post`（[API 仕様](../../../api/v1/year-end.md)）
