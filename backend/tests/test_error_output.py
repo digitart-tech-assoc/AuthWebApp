@@ -28,7 +28,7 @@ API_DIR = APP_DIR / "api"
 # 例外を受け取ってもメッセージをレスポンスに出さない（ログ出力・メッセージを除いて表す）関数
 SAFE_CALLS = {"describe_exception", "log_exception_without_message", "_log_push_error", "redact_snowflakes", "type", "print"}
 # 自前の例外で、メッセージが固定文言のもの（app/core/exceptions.py）。detail にそのまま使ってよい
-FIXED_MESSAGE_EXCEPTIONS = {"OTPVerificationBusyError", "RegistrationNotEligibleError"}
+FIXED_MESSAGE_EXCEPTIONS = {"OTPVerificationBusyError", "RegistrationNotEligibleError", "StudentEmailNotVerifiedError"}
 
 
 def _call_name(node: ast.Call) -> str | None:

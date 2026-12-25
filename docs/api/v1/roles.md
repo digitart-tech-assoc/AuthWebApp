@@ -39,6 +39,7 @@ DB のマニフェスト（`role_manifests`）を Desired State として読み�
   "skipped_members": 0,
   "bot_reconciled": true,
   "role_limit_reached": false,
+  "missing_membership_types": [],
   "errors": []
 }
 ```
@@ -57,6 +58,7 @@ DB のマニフェスト（`role_manifests`）を Desired State として読み�
 | `skipped_members` | ギルド外のため割り当て反映をスキップしたユーザー数。割り当てはDBに保持し、削除しない |
 | `bot_reconciled` | Discord Bot への reconcile の依頼が成功したか |
 | `role_limit_reached` | Discord のロール数の上限（Discord のエラーコード `30005`）により、ロールを作成できなかったか（#235）。`true` のとき、`errors` の該当の項目は `Failed to create role <role_id> (Discord guild role limit reached)` になる |
+| `missing_membership_types` | DB にあるロールが Discord にないため反映できなかった会員種別（`admin` / `member` / `obog` / `sub_user` / `pre_member`）の配列（#377）。1 つの種別で複数のロールがなくても 1 つにまとめる。なければ空の配列。管理画面は、この値があるときに原因と、ID の更新が終わるまで保存しないことを案内する |
 | `errors` | 失敗した操作の内容（文字列の配列）。対象の ID・件数・HTTP ステータス（ステータスがない場合は例外の型名）のみを含み、例外メッセージや Discord の応答本文は含めない（詳細は Backend のログに出す） |
 
 ### エラーレスポンス
@@ -75,7 +77,7 @@ DB のマニフェスト（`role_manifests`）を Desired State として読み�
 ### Discord への反映方式
 * **ロール定義**: マニフェストにないロールの削除を先に行い、そのあとでロールの作成・更新を行います（#235）。ロール数が Discord の上限ちょうどのときに、1 つ削除して 1 つ追加する保存を、削除前の作成が上限（`30005`）で失敗せずに反映するためです。
   * マニフェストにあって Discord にないロールは作成し、DB のロール ID（`role_manifests` / `role_member_assignments`）を作成したロールの ID に置き換えます。仮 ID（`draft-…`）の新規ロールも、Discord で直接削除されたロールも同じです。同じ push の中で並び替えと割り当ても反映するため、作り直したロールは元のメンバーに付きます（#322）。
-  * 会員種別のロール（`ADMIN_ROLE_IDS` / `MEMBER_ROLE_IDS` / `OBOG_ROLE_IDS` / `SUB_USER_ROLE_IDS` / `PRE_MEMBER_ROLE_ID` で指定したロール）が Discord にない場合は作り直しません。作り直すと環境変数の ID と一致しなくなるためです。`errors` に `Failed to create role <role_id> (membership role is missing in Discord; restore it and update the role ID settings)` が入り、`ok` は `false` になります。Discord でロールを作り直し、環境変数と DB のロール ID を新しい ID に更新してください。DB にないロールは push で削除されるため、更新が終わるまで push しないでください。
+  * 会員種別のロール（`ADMIN_ROLE_IDS` / `MEMBER_ROLE_IDS` / `OBOG_ROLE_IDS` / `SUB_USER_ROLE_IDS` / `PRE_MEMBER_ROLE_ID` で指定したロール）が Discord にない場合は作り直しません。作り直すと環境変数の ID と一致しなくなるためです。`errors` に `Failed to create role <role_id> (membership role is missing in Discord; restore it and update the role ID settings)` が入り、`ok` は `false` になります。Discord でロールを作り直し、環境変数と DB のロール ID を新しい ID に更新してください。DB にないロールは push で削除されるため、更新が終わるまで push しないでください。開いたままの管理画面は古いロール ID を持っており、そのまま保存すると DB に古い ID の行が復活することがあるため、更新が終わったら画面を再読み込みしてください。ロール数も上限に達している場合（`role_limit_reached` が `true`）は、そのままではロールを作り直せないため、先に Discord で直接、不要なロールを削除して枠を空けます。直接削除したロールはマニフェストに残っていると push で作り直されるため、ID の更新が終わったら、マニフェストからも削除して push してください。
 * **メンバーのロール割り当て**: DB の割り当てと Discord 上の現在のロールの差分をメンバーごとにまとめて反映します。
   * 各メンバーへの反映の直前に、そのメンバーの DB の割り当てを読み直して差分を計算し直します。push の途中で self-batch などにより変わった割り当てを、開始時の DB の情報で巻き戻さないためです。読み直したあと反映するまでの短い間に割り当てが変わった場合は、巻き戻ることがあります。
   * 差分が 1 件だけのメンバーは、ほかのロールに触れない `PUT` / `DELETE /guilds/{guild_id}/members/{user_id}/roles/{role_id}` で反映します。

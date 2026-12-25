@@ -291,6 +291,8 @@ CREATE INDEX idx_student_profiles_student_number ON student_profiles (student_nu
 CREATE INDEX idx_student_profiles_created_at ON student_profiles (created_at);
 ```
 
+* `email_verified` / `email_verified_at`: `email_aoyama` の所有を OTP で確認したかどうかと、その日時。登録済みの会員がメールアドレスの変わる更新をすると、`FALSE` / `NULL` に戻す（[student.md](api/v1/student.md)）。#360 より前に保存された行は、確認していなくても `TRUE` の場合がある。
+
 ### `join_requests`
 入学見込み生や外部からの問い合わせ・仮入会リクエスト情報。
 
