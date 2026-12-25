@@ -28,6 +28,7 @@ from app.db.audit_repository import (
 	assignment_diff,
 	insert_audit_logs,
 )
+from app.db.profile_role_repository import remove_grade_roles_from_obog
 
 # 保存で更新する種別（admin は含めない）
 SAVE_MANAGED_TYPES: tuple[str, ...] = (
@@ -179,4 +180,6 @@ def apply_membership_changes(
 			logs.extend(membership_audit_logs(discord_id, added_types, removed_types))
 
 	insert_audit_logs(cur, audit, logs)
+	# OB/OG になった人から学年のロールを外す（Discord には次の push で反映する。#352）
+	remove_grade_roles_from_obog(cur, result, audit)
 	return result

@@ -1,8 +1,8 @@
-"""役割: 今の会員のロールの割当を、学生プロフィールの内容（学部学科）に合わせる（#351）
+"""役割: 今の会員のロールの割当を、学生プロフィールの内容（学部学科・学年）に合わせる（#351・#352）
 
 既定では差分を表示するだけで、何も書き込まない。対応表にあるロールだけを変える。
 
-使い方（Backend のコンテナ内で実行する。DATABASE_URL と DEPARTMENT_ROLE_IDS の環境変数が必要）:
+使い方（Backend のコンテナ内で実行する。DATABASE_URL と DEPARTMENT_ROLE_IDS / GRADE_ROLE_IDS の環境変数が必要。未設定の側は変えない）:
 	python -m app.scripts.sync_profile_roles             # 件数の確認だけ（dry-run）
 	python -m app.scripts.sync_profile_roles --details   # 人ごとの差分（Discord ID とロール ID）も表示する
 	python -m app.scripts.sync_profile_roles --apply     # 反映する（監査ログに記録する）
@@ -18,7 +18,7 @@ import sys
 import uuid
 from collections import Counter
 
-from app.core.profile_roles import department_role_plan
+from app.core.profile_roles import department_role_plan, grade_role_plan
 from app.db.audit_repository import OP_PROFILE_ROLE_BACKFILL, AuditContext
 from app.db.connection import _connect
 from app.db.profile_role_repository import apply_role_plans, fetch_profile_role_plans
@@ -27,13 +27,13 @@ ACTOR_SUB = "maintenance-script"
 
 
 def main(argv: list[str] | None = None) -> int:
-	parser = argparse.ArgumentParser(description="ロールの割当を、学生プロフィールの内容に合わせる（#351）")
+	parser = argparse.ArgumentParser(description="ロールの割当を、学生プロフィールの内容に合わせる（#351・#352）")
 	parser.add_argument("--apply", action="store_true", help="変更を反映する（指定しなければ差分の確認だけ）")
 	parser.add_argument("--details", action="store_true", help="人ごとの差分を表示する")
 	args = parser.parse_args(argv)
 
-	if department_role_plan("") is None:
-		print("DEPARTMENT_ROLE_IDS is not set or invalid", file=sys.stderr)
+	if department_role_plan("") is None and grade_role_plan("", None, is_obog=True) is None:
+		print("DEPARTMENT_ROLE_IDS and GRADE_ROLE_IDS are not set or invalid", file=sys.stderr)
 		return 1
 
 	request_id = str(uuid.uuid4())

@@ -1,4 +1,4 @@
-"""役割: 学生プロフィールの内容と Discord ロールの対応（#351）
+"""役割: 学生プロフィールの内容と Discord ロールの対応（#351・#352）
 
 対応は環境変数の JSON で指定する。対応に含まれるロールだけを操作し、ほかのロールには触れない。
 環境変数はテストや設定変更に追従できるよう、呼び出しのたびに読む。
@@ -15,6 +15,11 @@ logger = logging.getLogger(__name__)
 
 # {"文学部 英米文学科": "<ロール ID>", ...}。キーは画面の学部学科の一覧（frontend/src/lib/validation.ts）と同じ文字列
 DEPARTMENT_ROLE_IDS_ENV = "DEPARTMENT_ROLE_IDS"
+# {"B1": "<ロール ID>", "M2": ["<院生のロール ID>", "<M2 のロール ID>"], ...}。キーは grade_role_key を参照
+GRADE_ROLE_IDS_ENV = "GRADE_ROLE_IDS"
+
+# 学生番号の先頭の文字 -> 学年のキーの先頭（学部・修士・博士）
+_COURSE_PREFIXES = {"1": "B", "3": "M", "4": "D"}
 
 
 class RolePlan(NamedTuple):
@@ -58,3 +63,18 @@ def _role_plan(env_var: str, key: str) -> RolePlan | None:
 def department_role_plan(department: str) -> RolePlan | None:
 	"""学部学科のロールの付け外しを返す。対応にない学部学科では、どのロールも付けない。未設定なら None。"""
 	return _role_plan(DEPARTMENT_ROLE_IDS_ENV, department.strip())
+
+
+def grade_role_key(student_number: str, grade: int | None) -> str | None:
+	"""学年のロールの対応のキー（学部 3 年なら "B3"、修士 1 年なら "M1"）。学年が空欄か、課程が分からなければ None。"""
+	prefix = _COURSE_PREFIXES.get(student_number.strip()[:1])
+	return None if grade is None or prefix is None else f"{prefix}{grade}"
+
+
+def grade_role_plan(student_number: str, grade: int | None, *, is_obog: bool = False) -> RolePlan | None:
+	"""学年のロールの付け外しを返す。OB/OG では、すべて外す。
+
+	未設定のときと、学年が空欄・課程が分からないときは None（今のロールを変えない）。
+	"""
+	key = "" if is_obog else grade_role_key(student_number, grade)
+	return None if key is None else _role_plan(GRADE_ROLE_IDS_ENV, key)
