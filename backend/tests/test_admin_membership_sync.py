@@ -2,7 +2,8 @@
 
 - admin の行を、通知の内容ではなく Discord API で取り直した状態に合わせる
 - サーバーを抜けた人の admin の行は消す
-- Discord から取得できないとき、ロールの設定が正しくないときは行を変更しない
+- Discord から取得できないとき、ロールの設定が正しくないときは行を変更しない（サーバーを抜けた人は設定によらず消す）
+- 退出の通知で admin の行がなければ、Discord に問い合わせない
 - admin 以外の種別の行は変更しない
 - 実際に変わったときだけ監査ログに記録する
 - 「Discord から同期」と並行しても、古い状態で上書きしない
@@ -62,6 +63,9 @@ class _FakeConnection:
 			if params in self.rows:
 				self.rows.remove(params)
 				self._returned = (params[0],)
+		elif normalized.startswith("SELECT 1 FROM user_memberships WHERE discord_id = %s AND membership_type = ANY(%s)"):
+			if any((params[0], m_type) in self.rows for m_type in params[1]):
+				self._returned = (1,)
 		elif normalized.startswith("INSERT INTO role_audit_logs"):
 			_, operation, system, target_type, target_id, _, _, after, actor_sub, _ = params
 			self.audit.append({
@@ -185,6 +189,55 @@ def test_keeps_row_when_admin_role_ids_are_wrong(db, discord, monkeypatch, confi
 	assert db.rows == {(USER_ID, "admin")}
 
 
+@pytest.mark.parametrize("left_guild", [True, False])
+@pytest.mark.parametrize("configured", ["", f"{ADMIN_ROLE},role-deleted"], ids=["not set", "not in discord"])
+def test_removes_row_of_left_user_even_when_admin_role_ids_are_wrong(db, discord, monkeypatch, configured, left_guild):
+	"""サーバーにいない人は、どのロールが設定されていても admin ではない。"""
+	monkeypatch.setenv("ADMIN_ROLE_IDS", configured)
+	discord.fetch_member.return_value = None
+	db.rows = {(USER_ID, "admin"), ("other", "admin")}
+
+	res = _post({"discord_id": USER_ID, "left_guild": left_guild})
+
+	assert res.status_code == 200
+	assert res.json()["changed"] is True
+	assert db.rows == {("other", "admin")}
+
+
+def test_keeps_row_of_left_user_when_guild_is_not_found(db, discord):
+	"""サーバー ID の誤りでは、メンバーの取得も 404（None）になる。退出と取り違えて消さない。"""
+	discord.fetch_member.return_value = None
+	discord.fetch_roles.side_effect = RuntimeError("guild not found")
+	db.rows = {(USER_ID, "admin")}
+
+	res = _post({"discord_id": USER_ID, "left_guild": True})
+
+	assert res.status_code == 502
+	assert db.rows == {(USER_ID, "admin")}
+
+
+def test_leave_without_admin_row_does_not_call_discord(db, discord):
+	db.rows = {(USER_ID, "member"), ("other", "admin")}
+
+	res = _post({"discord_id": USER_ID, "left_guild": True})
+
+	assert res.json() == {"ok": True, "discord_id": USER_ID, "is_admin": False, "changed": False}
+	assert db.rows == {(USER_ID, "member"), ("other", "admin")}
+	discord.fetch_member.assert_not_awaited()
+	discord.fetch_roles.assert_not_awaited()
+
+
+def test_leave_notification_uses_discord_state_when_row_exists(db, discord):
+	"""退出の通知が遅れて届き、すでに再参加して admin ロールを持っていれば、行を残す。"""
+	discord.fetch_member.return_value = {"user_id": USER_ID, "role_ids": [ADMIN_ROLE]}
+	db.rows = {(USER_ID, "admin")}
+
+	res = _post({"discord_id": USER_ID, "left_guild": True})
+
+	assert res.json()["is_admin"] is True
+	assert db.rows == {(USER_ID, "admin")}
+
+
 def test_rejects_wrong_secret(db, discord):
 	res = _post(secret="wrong")
 
@@ -229,6 +282,32 @@ async def test_concurrent_notifications_end_with_latest_discord_state(db, discor
 	current["roles"] = []
 	await admin_membership.sync_admin_membership("guild-1", "token", USER_ID, audit)
 	await first
+
+	assert db.rows == set()
+
+
+@pytest.mark.asyncio
+async def test_leave_during_grant_removes_row_added_later(db, discord, fresh_lock):
+	"""付与の処理中に届いた退出の通知は、付与が行を追加したあとで行の有無を確認する。"""
+	fetched, release = asyncio.Event(), asyncio.Event()
+
+	async def fetch(*_args, **_kwargs):
+		if fetched.is_set():
+			return None
+		fetched.set()
+		await release.wait()
+		return {"user_id": USER_ID, "role_ids": [ADMIN_ROLE]}
+
+	discord.fetch_member.side_effect = fetch
+	audit = internal_audit_context("test")
+	grant = asyncio.create_task(admin_membership.sync_admin_membership("guild-1", "token", USER_ID, audit))
+	await fetched.wait()
+	leave = asyncio.create_task(
+		admin_membership.sync_admin_membership("guild-1", "token", USER_ID, audit, left_guild=True)
+	)
+	await asyncio.sleep(0.01)
+	release.set()
+	await asyncio.gather(grant, leave)
 
 	assert db.rows == set()
 

@@ -57,6 +57,8 @@ class PreMemberRequest(BaseModel):
 class AdminSyncRequest(BaseModel):
 	# Discord API の URL に入れるため、数字だけを受け付ける
 	discord_id: str = Field(pattern=r"^[0-9]{1,20}$")
+	# サーバーからの退出の通知か。admin の行がない人の Discord への問い合わせを省くためだけに使う
+	left_guild: bool = False
 
 
 Snowflake = Annotated[str, Field(pattern=r"^[0-9]{1,20}$")]
@@ -139,6 +141,7 @@ async def internal_sync_admin(
 	try:
 		result = await sync_admin_membership(
 			DISCORD_GUILD_ID, DISCORD_TOKEN, payload.discord_id, internal_audit_context(OP_ADMIN_ROLE_CHANGE),
+			left_guild=payload.left_guild,
 		)
 		return {"ok": True, "discord_id": payload.discord_id, **result}
 	except AdminRoleConfigurationError as e:
