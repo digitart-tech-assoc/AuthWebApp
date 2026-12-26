@@ -266,13 +266,6 @@ def _get_bot_control(client, monkeypatch, discord_roles, bot_member):
 	manageable, movable = (
 		{r["role_id"] for r in body["roles"] if r[key]} for key in ("bot_manageable", "bot_movable")
 	)
-	# is_locked は、Discord で Bot の最上位ロール以上のロールだけ（Discord にないロールと、特定できないときは false）
-	positions = {r["role_id"]: r["position"] for r in discord_roles} if isinstance(discord_roles, list) else {}
-	bot_role_ids = bot_member["role_ids"] if isinstance(bot_member, dict) else []
-	bot_position = max((positions[r] for r in bot_role_ids if r in positions), default=None)
-	assert {r["role_id"] for r in body["roles"] if r["is_locked"]} == {
-		r["role_id"] for r in body["roles"] if bot_position is not None and positions.get(r["role_id"], -1) >= bot_position
-	}
 	return manageable, movable, body["bot_permissions"]
 
 

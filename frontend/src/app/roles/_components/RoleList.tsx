@@ -19,40 +19,29 @@ import { CSS } from "@dnd-kit/utilities";
 
 import { GripVertical, Shield, X } from "lucide-react";
 import { choiceClass } from "@/components/forms/FormField";
+import type { Role } from "@/types/roles";
 import { btnCompact, btnIconDanger, dragHandle, roleDot, roleDotColor } from "./roleStyles";
 
-type RoleItem = {
-  role_id: string;
-  name: string;
-  position: number;
-  color: string;
-  permissions: number;
-  hoist: boolean;
-  mentionable: boolean;
-  category_id: string | null;
-  bot_manageable: boolean;
-  bot_movable: boolean;
-  is_locked: boolean;
-};
-
 type RoleListProps = {
-  roles: RoleItem[];
+  roles: Role[];
   showHeader?: boolean;
   selectedIds?: Set<string>;
   onToggleSelect?: (roleId: string) => void;
   onReorder?: (orderedRoleIds: string[]) => void;
-  onPermissions?: (role: RoleItem) => void;
+  onPermissions?: (role: Role) => void;
   onDelete?: (roleId: string) => void;
-  onMembers?: (role: RoleItem) => void;
-  onEdit?: (role: RoleItem) => void;
+  onMembers?: (role: Role) => void;
+  onEdit?: (role: Role) => void;
 };
 
 type SortableRoleRowProps = {
-  role: RoleItem;
+  role: Role;
   enableDrag: boolean;
   isSelected: boolean;
   /** 並び替えも編集もできない */
   isDisabled: boolean;
+  /** 並び替えできない一覧では、ドラッグハンドルを出さない */
+  showHandle: boolean;
   /** 編集・削除・割当ができる。false でも isDisabled でなければ、並び替えとカテゴリの変更はできる（連携サービス用のロール） */
   isEditable: boolean;
   onToggle?: () => void;
@@ -67,6 +56,7 @@ function SortableRoleRow({
   enableDrag,
   isSelected,
   isDisabled,
+  showHandle,
   isEditable,
   onToggle,
   onPermissions,
@@ -118,7 +108,7 @@ function SortableRoleRow({
             aria-label={`${role.name} を選択`}
             disabled={isDisabled}
           />
-        ) : (
+        ) : showHandle && (
           <button
             type="button"
             className={`${dragHandle} ${isDisabled ? "cursor-not-allowed" : "cursor-grab active:cursor-grabbing"}`}
@@ -255,6 +245,7 @@ export default function RoleList({
                 enableDrag={enableDrag && !isDisabled}
                 isSelected={selectedIds?.has(role.role_id) ?? false}
                 isDisabled={isDisabled}
+                showHandle={enableDrag}
                 isEditable={role.bot_manageable}
                 onToggle={
                   onToggleSelect

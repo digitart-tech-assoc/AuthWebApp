@@ -1,5 +1,6 @@
 import { SAVE_MANAGED_MEMBERSHIP_TYPES } from "@/types/roles";
 import type { Role, Category, RoleDiffData, ManifestPatchPayload, RoleAssignmentChange } from "@/types/roles";
+import { sortRoles } from "./roleOrder";
 export type { ManifestPatchPayload };
 
 /**
@@ -34,16 +35,13 @@ export function calculateDifferences(
 
   // ロールの権限変更・順序変更の検知
   const permissionEdited: { roleId: string; roleName: string; oldPermissions: string; newPermissions: string }[] = [];
-  const orderChanged: { roleId: string; roleName: string; oldPosition: number; newPosition: number }[] = [];
-  const baseOrder = baseRoles
+  const orderChanged: { roleId: string; roleName: string; oldRank: number; newRank: number }[] = [];
+  // 追加・削除したロールを除き、カテゴリ順から導いた全体の順位で比べる（カテゴリの移動でも変わる。#327）
+  const baseOrder = sortRoles(baseRoles, baseCategories)
     .filter((role) => nextRoleIds.has(role.role_id))
-    .slice()
-    .sort((a, b) => b.position - a.position)
     .map((role) => role.role_id);
-  const nextOrder = nextRoles
+  const nextOrder = sortRoles(nextRoles, nextCats)
     .filter((role) => baseRoleIds.has(role.role_id))
-    .slice()
-    .sort((a, b) => b.position - a.position)
     .map((role) => role.role_id);
   const baseRank = new Map(baseOrder.map((roleId, index) => [roleId, index]));
   const nextRank = new Map(nextOrder.map((roleId, index) => [roleId, index]));
@@ -61,15 +59,19 @@ export function calculateDifferences(
       });
     }
 
-    if (baseRank.get(nextRole.role_id) !== nextRank.get(nextRole.role_id)) {
+    const oldRank = baseRank.get(nextRole.role_id)!;
+    const newRank = nextRank.get(nextRole.role_id)!;
+    if (oldRank !== newRank) {
       orderChanged.push({
         roleId: nextRole.role_id,
         roleName: nextRole.name,
-        oldPosition: baseRole.position,
-        newPosition: nextRole.position,
+        oldRank: oldRank + 1,
+        newRank: newRank + 1,
       });
     }
   }
+
+  orderChanged.sort((a, b) => a.newRank - b.newRank);
 
   // メンバー割り当て変更の検知
   const roleAdded: { role: Role; memberCount: number }[] = addedRoles.map((r) => ({

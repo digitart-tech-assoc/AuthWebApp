@@ -12,6 +12,7 @@ import { panel, panelTitle } from "@/components/site/siteStyles";
 import { fetchMyRoleAssignments, selfBatchRoles, selfCreateRole } from "@/lib/api/roles";
 import { DisplayableError, type StatusMessages, messageForStatus } from "@/lib/errorMessages";
 import NewRoleModal from "./NewRoleModal";
+import { sortRoles } from "./roleOrder";
 import StatusBanner, { BOT_CONTROL_UNKNOWN_MESSAGE, type Status } from "./StatusBanner";
 import {
   btnCompact, btnCompactDanger, btnIcon, chevron, groupCard, groupCount, groupHeader, groupName, roleDot, roleDotColor,
@@ -37,6 +38,7 @@ type Role = {
   color: string;
   category_id: string | null;
   bot_manageable: boolean;
+  is_locked: boolean;
 };
 
 type Props = {
@@ -93,8 +95,8 @@ export default function MemberSelfView({ categories, roles, botControlUnknown, m
   const [hasUnsaved, setHasUnsaved] = useState(false);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
 
-  // Sort roles by position descending (same as Discord hierarchy)
-  const sortedRoles = [...roles].sort((a, b) => b.position - a.position);
+  // Discord と同じ並び順にする
+  const sortedRoles = sortRoles(roles, categories);
 
   // Fetch all member assignments
   const fetchMembers = useCallback(async () => {
