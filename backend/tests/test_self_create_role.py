@@ -412,6 +412,16 @@ def test_new_role_is_placed_below_top_role_of_bot(ordered_categories):
 	assert _db_order(db) == ["admin", "1", "900", "bot"]
 
 
+def test_new_role_is_not_placed_above_bot_when_deleted_role_remains(ordered_categories):
+	# Discord で削除されたロール（old）が上に残っていても、Bot より上には入れない（#213）
+	db = ordered_categories
+	_set_roles(db, ("old", None), ("admin", "cat-game"), ("bot", None), ("5", None))
+
+	_insert(db, "cat-game")
+
+	assert _db_order(db) == ["admin", "bot", "900", "old", "5"]
+
+
 def test_existing_positions_are_not_changed(ordered_categories):
 	# 新しいロールは、カテゴリの最小値より 1 小さい position にする（0 以下になってもよい。#327）
 	db = ordered_categories
