@@ -50,6 +50,8 @@ class Role(BaseModel):
 	bot_manageable: bool = False
 	# Bot が並び替えられるロールか（GET でだけ返す。Bot より下の managed ロールは、編集できなくても true になる）
 	bot_movable: bool = False
+	# Discord で Bot の最上位ロール以上の位置にあるロールか（GET でだけ返す。新規ロールは、これらより下に入れる）
+	is_locked: bool = False
 
 
 class Manifest(BaseModel):
@@ -157,6 +159,7 @@ async def get_manifest(_principal: dict = Depends(require_member)) -> Manifest:
 		role["membership_type"] = role_types.get(role["role_id"])
 		role["bot_manageable"] = bot_control is not None and role["role_id"] not in bot_control.unmanageable
 		role["bot_movable"] = bot_control is not None and role["role_id"] not in bot_control.immovable
+		role["is_locked"] = bot_control is not None and role["role_id"] in bot_control.locked
 	return Manifest(**data, bot_permissions=bot_control.permissions if bot_control is not None else None)
 
 

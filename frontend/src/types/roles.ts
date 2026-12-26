@@ -25,6 +25,8 @@ export type Role = {
   bot_manageable: boolean;
   /** Bot が並び替えられるロールか。Bot より下の連携サービス用のロールは、編集できなくても true（GET でだけ返る） */
   bot_movable: boolean;
+  /** Discord で Bot の最上位ロール以上の位置にあるロールか。新規ロールは、これらより下に入れる（GET でだけ返る） */
+  is_locked: boolean;
 };
 
 /** 割当を保存すると会員権限（user_memberships）も変わる種別（#251）。admin は Discord で直接付け外しする */

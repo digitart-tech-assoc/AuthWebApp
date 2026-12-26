@@ -41,9 +41,8 @@ export function calcNewRoleInsertionIndex(
     }
   }
 
-  // Bot が並び替えられるロールの中で一番上より、上には入れない（Backend の _new_role_index と同じ規則）
-  const firstMovableIndex = orderedRoles.findIndex((role) => role.bot_movable);
-  const minimumIndex = firstMovableIndex === -1 ? orderedRoles.length : firstMovableIndex;
+  // Discord で Bot の最上位ロール以上の位置にあるロールの中で一番下より、上には入れない（Backend の _new_role_index と同じ規則）
+  const minimumIndex = orderedRoles.findLastIndex((role) => role.is_locked) + 1;
 
   return Math.max(minimumIndex, Math.min(insertionIndex, orderedRoles.length));
 }

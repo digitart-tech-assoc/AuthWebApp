@@ -32,6 +32,7 @@ type RoleItem = {
   category_id: string | null;
   bot_manageable: boolean;
   bot_movable: boolean;
+  is_locked: boolean;
 };
 
 type RoleListProps = {

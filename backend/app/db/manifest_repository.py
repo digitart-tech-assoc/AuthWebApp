@@ -365,7 +365,7 @@ def _new_role_index(
 	ordered_roles: list[dict[str, Any]],
 	categories: dict[str, dict[str, Any]],
 	category_id: str,
-	immovable_role_ids: frozenset[str] | None,
+	locked_role_ids: frozenset[str] | None,
 ) -> int:
 	"""新規ロールを挿入する位置（上から並べたロール一覧での添字）を返す。
 
@@ -374,8 +374,9 @@ def _new_role_index(
 	- なければ、表示順で前にある、ロールのある直近のカテゴリの末尾のすぐ下
 	- それもなければ、表示順で後ろにある、ロールのある直近のカテゴリの先頭のすぐ上
 	- どのカテゴリにもロールがなければ、最下位
-	いずれの場合も、Bot が並び替えられるロール（immovable_role_ids にないロール）の中で一番上より、上にはしない。
-	immovable_role_ids が None（Discord から取得できない）なら、Bot の統合ロールより上にはしない。
+	いずれの場合も、locked_role_ids（Discord で Bot の最上位ロール以上の位置にあるロール）の中で一番下より、上にはしない。
+	Discord にないロールは、上のほうに残っていても基準にしない。
+	locked_role_ids が None（Discord から取得できない）なら、Bot の統合ロールより上にはしない。
 	"""
 	indexes_by_category: dict[str, list[int]] = {}
 	for i, role in enumerate(ordered_roles):
@@ -393,11 +394,9 @@ def _new_role_index(
 		elif lower is not None:
 			index = indexes_by_category[lower][0]
 
-	if immovable_role_ids is not None:
-		first_movable = next(
-			(i for i, r in enumerate(ordered_roles) if r["role_id"] not in immovable_role_ids), len(ordered_roles)
-		)
-		return max(index, first_movable)
+	if locked_role_ids is not None:
+		below_locked = max((i + 1 for i, r in enumerate(ordered_roles) if r["role_id"] in locked_role_ids), default=0)
+		return max(index, below_locked)
 	bot_role = next((r for r in ordered_roles if r["is_our_bot"]), None) or next(
 		(r for r in ordered_roles if str(r["name"]).lower() == "bot"), None
 	)
@@ -423,7 +422,7 @@ def _update_role_positions(cur: Any, positions: dict[str, int]) -> None:
 
 
 def insert_member_created_role(
-	role: dict[str, Any], audit: AuditContext | None = None, *, immovable_role_ids: frozenset[str] | None = None,
+	role: dict[str, Any], audit: AuditContext | None = None, *, locked_role_ids: frozenset[str] | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
 	"""member が作成したロールを、Discord で作成済みの実 ID でマニフェストに追加する。
 
@@ -449,7 +448,7 @@ def insert_member_created_role(
 				key=lambda r: (-r["position"], r["name"], r["role_id"]),
 			)
 			index = _new_role_index(
-				ordered, _snapshot_categories(cur, None, lock=False), role["category_id"], immovable_role_ids,
+				ordered, _snapshot_categories(cur, None, lock=False), role["category_id"], locked_role_ids,
 			)
 			above, below = ordered[:index], ordered[index:]
 

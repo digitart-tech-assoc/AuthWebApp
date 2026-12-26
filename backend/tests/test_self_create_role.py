@@ -367,9 +367,9 @@ def _set_roles(db: FakeRoleDB, *roles: tuple) -> None:
 		db.add_role(role_id, f"name-{role_id}", category_id=category_id, position=len(roles) - i, is_our_bot=role_id == "bot")
 
 
-def _insert(db: FakeRoleDB, category_id: str, immovable_role_ids=None) -> tuple[dict, list[str]]:
+def _insert(db: FakeRoleDB, category_id: str, locked_role_ids=None) -> tuple[dict, list[str]]:
 	role = {"role_id": NEW_ROLE_ID, "name": "Splatoon", "color": "#3498DB", "permissions": 0, "category_id": category_id}
-	return manifest_repository.insert_member_created_role(role, _audit(), immovable_role_ids=immovable_role_ids)
+	return manifest_repository.insert_member_created_role(role, _audit(), locked_role_ids=locked_role_ids)
 
 
 @pytest.fixture
@@ -404,7 +404,7 @@ def test_new_role_is_placed_by_category(ordered_categories, roles, category_id, 
 	assert above == list(reversed(expected[:expected.index(NEW_ROLE_ID)]))
 
 
-@pytest.mark.parametrize(("roles", "immovable", "expected"), [
+@pytest.mark.parametrize(("roles", "locked", "expected"), [
 	# Bot が統合ロール（bot）より上のロール（tool）を持つときは、tool が基準になる
 	(
 		[("tool", None), ("1", "cat-game"), ("2", "cat-game"), ("bot", None)], {"tool"},
@@ -412,13 +412,18 @@ def test_new_role_is_placed_by_category(ordered_categories, roles, category_id, 
 	),
 	([("1", "cat-game"), ("tool", None), ("bot", None), ("5", None)], {"1", "tool"}, ["1", "tool", "900", "bot", "5"]),
 	([("1", "cat-game"), ("tool", None)], {"1", "tool"}, ["1", "tool", "900"]),
+	# Discord で削除されたロール（old）が上に残っていても、Bot より上には入れない
+	(
+		[("old", None), ("1", "cat-game"), ("bot", None), ("5", None)], {"1", "bot"},
+		["old", "1", "bot", "900", "5"],
+	),
 ])
-def test_new_role_is_placed_below_top_role_of_bot(ordered_categories, roles, immovable, expected):
+def test_new_role_is_placed_below_top_role_of_bot(ordered_categories, roles, locked, expected):
 	"""画面の rolePosition.test.mjs と同じ例・同じ結果にする（#213）"""
 	db = ordered_categories
 	_set_roles(db, *roles)
 
-	_insert(db, "cat-game", frozenset(immovable))
+	_insert(db, "cat-game", frozenset(locked))
 
 	assert _db_order(db) == expected
 

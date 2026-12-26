@@ -651,6 +651,8 @@ class BotRoleControl(NamedTuple):
 	"""Bot が編集・削除・割当できないロールの ID"""
 	immovable: frozenset[str]
 	"""Bot が並び替えられないロールの ID（unmanageable のうち、Bot より下の managed ロールを除いたもの）"""
+	locked: frozenset[str]
+	"""Discord で Bot の最上位ロール以上の位置にあるロールの ID。新規ロールは、これらより下に入れる"""
 	permissions: int
 	"""Bot の実効権限"""
 
@@ -674,7 +676,8 @@ async def fetch_bot_role_control() -> BotRoleControl | None:
 	except Exception as exc:
 		logger.warning("Failed to determine the roles the bot can manage (%s)", describe_exception(exc))
 		return None
-	if _bot_top_role_position(discord_roles, bot_member) is None:
+	bot_position = _bot_top_role_position(discord_roles, bot_member)
+	if bot_position is None:
 		return None
 	# 会員種別のロールは Discord になくても push で作り直さないため、操作できないものとして扱う（#322）
 	role_ids = {role["role_id"] for role in discord_roles}
@@ -682,6 +685,7 @@ async def fetch_bot_role_control() -> BotRoleControl | None:
 	return BotRoleControl(
 		unmanageable=frozenset(role_ids - _manageable_role_ids(discord_roles, bot_member)),
 		immovable=frozenset(role_ids - _movable_role_ids(discord_roles, bot_member)),
+		locked=frozenset(role["role_id"] for role in discord_roles if role.get("position", 0) >= bot_position),
 		permissions=_bot_effective_permissions(discord_roles, bot_member),
 	)
 
@@ -1404,7 +1408,7 @@ async def self_create_role(
 	try:
 		saved, above_role_ids = await asyncio.to_thread(
 			insert_member_created_role, {**role, "role_id": role_id}, audit,
-			immovable_role_ids=bot_control.immovable if bot_control is not None else None,
+			locked_role_ids=bot_control.locked if bot_control is not None else None,
 		)
 	except RoleNameConflictError as exc:
 		# 検証後に同名のロールが作られた。作ったロールは取り消す
