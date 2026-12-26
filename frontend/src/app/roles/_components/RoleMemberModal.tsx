@@ -321,7 +321,7 @@ export default function RoleMemberModal({
           </div>
         )}
         {isLocked && (
-          <span className={lockedMsgClass}><Lock className="size-3.5 shrink-0" aria-hidden="true" />Botより上位のロールは編集できません</span>
+          <span className={lockedMsgClass}><Lock className="size-3.5 shrink-0" aria-hidden="true" />Bot が操作できないロールは編集できません</span>
         )}
         {readOnly && (
           <span className={lockedMsgClass}><Lock className="size-3.5 shrink-0" aria-hidden="true" />閲覧のみ（付与・削除は各カテゴリから行えます）</span>

@@ -3,8 +3,7 @@ import type { Category, Role } from "@/types/roles";
 export function calcNewRoleInsertionIndex(
   roles: Role[],
   categories: Category[],
-  categoryId: string | null,
-  botPosition?: number
+  categoryId: string | null
 ): number {
   const orderedRoles = [...roles].sort((a, b) => b.position - a.position);
   const orderedCategories = [...categories].sort((a, b) => a.display_order - b.display_order);
@@ -42,10 +41,8 @@ export function calcNewRoleInsertionIndex(
     }
   }
 
-  const firstEditableIndex = botPosition === undefined
-    ? 0
-    : orderedRoles.findIndex((role) => role.position < botPosition);
-  const minimumEditableIndex = firstEditableIndex === -1 ? orderedRoles.length : firstEditableIndex;
+  // Discord で Bot の最上位ロール以上の位置にあるロールの中で一番下より、上には入れない（Backend の _new_role_index と同じ規則）
+  const minimumIndex = orderedRoles.findLastIndex((role) => role.is_locked) + 1;
 
-  return Math.max(minimumEditableIndex, Math.min(insertionIndex, orderedRoles.length));
+  return Math.max(minimumIndex, Math.min(insertionIndex, orderedRoles.length));
 }

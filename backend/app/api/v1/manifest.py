@@ -8,7 +8,7 @@ from collections.abc import Collection
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.api.v1.roles import fetch_protected_role_ids
+from app.api.v1.roles import fetch_bot_role_control, fetch_protected_role_ids
 from app.core.auth import require_admin, require_member
 from app.core.config import DISCORD_GUILD_ROLE_LIMIT
 from app.core.exceptions import (
@@ -46,12 +46,20 @@ class Role(BaseModel):
 	is_our_bot: bool = False
 	# 会員種別のロールなら種別名（GET でだけ返す。保存では使わない。#251）
 	membership_type: str | None = None
+	# Bot が操作できるロールか（GET でだけ返す。保存では使わない。#213）
+	bot_manageable: bool = False
+	# Bot が並び替えられるロールか（GET でだけ返す。Bot より下の managed ロールは、編集できなくても true になる）
+	bot_movable: bool = False
+	# Discord で Bot の最上位ロール以上の位置にあるロールか（GET でだけ返す。新規ロールは、これらより下に入れる）
+	is_locked: bool = False
 
 
 class Manifest(BaseModel):
 	categories: list[Category] = Field(default_factory=list)
 	roles: list[Role] = Field(default_factory=list)
 	role_assignments: dict[str, list[str]] = Field(default_factory=dict)
+	# Bot の実効権限（GET でだけ返す）。Bot の操作可能範囲を特定できなければ None（#213）
+	bot_permissions: int | None = None
 
 
 class RoleAssignmentChange(BaseModel):
@@ -144,11 +152,15 @@ async def _save(func, *args, protected_role_ids: frozenset[str]) -> None:
 @router.get("/manifest", response_model=Manifest)
 async def get_manifest(_principal: dict = Depends(require_member)) -> Manifest:
 	"""マニフェスト取得。member / sub_user / obog / admin のみ許可。"""
-	data = await asyncio.to_thread(fetch_manifest)
+	data, bot_control = await asyncio.gather(asyncio.to_thread(fetch_manifest), fetch_bot_role_control())
+	# 特定できないときは、すべて操作できないものとして返す（push・self-batch の判定と同じ）
 	role_types = _role_membership_types()
 	for role in data.get("roles", []):
 		role["membership_type"] = role_types.get(role["role_id"])
-	return Manifest(**data)
+		role["bot_manageable"] = bot_control is not None and role["role_id"] not in bot_control.unmanageable
+		role["bot_movable"] = bot_control is not None and role["role_id"] not in bot_control.immovable
+		role["is_locked"] = bot_control is not None and role["role_id"] in bot_control.locked
+	return Manifest(**data, bot_permissions=bot_control.permissions if bot_control is not None else None)
 
 
 @router.put("/manifest", response_model=Manifest)

@@ -367,9 +367,9 @@ def _set_roles(db: FakeRoleDB, *roles: tuple) -> None:
 		db.add_role(role_id, f"name-{role_id}", category_id=category_id, position=len(roles) - i, is_our_bot=role_id == "bot")
 
 
-def _insert(db: FakeRoleDB, category_id: str) -> tuple[dict, list[str]]:
+def _insert(db: FakeRoleDB, category_id: str, locked_role_ids=None) -> tuple[dict, list[str]]:
 	role = {"role_id": NEW_ROLE_ID, "name": "Splatoon", "color": "#3498DB", "permissions": 0, "category_id": category_id}
-	return manifest_repository.insert_member_created_role(role, _audit())
+	return manifest_repository.insert_member_created_role(role, _audit(), locked_role_ids=locked_role_ids)
 
 
 @pytest.fixture
@@ -402,6 +402,48 @@ def test_new_role_is_placed_by_category(ordered_categories, roles, category_id, 
 
 	assert _db_order(db) == expected
 	assert above == list(reversed(expected[:expected.index(NEW_ROLE_ID)]))
+
+
+@pytest.mark.parametrize(("roles", "locked", "expected"), [
+	# Bot が統合ロール（bot）より上のロール（tool）を持つときは、tool が基準になる
+	(
+		[("tool", None), ("1", "cat-game"), ("2", "cat-game"), ("bot", None)], {"tool"},
+		["tool", "1", "2", "900", "bot"],
+	),
+	([("1", "cat-game"), ("tool", None), ("bot", None), ("5", None)], {"1", "tool"}, ["1", "tool", "900", "bot", "5"]),
+	([("1", "cat-game"), ("tool", None)], {"1", "tool"}, ["1", "tool", "900"]),
+	# Discord で削除されたロール（old）が上に残っていても、Bot より上には入れない
+	(
+		[("old", None), ("1", "cat-game"), ("bot", None), ("5", None)], {"1", "bot"},
+		["old", "1", "bot", "900", "5"],
+	),
+])
+def test_new_role_is_placed_below_top_role_of_bot(ordered_categories, roles, locked, expected):
+	"""画面の rolePosition.test.mjs と同じ例・同じ結果にする（#213）"""
+	db = ordered_categories
+	_set_roles(db, *roles)
+
+	_insert(db, "cat-game", frozenset(locked))
+
+	assert _db_order(db) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("bot_member", "expected"), [
+	({"role_ids": ["role-bot", "role-tool"]}, ["role-tool", "11", NEW_ROLE_ID, "role-bot", "12"]),
+	# Bot の最上位ロールを特定できないときは、統合ロールより上に入れない
+	(None, ["role-tool", "11", "role-bot", NEW_ROLE_ID, "12"]),
+])
+async def test_self_create_uses_top_role_of_bot(db, bot_member, expected):
+	db.add_role("role-tool", "Bot 管理用", position=9)
+	db.add_role("role-bot", "Digitart", position=3, is_our_bot=True)
+	db.roles["11"]["position"] = 4
+	discord = _Discord(roles=_discord_roles(NEW_ROLE_ID, "12", "role-bot", "11", "role-tool"))
+	discord.fetch_bot.return_value = bot_member
+
+	await _self_create(db, discord)
+
+	assert _db_order(db) == expected
 
 
 def test_only_roles_above_new_role_are_shifted(ordered_categories):
