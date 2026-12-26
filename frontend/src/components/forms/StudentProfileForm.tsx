@@ -155,6 +155,8 @@ export default function StudentProfileForm({ initialData, onSubmit, onBack, subm
           value={selectedGrade !== undefined ? selectedGrade : numberChanged ? "auto" : savedProfile.grade}
           onChange={setSelectedGrade}
           studentNumber={formData.student_number}
+          // 保存が終わると選択を保存後の学年に戻すため、保存中は選び直せないようにする
+          disabled={loading}
         />
       )}
 
