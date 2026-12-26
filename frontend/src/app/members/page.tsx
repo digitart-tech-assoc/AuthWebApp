@@ -4,6 +4,7 @@
 
 import { useState, useCallback, useEffect } from "react"
 import Link from "next/link"
+import PendingLeaves from "./_components/PendingLeaves"
 import { CircleAlert, CircleCheck, Lock } from "lucide-react"
 import {
   getMembers,
@@ -212,6 +213,8 @@ export default function MembersPage() {
             </button>
           </div>
         </div>
+
+        <PendingLeaves />
 
         {/* 1px のすき間から背景を見せて、区切り線にする */}
         <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-slate-200 bg-slate-200 lg:grid-cols-4">

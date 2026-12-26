@@ -196,44 +196,64 @@ def _is_member(cur: Any, discord_id: str) -> bool:
 	return cur.fetchone() is not None
 
 
-def get_own_answer(fiscal_year: int, discord_id: str) -> dict[str, Any]:
-	"""本人の回答と、その年度の受付の状況を返す。"""
-	_log_db_access("get_own_answer", {"fiscal_year": fiscal_year})
+def _own_round(cur: Any, review_year: int, leave_year: int) -> tuple[int, date | None, bool]:
+	"""本人の回答を扱う年度と、締め切り、受付中かを返す。
+
+	受付中ならその年度、それ以外（いつでも出せる退学・転出の届け出）は、届け出た日の年度（leave_year）とする。
+	"""
+	cur.execute("SELECT closes_on FROM year_end_rounds WHERE fiscal_year = %s", (review_year,))
+	row = cur.fetchone()
+	closes_on = row[0] if row else None
+	opened = is_open(closes_on)
+	return (review_year if opened else leave_year), closes_on, opened
+
+
+def get_own_answer(review_year: int, leave_year: int, discord_id: str) -> dict[str, Any]:
+	"""本人の回答と、受付の状況を返す。"""
+	_log_db_access("get_own_answer", {"review_year": review_year, "leave_year": leave_year})
 	with _connect() as conn:
 		with conn.cursor() as cur:
 			is_member = _is_member(cur, discord_id)
-			cur.execute("SELECT closes_on FROM year_end_rounds WHERE fiscal_year = %s", (fiscal_year,))
-			round_row = cur.fetchone()
+			fiscal_year, closes_on, opened = _own_round(cur, review_year, leave_year)
 			cur.execute(
 				"SELECT answer, after_leaving FROM year_end_responses WHERE fiscal_year = %s AND discord_id = %s",
 				(fiscal_year, discord_id),
 			)
 			answer = cur.fetchone() or (None, None)
-	closes_on = round_row[0] if round_row else None
 	return {
 		"fiscal_year": fiscal_year,
 		"is_member": is_member,
 		"closes_on": _isoformat(closes_on),
-		"is_open": is_open(closes_on),
+		"is_open": opened,
 		"answer": answer[0],
 		"after_leaving": answer[1],
 	}
 
 
-def save_own_answer(fiscal_year: int, discord_id: str, answer: str | None, after_leaving: str | None) -> None:
+def save_own_answer(
+	review_year: int, leave_year: int, discord_id: str, answer: str | None, after_leaving: str | None,
+) -> bool:
 	"""本人の届け出を保存する。answer が None なら、出した回答を取り消して未回答に戻す。
 
-	受付期間の外と、会員でない人の届け出は YearEndError にする。
-	確認を始めた後に会員になった人も出せるよう、行がなければ作る（区分は付かず、一括反映の対象にもならない）。
+	受付期間の外で出せるのは、退学・転出（leave）とその取り消しだけ。ほかの届け出と、会員でない人の届け出は YearEndError にする。
+	確認を始めた後に会員になった人や、確認を始めていない年度にも出せるよう、行がなければ作る（区分は付けない）。
+	退学・転出を新しく届け出たか、今後の扱いを変えたときに True を返す（管理者に知らせるため）。
 	"""
-	_log_db_access("save_own_answer", {"fiscal_year": fiscal_year})
+	_log_db_access("save_own_answer", {"review_year": review_year, "leave_year": leave_year})
 	with _connect() as conn:
 		with conn.cursor() as cur:
 			if not _is_member(cur, discord_id):
 				raise YearEndError("not_member")
-			cur.execute("SELECT closes_on FROM year_end_rounds WHERE fiscal_year = %s", (fiscal_year,))
-			row = cur.fetchone()
-			if row is None or not is_open(row[0]):
+			fiscal_year, _, opened = _own_round(cur, review_year, leave_year)
+			cur.execute(
+				"""
+				SELECT answer, after_leaving FROM year_end_responses
+				WHERE fiscal_year = %s AND discord_id = %s FOR UPDATE
+				""",
+				(fiscal_year, discord_id),
+			)
+			before = cur.fetchone() or (None, None)
+			if not opened and (answer or before[0]) != "leave":
 				raise YearEndError("closed")
 			cur.execute(
 				"""
@@ -245,3 +265,22 @@ def save_own_answer(fiscal_year: int, discord_id: str, answer: str | None, after
 				(fiscal_year, discord_id, answer, after_leaving, answer is not None),
 			)
 			conn.commit()
+	return answer == "leave" and before != (answer, after_leaving)
+
+
+def count_pending_leaves() -> list[dict[str, int]]:
+	"""退学・転出を届け出て、まだ会員のままの人の数を、年度ごとに返す。"""
+	_log_db_access("count_pending_leaves")
+	with _connect() as conn:
+		with conn.cursor() as cur:
+			cur.execute(
+				"""
+				SELECT r.fiscal_year, count(*) FROM year_end_responses r
+				WHERE r.answer = 'leave' AND EXISTS (
+					SELECT 1 FROM user_memberships m
+					WHERE m.discord_id = r.discord_id AND m.membership_type = 'member'
+				)
+				GROUP BY r.fiscal_year ORDER BY r.fiscal_year DESC
+				"""
+			)
+			return [{"fiscal_year": row[0], "count": row[1]} for row in cur.fetchall()]

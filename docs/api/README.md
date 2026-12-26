@@ -107,6 +107,7 @@ API リクエスト時は、`Authorization` ヘッダーに以下のいずれか
 - `GET /api/v1/year-end/me` (Member): 本人の回答と受付の状況 → [詳細](./v1/year-end.md#get-apiv1year-endme)
 - `PUT /api/v1/year-end/me` (Member): 留年・休学、退学・転出の届け出 → [詳細](./v1/year-end.md#put-apiv1year-endme)
 - `POST /api/v1/year-end/post` (Admin): 未投稿のお知らせ・回答ボタンの投稿 → [詳細](./v1/year-end.md#post-apiv1year-endpost)
+- `GET /api/v1/year-end/pending-leaves` (Admin): 対応していない退学・転出の届け出の件数 → [詳細](./v1/year-end.md#get-apiv1year-endpending-leaves)
 - `POST /api/v1/year-end/internal/answer` (Internal): 回答ボタンの回答の保存 → [詳細](./v1/year-end.md#post-apiv1year-endinternalanswer)
 
 ### 3.4. 入会申請・仮入会 OTP 認証 (`/api/v1/join`)

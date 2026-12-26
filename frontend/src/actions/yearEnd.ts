@@ -109,3 +109,18 @@ export async function getOwnYearEnd(): Promise<OwnYearEnd | null> {
 export async function saveOwnYearEnd(answer: "stay" | "leave" | null, afterLeaving: "obog" | "withdraw" | null): Promise<YearEndResult> {
 	return sendYearEnd("PUT", "me", { answer, after_leaving: afterLeaving });
 }
+
+/** 退学・転出を届け出て、まだ会員のままの人の数（年度ごと）。取得できないときは空 */
+export async function getPendingLeaves(): Promise<{ fiscal_year: number; count: number }[]> {
+	const authorization = await getBackendAuthorizationHeader();
+	if (!authorization) return [];
+	try {
+		const res = await fetch(`${BACKEND_URL}/api/v1/year-end/pending-leaves`, {
+			headers: { Authorization: authorization },
+			cache: "no-store",
+		});
+		return res.ok ? ((await res.json()) as { years: { fiscal_year: number; count: number }[] }).years : [];
+	} catch {
+		return [];
+	}
+}

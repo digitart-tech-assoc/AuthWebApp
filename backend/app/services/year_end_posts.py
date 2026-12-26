@@ -6,17 +6,21 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 from datetime import date
 from typing import NamedTuple
 
 from app.core.config import MembershipType
+from app.core.errors import describe_exception
 from app.core.exceptions import YearEndError
 from app.core.membership_roles import membership_role_ids
 from app.core.profile_roles import grade_only_role_ids
 from app.core.year_end import GRADUATING_KEYS
 from app.db import year_end_repository
 from app.services.discord_client import send_message_to_channel
+
+logger = logging.getLogger(__name__)
 
 # ボタンの custom_id は「接頭辞:年度:回答」。変えるときは Bot 側も直す
 BUTTON_PREFIX = "year_end"
@@ -53,10 +57,10 @@ def _day(value: date) -> str:
 	return f"{value.month} 月 {value.day} 日"
 
 
-def _form_url() -> str:
-	"""届け出フォームの URL。FRONTEND_ORIGIN はカンマ区切りで複数書けるため、先頭を使う。"""
+def _site_url(path: str) -> str:
+	"""画面の URL。FRONTEND_ORIGIN はカンマ区切りで複数書けるため、先頭を使う。"""
 	origin = os.getenv("FRONTEND_ORIGIN", "").split(",")[0].strip().rstrip("/") or "http://localhost:5173"
-	return f"{origin}/year-end"
+	return f"{origin}{path}"
 
 
 def notice_content(fiscal_year: int, closes_on: date, role_ids: list[str]) -> str:
@@ -67,7 +71,7 @@ def notice_content(fiscal_year: int, closes_on: date, role_ids: list[str]) -> st
 		"- 学部 4 年・修士 2 年の方は、この後の投稿のボタンから回答してください。\n"
 		"- ほかの学年で進級する方は、何もする必要はありません。\n"
 		"- 留年・休学・退学・転出の予定がある方は、次のページから届け出てください。\n"
-		f"{_form_url()}"
+		f"{_site_url('/year-end')}"
 	)
 
 
@@ -118,3 +122,23 @@ async def post_round(fiscal_year: int, settings: PostSettings) -> None:
 			await asyncio.to_thread(year_end_repository.save_posted, fiscal_year, "question", message["id"])
 	finally:
 		await asyncio.to_thread(year_end_repository.release_posting, fiscal_year)
+
+
+async def notify_leave() -> None:
+	"""退学・転出の届け出があったことを、お問い合わせの通知先のチャンネルに知らせる（#357）。
+
+	だれが届け出たかは個人情報のため書かず、管理者の画面で確認してもらう。
+	届け出は保存済みのため、失敗してもログに残すだけで、例外は送出しない。
+	"""
+	channel_id = os.getenv("CONTACT_CHANNEL_ID", "").strip()
+	token = os.getenv("DISCORD_TOKEN") or os.getenv("DISCORD_BOT_TOKEN")
+	if not channel_id or not token:
+		return
+	try:
+		await send_message_to_channel(
+			channel_id,
+			token,
+			content=f"退学・転出の届け出がありました。会員管理で確認してください。\n{_site_url('/members')}",
+		)
+	except Exception as exc:
+		logger.warning("Failed to notify a leave notice (%s)", describe_exception(exc))

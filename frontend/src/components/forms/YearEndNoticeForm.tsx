@@ -56,12 +56,22 @@ function Choices<T extends string>(props: {
   );
 }
 
-export default function YearEndNoticeForm({ initial }: { initial: Pick<OwnYearEnd, "answer" | "after_leaving"> }) {
-  const [saved, setSaved] = useState(initial);
-  const [notice, setNotice] = useState<Notice | null>(initial.answer === "stay" || initial.answer === "leave" ? initial.answer : null);
+type YearEndNoticeFormProps = {
+  initial: Pick<OwnYearEnd, "answer" | "after_leaving" | "is_open">;
+  /** 退学・転出だけを届け出る（/profile） */
+  leaveOnly?: boolean;
+};
+
+export default function YearEndNoticeForm({ initial, leaveOnly = false }: YearEndNoticeFormProps) {
+  const [saved, setSaved] = useState<Pick<OwnYearEnd, "answer" | "after_leaving">>(initial);
+  const [selected, setNotice] = useState<Notice | null>(initial.answer === "stay" || initial.answer === "leave" ? initial.answer : null);
   const [afterLeaving, setAfterLeaving] = useState<AfterLeaving | null>(initial.after_leaving);
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const notice = leaveOnly ? "leave" : selected;
+  // 受付期間の外で取り消せるのは、退学・転出の届け出だけ
+  const cancellable = saved.answer === "leave" || (saved.answer !== null && initial.is_open);
 
   const save = async (answer: Notice | null) => {
     const after = answer === "leave" ? afterLeaving : null;
@@ -100,12 +110,12 @@ export default function YearEndNoticeForm({ initial }: { initial: Pick<OwnYearEn
         </div>
       )}
       {saved.answer && <p className={alertNeutral}>今の回答: {answerLabel(saved)}</p>}
-      <Choices name="year-end-notice" legend="届け出の内容" options={NOTICES} value={notice} onChange={setNotice} />
+      {!leaveOnly && <Choices name="year-end-notice" legend="届け出の内容" options={NOTICES} value={notice} onChange={setNotice} />}
       {notice === "leave" && (
         <Choices name="after-leaving" legend="今後について" options={AFTER_LEAVING} value={afterLeaving} onChange={setAfterLeaving} />
       )}
       <div className={formActions}>
-        {saved.answer ? (
+        {cancellable ? (
           <button type="button" onClick={() => save(null)} disabled={sending} className={btnSecondary}>
             {saved.answer === "stay" || saved.answer === "leave" ? "届け出を取り消す" : "回答を取り消す"}
           </button>

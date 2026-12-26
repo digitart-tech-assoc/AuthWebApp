@@ -7,6 +7,8 @@ import { canEditStudentProfile, hasMemberPrivilege } from "@/lib/permissions";
 import { getStudentProfile } from "@/actions/studentRegistration";
 import { alertNeutral } from "@/components/site/siteStyles";
 import ProfileForm from "./_components/ProfileForm";
+import LeaveNotice from "./_components/LeaveNotice";
+import { getOwnYearEnd } from "@/actions/yearEnd";
 import { redirect } from "next/navigation";
 
 export const metadata: Metadata = {
@@ -64,7 +66,7 @@ export default async function ProfilePage() {
   }
 
   // Fetch existing profile (may be null)
-  const profile = await getStudentProfile();
+  const [profile, yearEnd] = await Promise.all([getStudentProfile(), getOwnYearEnd()]);
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-7 px-6 pt-12 pb-18">
@@ -75,6 +77,8 @@ export default async function ProfilePage() {
 
       <div className="grid items-start gap-6 lg:grid-cols-3">
         <ProfileForm initial={profile} />
+        {/* OB/OG など、会員でない人には出さない */}
+        {yearEnd?.is_member && <LeaveNotice initial={yearEnd} />}
       </div>
     </main>
   );
