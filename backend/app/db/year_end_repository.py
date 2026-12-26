@@ -2,12 +2,28 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import date, datetime
 from typing import Any, Literal
 
+from app.core.config import MembershipType
 from app.core.exceptions import YearEndError
-from app.core.year_end import KIND_GRADUATING, classify, is_open
-from app.db.connection import _connect, _log_db_access
+from app.core.membership_roles import membership_role_ids
+from app.core.profile_roles import grade_role_plan
+from app.core.year_end import ACTION_GRADE_UP, ACTION_OBOG, KIND_GRADUATING, classify, decide_action, is_open
+from app.db.audit_repository import (
+	ACTION_UPDATE,
+	SYSTEM_DB,
+	TARGET_STUDENT_PROFILE,
+	AuditContext,
+	AuditLog,
+	insert_audit_logs,
+)
+from app.db.connection import _connect, _log_db_access, retry_on_deadlock
+from app.db.guild_repository import member_roles_audit_logs
+from app.db.membership_assignment_repository import apply_membership_changes, lock_memberships
+from app.db.profile_role_repository import apply_role_plans
 
 
 def _isoformat(value: date | datetime | None) -> str | None:
@@ -56,6 +72,12 @@ def start_round(fiscal_year: int, closes_on: date, started_by: str | None) -> in
 	return len(members)
 
 
+def _plan_token(actions: list[tuple[str, str | None, int | None]]) -> str:
+	"""反映する内容（変更する人・変更の種類・今の学年）を表す値。画面で確認した内容から変わっていないかを確かめるために使う。"""
+	changes = sorted(action for action in actions if action[1] in (ACTION_OBOG, ACTION_GRADE_UP))
+	return hashlib.sha256(json.dumps(changes).encode()).hexdigest()
+
+
 def get_overview(fiscal_year: int) -> dict[str, Any]:
 	"""その年度の確認の状況と、対象者・届け出をした人の一覧（未回答を含む）を返す。
 
@@ -79,7 +101,7 @@ def get_overview(fiscal_year: int) -> dict[str, Any]:
 			cur.execute(
 				"""
 				SELECT r.discord_id, p.name, COALESCE(g.display_name, g.username), p.student_number, p.grade,
-				       r.kind, r.grade_before, r.answer, r.after_leaving, r.answered_at,
+				       r.kind, r.grade_before, r.answer, r.after_leaving, r.answered_at, r.applied_at IS NOT NULL,
 				       ARRAY(SELECT m.membership_type FROM user_memberships m
 				             WHERE m.discord_id = r.discord_id ORDER BY m.membership_type)
 				FROM year_end_responses r
@@ -91,8 +113,29 @@ def get_overview(fiscal_year: int) -> dict[str, Any]:
 				(fiscal_year,),
 			)
 			rows = cur.fetchall()
+	members = [
+		{
+			"discord_id": row[0],
+			"name": row[1],
+			"discord_name": row[2],
+			"student_number": row[3],
+			"grade": row[4],
+			"kind": row[5],
+			"grade_before": row[6],
+			"answer": row[7],
+			"after_leaving": row[8],
+			"answered_at": _isoformat(row[9]),
+			"membership_types": row[11],
+			# 反映していない人のうち、会員でなくなった人は反映の対象にならない
+			"action": decide_action(
+				kind=row[5], answer=row[7], student_number=row[3], grade_before=row[6], grade=row[4], is_applied=row[10],
+			) if row[10] or MembershipType.MEMBER in row[11] else None,
+		}
+		for row in rows
+	]
 	return {
 		"fiscal_year": fiscal_year,
+		"plan_token": _plan_token([(m["discord_id"], m["action"], m["grade"]) for m in members]),
 		"years": years,
 		"round": None if round_row is None else {
 			"closes_on": _isoformat(round_row[0]),
@@ -100,22 +143,7 @@ def get_overview(fiscal_year: int) -> dict[str, Any]:
 			"is_open": is_open(round_row[0]),
 			"posted": round_row[2],
 		},
-		"members": [
-			{
-				"discord_id": row[0],
-				"name": row[1],
-				"discord_name": row[2],
-				"student_number": row[3],
-				"grade": row[4],
-				"kind": row[5],
-				"grade_before": row[6],
-				"answer": row[7],
-				"after_leaving": row[8],
-				"answered_at": _isoformat(row[9]),
-				"membership_types": row[10],
-			}
-			for row in rows
-		],
+		"members": members,
 	}
 
 
@@ -284,3 +312,102 @@ def count_pending_leaves() -> list[dict[str, int]]:
 				"""
 			)
 			return [{"fiscal_year": row[0], "count": row[1]} for row in cur.fetchall()]
+
+
+def _convert_to_obog(cur: Any, discord_ids: list[str], audit: AuditContext) -> None:
+	"""会員のロールの割当を OB/OG に変え、会員種別も合わせる。学年のロールは外し、学部学科のロールは残す。"""
+	role_ids = membership_role_ids()
+	member_role_ids, obog_role_ids = role_ids[MembershipType.MEMBER], role_ids[MembershipType.OBOG]
+	if not obog_role_ids:
+		raise YearEndError("obog_role_not_configured")
+	for discord_id in discord_ids:
+		added, removed = [], []
+		for role_id in member_role_ids:
+			cur.execute("DELETE FROM role_member_assignments WHERE role_id = %s AND user_id = %s", (role_id, discord_id))
+			if cur.rowcount > 0:
+				removed.append(role_id)
+		for role_id in obog_role_ids:
+			cur.execute(
+				"INSERT INTO role_member_assignments (role_id, user_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+				(role_id, discord_id),
+			)
+			if cur.rowcount > 0:
+				added.append(role_id)
+		insert_audit_logs(cur, audit, member_roles_audit_logs(discord_id, added, removed))
+	# 割当がもとから正しかった人の種別も更新されるよう、全員を変更として渡す（種別は今の割当から決まる）
+	apply_membership_changes(
+		cur,
+		{
+			**{role_id: ([], discord_ids) for role_id in member_role_ids},
+			**{role_id: (discord_ids, []) for role_id in obog_role_ids},
+		},
+		audit,
+	)
+
+
+@retry_on_deadlock
+def apply_round(fiscal_year: int, plan_token: str, audit: AuditContext) -> dict[str, int]:
+	"""締め切った確認の回答を、1 つのトランザクションで反映する。変更した人数を返す。
+
+	Discord のロールは変えない（割当だけを変え、次の push で反映する）。
+	変更した人には applied_at を付けるため、同じ年度に 2 回実行しても、2 回目は変更しない。
+	画面で確認した内容（plan_token）から変わっていたら、何も変えずに YearEndError にする。
+	"""
+	_log_db_access("apply_round", {"fiscal_year": fiscal_year})
+	with _connect() as conn:
+		with conn.cursor() as cur:
+			lock_memberships(cur)
+			cur.execute("SELECT closes_on FROM year_end_rounds WHERE fiscal_year = %s FOR UPDATE", (fiscal_year,))
+			round_row = cur.fetchone()
+			if round_row is None:
+				raise YearEndError("not_started")
+			if is_open(round_row[0]):
+				raise YearEndError("still_open")
+			cur.execute(
+				"""
+				SELECT r.discord_id, r.kind, r.answer, p.student_number, r.grade_before, p.grade
+				FROM year_end_responses r
+				LEFT JOIN student_profiles p ON p.discord_id = r.discord_id
+				WHERE r.fiscal_year = %s AND r.applied_at IS NULL AND EXISTS (
+					SELECT 1 FROM user_memberships m WHERE m.discord_id = r.discord_id AND m.membership_type = 'member'
+				)
+				ORDER BY r.discord_id
+				FOR UPDATE OF r
+				""",
+				(fiscal_year,),
+			)
+			members = {row[0]: row for row in cur.fetchall()}
+			actions = {
+				discord_id: decide_action(
+					kind=row[1], answer=row[2], student_number=row[3], grade_before=row[4], grade=row[5], is_applied=False,
+				)
+				for discord_id, row in members.items()
+			}
+			if _plan_token([(discord_id, action, members[discord_id][5]) for discord_id, action in actions.items()]) != plan_token:
+				raise YearEndError("plan_changed")
+
+			obog = [discord_id for discord_id, action in actions.items() if action == ACTION_OBOG]
+			grade_up = [discord_id for discord_id, action in actions.items() if action == ACTION_GRADE_UP]
+			if obog:
+				_convert_to_obog(cur, obog, audit)
+			for discord_id in grade_up:
+				_, _, _, student_number, _, grade = members[discord_id]
+				cur.execute(
+					"UPDATE student_profiles SET grade = %s, updated_at = now() WHERE discord_id = %s AND grade = %s",
+					(grade + 1, discord_id, grade),
+				)
+				if cur.rowcount == 0:
+					# 読んだ後に本人が学年を変えた
+					raise YearEndError("plan_changed")
+				insert_audit_logs(cur, audit, [AuditLog(
+					SYSTEM_DB, TARGET_STUDENT_PROFILE, discord_id, ACTION_UPDATE, {"grade": grade}, {"grade": grade + 1},
+				)])
+				plan = grade_role_plan(student_number, grade + 1)
+				if plan is not None:
+					apply_role_plans(cur, discord_id, [plan], audit)
+			cur.execute(
+				"UPDATE year_end_responses SET applied_at = now() WHERE fiscal_year = %s AND discord_id = ANY(%s)",
+				(fiscal_year, [*obog, *grade_up]),
+			)
+			conn.commit()
+	return {"obog": len(obog), "grade_up": len(grade_up)}

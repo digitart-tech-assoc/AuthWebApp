@@ -11,13 +11,16 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
+from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import psycopg2
 import pytest
 
-from app.db import connection
+from app.core.exceptions import YearEndError
+from app.db import connection, year_end_repository
+from app.db.audit_repository import OP_YEAR_END_APPLY, AuditContext
 from app.db.guild_repository import fetch_guild_members, save_guild_members
 from app.db.manifest_repository import fetch_manifest, update_role_id
 from app.db.membership_repository import cleanup_expired_prospective_members
@@ -52,7 +55,7 @@ EXPECTED_COLUMNS = {
 	),
 	"pre_member_removal_log": "id discord_id source_flow expired_at removed_at reason created_at",
 	"year_end_rounds": "fiscal_year closes_on started_by started_at notice_message_id question_message_id posting_at",
-	"year_end_responses": "fiscal_year discord_id kind grade_before answer after_leaving answered_at",
+	"year_end_responses": "fiscal_year discord_id kind grade_before answer after_leaving answered_at applied_at",
 	"alembic_version": "version_num",
 	"v_users_with_app_role": "id user_id discord_id app_role created_at updated_at",
 }
@@ -389,6 +392,65 @@ def test_check_heads_output_used_by_deploy_script(db_url):
 	assert applied.returncode == 0
 	assert newer_check.returncode != 0
 	assert "Can't locate revision identified by" in newer.stdout + newer.stderr
+
+
+def test_year_end_apply_changes_only_confirmed_members(db_url, monkeypatch):
+	"""進級・卒業の一括反映（#358）。会員種別・割当・学年・監査ログを、実際の DB で確認する"""
+	for name, value in {
+		"MEMBER_ROLE_IDS": "m1,m2", "OBOG_ROLE_IDS": "ob", "SUB_USER_ROLE_IDS": "sub", "PRE_MEMBER_ROLE_ID": "pre",
+		"GRADE_ROLE_IDS": '{"B3": "103", "B4": "104"}',
+	}.items():
+		monkeypatch.setenv(name, value)
+	_alembic(db_url, "upgrade", "head")
+	# Discord ID -> (学年, 回答)。5 はロールの割当がない人（会員種別の行だけがある）
+	people = {"1": (4, "graduate"), "2": (4, None), "3": (3, None), "4": (3, "stay"), "5": (4, "graduate")}
+	_query(db_url, "INSERT INTO role_manifests (role_id, name, position) SELECT r, r, 1 FROM unnest(ARRAY['m1','m2','ob','103','104','dep']) r")
+	for discord_id, (grade, _) in people.items():
+		_query(db_url, f"""
+			INSERT INTO user_memberships (discord_id, membership_type) VALUES ('{discord_id}', 'member');
+			INSERT INTO student_profiles (id, discord_id, student_number, name, furigana, department, gender, phone, email_aoyama, grade)
+			VALUES ('p{discord_id}', '{discord_id}', '1A12{7 - grade}00{discord_id}', '', '', '', '', '', '{discord_id}', {grade});
+		""")
+		if discord_id != "5":
+			_query(db_url, f"INSERT INTO role_member_assignments SELECT r, '{discord_id}' FROM unnest(ARRAY['m1','m2','dep','10{grade}']) r")
+	audit = AuditContext("req", "sub", "100", OP_YEAR_END_APPLY)
+
+	connection.dispose_pool()
+	monkeypatch.setattr(connection, "DATABASE_URL", db_url)
+	try:
+		year_end_repository.start_round(2026, date(2999, 1, 1), "100")
+		for discord_id, (_, answer) in people.items():
+			if answer:
+				_query(db_url, f"UPDATE year_end_responses SET answer = '{answer}', answered_at = now() WHERE discord_id = '{discord_id}'")
+		_query(db_url, "UPDATE year_end_rounds SET closes_on = '2000-01-01'")
+		token = year_end_repository.get_overview(2026)["plan_token"]
+
+		# 確認した後に内容が変わったら、何も変えない
+		_query(db_url, "UPDATE student_profiles SET grade = 4 WHERE discord_id = '3'")
+		with pytest.raises(YearEndError):
+			year_end_repository.apply_round(2026, token, audit)
+		assert _query(db_url, "SELECT count(*) FROM role_audit_logs") == [(0,)]
+		_query(db_url, "UPDATE student_profiles SET grade = 3 WHERE discord_id = '3'")
+
+		assert year_end_repository.apply_round(2026, token, audit) == {"obog": 2, "grade_up": 1}
+		# 2 回目は、だれも変わらない
+		token = year_end_repository.get_overview(2026)["plan_token"]
+		assert year_end_repository.apply_round(2026, token, audit) == {"obog": 0, "grade_up": 0}
+	finally:
+		connection.dispose_pool()
+
+	assert _query(db_url, "SELECT discord_id, membership_type FROM user_memberships ORDER BY 1") == [
+		("1", "obog"), ("2", "member"), ("3", "member"), ("4", "member"), ("5", "obog"),
+	]
+	assert _query(db_url, "SELECT discord_id, grade FROM student_profiles ORDER BY 1") == [
+		("1", 4), ("2", 4), ("3", 4), ("4", 3), ("5", 4),
+	]
+	assert _query(db_url, "SELECT user_id, string_agg(role_id, ',' ORDER BY role_id) FROM role_member_assignments GROUP BY 1 ORDER BY 1") == [
+		("1", "dep,ob"), ("2", "104,dep,m1,m2"), ("3", "104,dep,m1,m2"), ("4", "103,dep,m1,m2"), ("5", "ob"),
+	]
+	assert _query(db_url, "SELECT target_id, before, after FROM role_audit_logs WHERE target_type = 'student_profile'") == [
+		("3", {"grade": 3}, {"grade": 4}),
+	]
 
 
 def test_profile_save_keeps_grade_set_at_the_same_time(db_url, monkeypatch):

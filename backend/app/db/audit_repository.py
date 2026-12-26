@@ -37,6 +37,7 @@ OP_ADMIN_ROLE_CHANGE = "admin_role_change"
 OP_ADMIN_RECONCILE = "admin_reconcile"
 OP_MEMBERSHIP_BACKFILL = "membership_backfill"
 OP_PROFILE_ROLE_BACKFILL = "profile_role_backfill"
+OP_YEAR_END_APPLY = "year_end_apply"
 
 # system
 SYSTEM_DB = "db"
@@ -48,6 +49,7 @@ TARGET_ROLE = "role"
 TARGET_ROLE_ASSIGNMENT = "role_assignment"
 TARGET_MEMBER_ROLES = "member_roles"
 TARGET_MEMBERSHIP = "membership"
+TARGET_STUDENT_PROFILE = "student_profile"
 
 # action
 ACTION_CREATE = "create"

@@ -53,7 +53,7 @@ CREATE TABLE role_member_assignments (
 
 ### `role_audit_logs`
 ロール定義・割り当ての変更履歴（監査ログ）。DB への変更と、Backend が Discord に加えた変更の両方を記録します（Alembic `0007_add_role_audit_logs`）。
-保存するのは ID（Supabase UUID / Discord ID）とロール定義だけで、メンバーの名前などの個人情報は保存しません。閲覧用の API・画面はないため、Supabase の SQL エディタで確認します。
+保存するのは ID（Supabase UUID / Discord ID）・ロール定義と、進級・卒業の一括反映で変えた学年だけで、メンバーの名前などの個人情報は保存しません。閲覧用の API・画面はないため、Supabase の SQL エディタで確認します。
 
 ```sql
 CREATE TABLE role_audit_logs (
@@ -92,6 +92,7 @@ CREATE INDEX idx_role_audit_logs_occurred_at ON role_audit_logs (occurred_at DES
 | | `admin_reconcile` | `POST /api/v1/members/internal/admin/reconcile`（Bot からの内部呼び出し。#404） |
 | | `profile_role_backfill` | 保守用スクリプト `python -m app.scripts.sync_profile_roles --apply`（[backend.md](backend.md) の「保守用スクリプト」） |
 | | `membership_backfill` | 保守用スクリプト `python -m app.scripts.fix_membership_assignments --apply`（[backend.md](backend.md) の「保守用スクリプト」） |
+| | `year_end_apply` | `POST /api/v1/year-end/apply`（進級・卒業の一括反映。#358） |
 | `system` | `db` | DB への変更 |
 | | `discord` | Discord への変更 |
 | `target_type` | `category` | `target_id` = カテゴリ ID |
@@ -99,6 +100,7 @@ CREATE INDEX idx_role_audit_logs_occurred_at ON role_audit_logs (occurred_at DES
 | | `role_assignment` | `target_id` = ロール ID（ロール単位で見た割り当ての変更。マニフェスト保存・メンバーの同期で使う） |
 | | `member_roles` | `target_id` = Discord ユーザー ID（メンバー単位で見たロールの付け外し。push・self-batch・入会・pre-member 登録・本会員の承認（`member/add`）・保守用スクリプトで使う） |
 | | `membership` | `target_id` = Discord ユーザー ID（`user_memberships` の会員種別の追加・削除。マニフェスト保存・admin ロールの変更の取り込み・保守用スクリプトで使う） |
+| | `student_profile` | `target_id` = Discord ユーザー ID（一括反映で上げた学年だけ。`before` と `after` は `{"grade": 3}` の形） |
 | `action` | `create` / `update` / `delete` | 作成・更新・削除 |
 | | `rename_id` | 仮 ID（`draft-…`）、または Discord で削除されたロールの古い ID を、push で作成したロールの ID に置き換え（#322） |
 | | `reorder` | 並び順の変更 |
@@ -433,6 +435,7 @@ CREATE TABLE year_end_responses (
   answer        TEXT CHECK (answer IN ('graduate', 'graduate_school', 'stay', 'leave', 'other')),
   after_leaving TEXT CHECK (after_leaving IN ('obog', 'withdraw')),
   answered_at   TIMESTAMPTZ,
+  applied_at    TIMESTAMPTZ,         -- 一括反映で変更した日時（変更していなければ NULL）
   PRIMARY KEY (fiscal_year, discord_id),
   CONSTRAINT year_end_responses_leaving_check
     CHECK ((after_leaving IS NOT NULL) = (answer IS NOT DISTINCT FROM 'leave')),

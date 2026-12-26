@@ -55,9 +55,11 @@
       "answer": "graduate",
       "after_leaving": null,
       "answered_at": "2027-03-05T03:00:00+00:00",
-      "membership_types": ["member"]
+      "membership_types": ["member"],
+      "action": "obog"
     }
-  ]
+  ],
+  "plan_token": "3f1c..."
 }
 ```
 
@@ -66,6 +68,8 @@
 * `can_start`: 今、この年度の確認を始められるか
 * `kind`・`grade_before`: 確認を始める前の届け出では `null`
 * `membership_types`: 今の会員種別
+* `action`: 一括反映で行うこと（[POST `/apply`](#post-apiv1year-endapply)）。反映していない人のうち、会員でなくなった人は `null`
+* `plan_token`: 反映する内容（変更する人・変更の種類・今の学年）を表す値。反映するときに送る
 
 氏名・学生番号は個人情報のため、ログ・エラーには出しません。
 
@@ -162,6 +166,31 @@
 
 * **認可レベル**: `Admin`
 * **レスポンス (200 OK)**: `{"years": [{"fiscal_year": 2026, "count": 2}]}`（いなければ空の配列）
+
+---
+
+## POST `/api/v1/year-end/apply`
+
+締め切った確認の回答を、1 つのトランザクションで DB に反映します。
+
+* **認可レベル**: `Admin`
+* **リクエストボディ**: `{"fiscal_year": 2026, "plan_token": "3f1c..."}`（一覧で受け取った `plan_token`）
+* **レスポンス (200 OK)**: `{"ok": true, "obog": 12, "grade_up": 30}`（変更した人数）
+
+| `action` | 対象 | 行うこと |
+|---|---|---|
+| `obog` | 「卒業して抜ける」と回答した人 | 会員ロールの割当を `OBOG_ROLE_IDS` に変え、会員種別を OB/OG にする。学年のロールは外し、学部学科のロールは残す |
+| `grade_up` | 区分が `continuing` で、届け出がない人 | 学年を 1 つ上げ、学年のロールの割当を変える |
+| `keep` | 「本学の大学院に進学」「留年・休学」の人。確認を始めた後に、本人が学年を変えた人 | 変えない |
+| `manual` | 卒業の対象者の未回答、「その他」「退学・転出」、区分が `review` の人など | 変えない（管理者が確認する） |
+| `applied` | 反映済みの人 | 変えない |
+
+- 変更した人には `year_end_responses.applied_at` を付けるため、同じ年度に 2 回実行しても、学年が 2 つ上がることはありません。
+- Discord のロールは変えません。画面は、続けて `POST /api/v1/roles/push` を呼んで反映します。
+- 変更は監査ログに `operation = 'year_end_apply'` で記録します。
+
+### エラー (409)
+`not_started`、`still_open`（締め切りの前）、`plan_changed`（一覧を取得した後に、回答・学年・会員種別が変わった）、`obog_role_not_configured`（OB/OG にする人がいるのに `OBOG_ROLE_IDS` が未設定）。どれも、何も変更しません。
 
 ---
 
