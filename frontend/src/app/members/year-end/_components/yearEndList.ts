@@ -8,28 +8,11 @@ export const KIND_LABELS: Record<YearEndKind, string> = {
   review: "要確認",
 };
 
-export const ANSWER_LABELS: Record<YearEndAnswer, string> = {
-  graduate: "卒業して抜ける",
-  graduate_school: "本学の大学院に進学",
-  stay: "留年・休学",
-  leave: "退学・転出",
-  other: "その他",
-};
-
 export type YearEndFilters = {
   kind: "all" | YearEndKind;
   /** none は未回答 */
   answer: "all" | "none" | YearEndAnswer;
 };
-
-/** 届け出がないことが「進級」を意味する人の未回答は、未回答と呼ばない */
-export function answerLabel(member: YearEndMember): string {
-  if (member.answer === "leave") {
-    return `${ANSWER_LABELS.leave}（${member.after_leaving === "obog" ? "OB/OG として残る" : "退会する"}）`;
-  }
-  if (member.answer) return ANSWER_LABELS[member.answer];
-  return member.kind === "continuing" ? "届け出なし" : "未回答";
-}
 
 const COURSE_LABELS: Record<string, string> = { "1": "学部", "3": "修士", "4": "博士" };
 

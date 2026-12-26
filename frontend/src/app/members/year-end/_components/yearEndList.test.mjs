@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answerLabel, countYearEnd, filterYearEnd, gradeLabel, membershipLabel, postErrorMessage, startErrorMessage } from "./yearEndList.ts";
+import { countYearEnd, filterYearEnd, gradeLabel, membershipLabel, postErrorMessage, startErrorMessage } from "./yearEndList.ts";
 
 const member = (discord_id, kind, answer = null, extra = {}) => ({
   discord_id,
@@ -26,17 +26,6 @@ test("区分と回答で絞り込む", () => {
   assert.deepEqual(ids(filterYearEnd(members, { kind: "all", answer: "all" })).length, 6);
   assert.deepEqual(ids(filterYearEnd(members, { kind: "graduating", answer: "none" })), ["2"]);
   assert.deepEqual(ids(filterYearEnd(members, { kind: "all", answer: "leave" })), ["4", "6"]);
-});
-
-test("卒業の対象の未回答と、進級の人の届け出なしを区別する", () => {
-  assert.deepEqual(members.map(answerLabel), [
-    "卒業して抜ける",
-    "未回答",
-    "届け出なし",
-    "退学・転出（退会する）",
-    "未回答",
-    "退学・転出（OB/OG として残る）",
-  ]);
 });
 
 test("人数を数える", () => {

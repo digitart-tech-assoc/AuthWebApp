@@ -104,6 +104,8 @@ API リクエスト時は、`Authorization` ヘッダーに以下のいずれか
 - `GET /api/v1/members/internal/lists` (Internal): 内部用メンバーIDリスト照会 → [詳細](./v1/members.md#get-apiv1membersinternallists)
 - `GET /api/v1/year-end` (Admin): 進級・卒業の対象者と回答の一覧 → [詳細](./v1/year-end.md#get-apiv1year-end)
 - `POST /api/v1/year-end/start` (Admin): 進級・卒業の確認の開始 → [詳細](./v1/year-end.md#post-apiv1year-endstart)
+- `GET /api/v1/year-end/me` (Member): 本人の回答と受付の状況 → [詳細](./v1/year-end.md#get-apiv1year-endme)
+- `PUT /api/v1/year-end/me` (Member): 留年・休学、退学・転出の届け出 → [詳細](./v1/year-end.md#put-apiv1year-endme)
 - `POST /api/v1/year-end/post` (Admin): 未投稿のお知らせ・回答ボタンの投稿 → [詳細](./v1/year-end.md#post-apiv1year-endpost)
 - `POST /api/v1/year-end/internal/answer` (Internal): 回答ボタンの回答の保存 → [詳細](./v1/year-end.md#post-apiv1year-endinternalanswer)
 

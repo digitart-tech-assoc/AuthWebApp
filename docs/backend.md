@@ -63,7 +63,7 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
 | `BREVO_SENDER_NAME` | ○ | 送信元表示名 |
 | `CONTACT_CHANNEL_ID` | - | お問い合わせ通知先 Discord チャンネル ID |
 | `ROLE_NOTIFY_CHANNEL_ID` | - | 新規ロールの作成を知らせる Discord チャンネル ID。未設定の場合は通知しない（[api/v1/roles.md](./api/v1/roles.md#新規ロールの作成の通知)） |
-| `YEAR_END_CHANNEL_ID` | - | 進級・卒業の確認のお知らせと回答ボタンを投稿する Discord チャンネル ID。未設定の場合は確認を始められない（[api/v1/year-end.md](./api/v1/year-end.md)） |
+| `YEAR_END_CHANNEL_ID` | - | 進級・卒業の確認のお知らせと回答ボタンを投稿する Discord チャンネル ID。お知らせに載せる届け出ページの URL には、`FRONTEND_ORIGIN` の先頭の値を使う。未設定の場合は確認を始められない（[api/v1/year-end.md](./api/v1/year-end.md)） |
 | `FASTAPI_ENV` | - | 稼働環境（`production`, `development`, `local` 等）。`production` では `ADMIN_ROLE_IDS` / `MEMBER_ROLE_IDS` / `PRE_MEMBER_ROLE_ID` が未設定だと起動しない（それ以外の環境では警告のみ） |
 
 ---

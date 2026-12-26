@@ -53,6 +53,12 @@ def _day(value: date) -> str:
 	return f"{value.month} 月 {value.day} 日"
 
 
+def _form_url() -> str:
+	"""届け出フォームの URL。FRONTEND_ORIGIN はカンマ区切りで複数書けるため、先頭を使う。"""
+	origin = os.getenv("FRONTEND_ORIGIN", "").split(",")[0].strip().rstrip("/") or "http://localhost:5173"
+	return f"{origin}/year-end"
+
+
 def notice_content(fiscal_year: int, closes_on: date, role_ids: list[str]) -> str:
 	return (
 		f"{_mentions(role_ids)}\n"
@@ -60,7 +66,8 @@ def notice_content(fiscal_year: int, closes_on: date, role_ids: list[str]) -> st
 		f"年度末の確認を {_day(closes_on)} まで受け付けます。\n"
 		"- 学部 4 年・修士 2 年の方は、この後の投稿のボタンから回答してください。\n"
 		"- ほかの学年で進級する方は、何もする必要はありません。\n"
-		"- 留年・休学・退学・転出の予定がある方は、運営に連絡してください。"
+		"- 留年・休学・退学・転出の予定がある方は、次のページから届け出てください。\n"
+		f"{_form_url()}"
 	)
 
 

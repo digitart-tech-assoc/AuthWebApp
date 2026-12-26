@@ -8,10 +8,11 @@ import { CircleAlert, Lock } from "lucide-react"
 import { getYearEndOverview, type YearEndOverview } from "@/actions/yearEnd"
 import { inputClass } from "@/components/forms/FormField"
 import { alertError, alertNeutral, textLink } from "@/components/site/siteStyles"
+import { ANSWER_LABELS, answerLabel } from "@/lib/yearEndAnswer"
 import { formatDate } from "../_components/memberList"
 import PostRetry from "./_components/PostRetry"
 import StartPanel from "./_components/StartPanel"
-import { ANSWER_LABELS, answerLabel, countYearEnd, filterYearEnd, gradeLabel, KIND_LABELS, membershipLabel, type YearEndFilters } from "./_components/yearEndList"
+import { countYearEnd, filterYearEnd, gradeLabel, KIND_LABELS, membershipLabel, type YearEndFilters } from "./_components/yearEndList"
 
 const selectClass = `${inputClass} h-11 cursor-pointer`
 

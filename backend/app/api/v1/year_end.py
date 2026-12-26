@@ -8,9 +8,9 @@ from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
-from app.core.auth import require_admin
+from app.core.auth import require_admin, require_member
 from app.core.errors import log_exception_without_message
 from app.core.exceptions import YearEndError
 from app.core.year_end import is_valid_closing_date, review_year, startable_year
@@ -30,6 +30,17 @@ class ButtonAnswerRequest(BaseModel):
 	fiscal_year: int
 	discord_id: str
 	answer: Literal["graduate", "graduate_school", "other"]
+
+
+class OwnAnswerRequest(BaseModel):
+	answer: Literal["stay", "leave"] | None
+	after_leaving: Literal["obog", "withdraw"] | None = None
+
+	@model_validator(mode="after")
+	def _after_leaving_only_with_leave(self) -> OwnAnswerRequest:
+		if (self.answer == "leave") != (self.after_leaving is not None):
+			raise ValueError("after_leaving is required only when answer is leave")
+		return self
 
 
 def _http_error(error: YearEndError) -> HTTPException:
@@ -119,5 +130,39 @@ async def save_button_answer(
 		raise _http_error(e)
 	except Exception as e:
 		log_exception_without_message(logger, "save_button_answer", e)
+		raise HTTPException(status_code=500, detail="Failed to save the answer")
+	return {"ok": True}
+
+
+def _own_discord_id(principal: dict) -> str:
+	discord_id = principal.get("discord_id")
+	if not discord_id:
+		raise HTTPException(status_code=401, detail="Discord account not linked")
+	return discord_id
+
+
+@router.get("/me")
+async def get_own_year_end(principal: dict = Depends(require_member)) -> dict:
+	"""本人の回答と、受付の状況を取得する（会員向け）"""
+	discord_id = _own_discord_id(principal)
+	try:
+		return await asyncio.to_thread(year_end_repository.get_own_answer, review_year(), discord_id)
+	except Exception as e:
+		log_exception_without_message(logger, "get_own_year_end", e)
+		raise HTTPException(status_code=500, detail="Failed to fetch the answer")
+
+
+@router.put("/me")
+async def put_own_year_end(payload: OwnAnswerRequest, principal: dict = Depends(require_member)) -> dict:
+	"""本人の届け出（留年・休学、退学・転出）を保存する。answer が null なら取り消す（会員向け）"""
+	discord_id = _own_discord_id(principal)
+	try:
+		await asyncio.to_thread(
+			year_end_repository.save_own_answer, review_year(), discord_id, payload.answer, payload.after_leaving,
+		)
+	except YearEndError as e:
+		raise _http_error(e)
+	except Exception as e:
+		log_exception_without_message(logger, "put_own_year_end", e)
 		raise HTTPException(status_code=500, detail="Failed to save the answer")
 	return {"ok": True}

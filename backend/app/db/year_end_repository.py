@@ -187,3 +187,61 @@ def save_button_answer(fiscal_year: int, discord_id: str, answer: str) -> None:
 			if cur.rowcount == 0:
 				raise YearEndError("not_target")
 			conn.commit()
+
+
+def _is_member(cur: Any, discord_id: str) -> bool:
+	cur.execute(
+		"SELECT 1 FROM user_memberships WHERE discord_id = %s AND membership_type = 'member'", (discord_id,),
+	)
+	return cur.fetchone() is not None
+
+
+def get_own_answer(fiscal_year: int, discord_id: str) -> dict[str, Any]:
+	"""本人の回答と、その年度の受付の状況を返す。"""
+	_log_db_access("get_own_answer", {"fiscal_year": fiscal_year})
+	with _connect() as conn:
+		with conn.cursor() as cur:
+			is_member = _is_member(cur, discord_id)
+			cur.execute("SELECT closes_on FROM year_end_rounds WHERE fiscal_year = %s", (fiscal_year,))
+			round_row = cur.fetchone()
+			cur.execute(
+				"SELECT answer, after_leaving FROM year_end_responses WHERE fiscal_year = %s AND discord_id = %s",
+				(fiscal_year, discord_id),
+			)
+			answer = cur.fetchone() or (None, None)
+	closes_on = round_row[0] if round_row else None
+	return {
+		"fiscal_year": fiscal_year,
+		"is_member": is_member,
+		"closes_on": _isoformat(closes_on),
+		"is_open": is_open(closes_on),
+		"answer": answer[0],
+		"after_leaving": answer[1],
+	}
+
+
+def save_own_answer(fiscal_year: int, discord_id: str, answer: str | None, after_leaving: str | None) -> None:
+	"""本人の届け出を保存する。answer が None なら、出した回答を取り消して未回答に戻す。
+
+	受付期間の外と、会員でない人の届け出は YearEndError にする。
+	確認を始めた後に会員になった人も出せるよう、行がなければ作る（区分は付かず、一括反映の対象にもならない）。
+	"""
+	_log_db_access("save_own_answer", {"fiscal_year": fiscal_year})
+	with _connect() as conn:
+		with conn.cursor() as cur:
+			if not _is_member(cur, discord_id):
+				raise YearEndError("not_member")
+			cur.execute("SELECT closes_on FROM year_end_rounds WHERE fiscal_year = %s", (fiscal_year,))
+			row = cur.fetchone()
+			if row is None or not is_open(row[0]):
+				raise YearEndError("closed")
+			cur.execute(
+				"""
+				INSERT INTO year_end_responses (fiscal_year, discord_id, answer, after_leaving, answered_at)
+				VALUES (%s, %s, %s, %s, CASE WHEN %s THEN now() END)
+				ON CONFLICT (fiscal_year, discord_id) DO UPDATE
+				SET answer = EXCLUDED.answer, after_leaving = EXCLUDED.after_leaving, answered_at = EXCLUDED.answered_at
+				""",
+				(fiscal_year, discord_id, answer, after_leaving, answer is not None),
+			)
+			conn.commit()
