@@ -1,0 +1,290 @@
+"""学生プロフィールの内容を Discord のロールに反映する処理のテスト（#351）"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from app.core import profile_roles
+from app.core.profile_roles import RolePlan, department_role_plan, resolve_roles
+from app.db import profile_role_repository, student_repository
+from app.db.profile_role_repository import apply_role_plans
+from app.scripts import sync_profile_roles as script
+from app.services import profile_role_sync as sync
+from tests.request_factory import TEST_AUDIT
+
+REAL_ROLE_NAMES = profile_roles.DEPARTMENT_ROLE_NAMES
+ROLE_NAMES = {"見本学部": "見本", "見本学部 A学科": "見本A", "別学部 C学科": "別C"}
+# 「学部学科」カテゴリのロール。900 は対応にない
+CATEGORY_ROLES = [("101", "見本A"), ("102", "見本"), ("103", "別C"), ("900", "対応にないロール")]
+MANAGED = frozenset({"101", "102", "103"})
+
+
+@pytest.fixture(autouse=True)
+def role_names(monkeypatch):
+	monkeypatch.setattr(profile_roles, "DEPARTMENT_ROLE_NAMES", ROLE_NAMES)
+	monkeypatch.setattr(profile_role_repository, "DEPARTMENT_ROLE_NAMES", ROLE_NAMES)
+
+
+def _plan(department, category_roles=CATEGORY_ROLES):
+	return department_role_plan(department, resolve_roles("学部学科", ROLE_NAMES.values(), category_roles))
+
+
+# --- 対応表 ---
+
+@pytest.mark.parametrize(("department", "desired"), [
+	pytest.param("見本学部 A学科", {"101"}, id="department row first"),
+	pytest.param(" 見本学部　A学科 ", {"101"}, id="other spaces"),
+	pytest.param("見本学部 B学科", {"102"}, id="fall back to faculty row"),
+	pytest.param("見本学部", {"102"}, id="faculty only"),
+	pytest.param("別学部 D学科", set(), id="no faculty row"),
+	pytest.param("手入力した学科", set(), id="not in table"),
+	pytest.param("", set(), id="blank"),
+])
+def test_department_plan(department, desired):
+	assert _plan(department) == RolePlan(MANAGED, frozenset(desired))
+
+
+@pytest.mark.parametrize(("category_roles", "message"), [
+	pytest.param([("101", "改名したロール"), *CATEGORY_ROLES[1:]], "missing: ['見本A'], duplicated: []", id="missing"),
+	pytest.param([*CATEGORY_ROLES, ("104", "見本A")], "missing: [], duplicated: ['見本A']", id="duplicated"),
+])
+def test_unresolved_role_name_changes_nothing(caplog, category_roles, message):
+	assert _plan("見本学部 A学科", category_roles) is None
+	assert message in caplog.text
+	# ほかの学部学科の人では、1 つに決まらないロールには触れない
+	assert _plan("見本学部 B学科", category_roles) == RolePlan(frozenset({"102", "103"}), frozenset({"102"}))
+
+
+def test_no_plan_without_roles_in_category():
+	assert _plan("手入力した学科", []) is None
+
+
+def test_department_table_covers_undergraduate_departments():
+	"""画面の学部の学科は、すべて対応表から引ける（研究科と、ロールがまだない学環は対象外）"""
+	source = (Path(__file__).resolve().parents[2] / "frontend/src/lib/validation.ts").read_text(encoding="utf-8")
+	names = re.findall(r'^  "([^"]+)",', source.split("ALL_DEPARTMENTS = [")[1].split("];")[0], re.M)
+	undergraduate = [name for name in names if name.split()[0].endswith("学部")]
+	assert undergraduate
+	table = REAL_ROLE_NAMES
+	assert [n for n in undergraduate if n not in table and n.split()[0] not in table] == []
+	# 使われない行（学科名の書き間違いなど）がない
+	assert [key for key in table if not any(key in (n, n.split()[0]) for n in undergraduate)] == []
+
+
+# --- DB の割当 ---
+
+class _Cursor:
+	"""role_member_assignments と監査ログだけを持つ擬似カーソル"""
+
+	def __init__(self, held=(), existing=None, targets=(), category_roles=CATEGORY_ROLES):
+		self.held = set(held)
+		self.category_roles = category_roles
+		self.existing = existing
+		self.targets = list(targets)
+		self.logs = []
+		self.rowcount = 0
+		self._row = None
+		self._rows = []
+
+	def __enter__(self):
+		return self
+
+	def __exit__(self, *args):
+		return False
+
+	def execute(self, sql, params=None):
+		q = " ".join(sql.split())
+		self._row = None
+		if q.startswith("DELETE FROM role_member_assignments"):
+			self.rowcount = int(params in self.held)
+			self.held.discard(params)
+		elif q.startswith("INSERT INTO role_member_assignments"):
+			self.rowcount = int(params not in self.held)
+			self.held.add(params)
+		elif "FROM role_manifests r JOIN role_categories c" in q:
+			assert params == ("学部学科",)
+			self._rows = self.category_roles
+		elif "FROM student_profiles p" in q:
+			self._rows = self.targets
+		elif q.startswith("SELECT id, student_number, grade, department FROM student_profiles"):
+			self._row = self.existing
+		elif re.match(r"SELECT 1 FROM user_memberships .*'pre_member'", q) or "FROM paid_invitations" in q:
+			self._row = (1,)
+		elif "FROM otp_records" in q:
+			self._row = (True, "a@example.com")
+
+	def executemany(self, sql, rows):
+		self.logs.extend(rows)
+
+	def fetchone(self):
+		return self._row
+
+	def fetchall(self):
+		return self._rows
+
+
+class _Conn:
+	def __init__(self, cur):
+		self.cur = cur
+		self.ended = []
+
+	def __enter__(self):
+		return self
+
+	def __exit__(self, *args):
+		return False
+
+	def cursor(self):
+		return self.cur
+
+	def commit(self):
+		self.ended.append("commit")
+
+	def rollback(self):
+		self.ended.append("rollback")
+
+
+def test_apply_changes_only_managed_roles():
+	cur = _Cursor(held={("101", "1"), ("999", "1"), ("101", "2")})
+
+	assert apply_role_plans(cur, "1", [_plan("見本学部 B学科")], None) == (["102"], ["101"])
+	assert cur.held == {("102", "1"), ("999", "1"), ("101", "2")}
+
+
+def _save(monkeypatch, cur, department, require_eligibility=False):
+	monkeypatch.setattr(student_repository, "_connect", lambda: _Conn(cur))
+	return student_repository.upsert_student_profile_and_promote(
+		"prof", "1", "1A124001", "見本 太郎", "ミホン タロウ", department, None, "09000000000",
+		"a@example.com", [], require_eligibility, sub_user_role_ids=[],
+	).role_plans
+
+
+@pytest.mark.parametrize(("existing_department", "department", "registration", "changed"), [
+	pytest.param(None, "見本学部 B学科", False, True, id="first save"),
+	pytest.param("見本学部 A学科", "見本学部 B学科", False, True, id="department changed"),
+	pytest.param("見本学部 B学科", "見本学部 B学科", True, True, id="registration"),
+	pytest.param("見本学部 B学科", "見本学部 B学科", False, False, id="other fields only"),
+])
+def test_save_syncs_assignment(monkeypatch, existing_department, department, registration, changed):
+	existing = existing_department and ("prof", "1A124001", 3, existing_department)
+	cur = _Cursor(held={("101", "1")}, existing=existing)
+
+	plans = _save(monkeypatch, cur, department, registration)
+
+	assert plans == ((_plan(department),) if changed else ())
+	assert cur.held == ({("102", "1")} if changed else {("101", "1")})
+
+
+def test_unmapped_department_removes_old_role(monkeypatch):
+	cur = _Cursor(held={("101", "1")}, existing=("prof", "1A124001", 3, "見本学部 A学科"))
+	_save(monkeypatch, cur, "手入力した学科")
+	assert cur.held == set()
+
+
+def test_save_keeps_old_role_when_new_role_is_not_found(monkeypatch):
+	cur = _Cursor(
+		held={("101", "1")}, existing=("prof", "1A124001", 3, "見本学部 A学科"), category_roles=[("101", "見本A")],
+	)
+	assert _save(monkeypatch, cur, "見本学部 B学科") == ()
+	assert cur.held == {("101", "1")}
+
+
+# --- Discord ---
+
+class _Discord:
+	def __init__(self, roles, fail=()):
+		self.roles = roles
+		self.fail = fail
+		self.calls = []
+		self.logs = []
+
+	async def fetch(self, guild_id, user_id, token):
+		if self.roles is RuntimeError:
+			raise RuntimeError("secret")
+		return None if self.roles is None else {"role_ids": self.roles}
+
+	def change(self, kind):
+		async def _change(guild_id, user_id, role_id, token):
+			if role_id in self.fail:
+				raise RuntimeError("secret")
+			self.calls.append((kind, role_id))
+		return _change
+
+	async def record(self, audit, logs):
+		self.logs.extend(log.after for log in logs)
+
+
+def _patch_discord(monkeypatch, discord):
+	monkeypatch.setattr(sync, "fetch_guild_member", discord.fetch)
+	monkeypatch.setattr(sync, "add_role_to_member", discord.change("add"))
+	monkeypatch.setattr(sync, "remove_role_from_member", discord.change("remove"))
+	monkeypatch.setattr(sync, "record_discord_audit_safely", discord.record)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("roles", "fail", "calls"), [
+	(["101", "999"], (), [("add", "102"), ("remove", "101")]),
+	(["102", "999"], (), []),
+	(["101"], ("102",), [("remove", "101")]),
+	(None, (), []),
+	(RuntimeError, (), []),
+])
+async def test_discord_changes_only_the_difference(monkeypatch, caplog, roles, fail, calls):
+	discord = _Discord(roles, fail)
+	_patch_discord(monkeypatch, discord)
+
+	await sync.apply_role_plans("g", "t", "1", [_plan("見本学部 B学科")], TEST_AUDIT)
+
+	assert discord.calls == calls
+	assert discord.logs == [
+		{"added": [r] if kind == "add" else [], "removed": [r] if kind == "remove" else []} for kind, r in calls
+	]
+	assert "secret" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_no_discord_request_without_plans(monkeypatch):
+	_patch_discord(monkeypatch, _Discord(RuntimeError))
+	await sync.apply_role_plans("g", "t", "1", (), TEST_AUDIT)
+
+
+# --- 一括反映のスクリプト ---
+
+@pytest.mark.parametrize("apply", [False, True])
+def test_script_commits_only_with_apply(monkeypatch, capsys, apply):
+	cur = _Cursor(held={("101", "1"), ("102", "2")}, targets=[("1", "見本学部 B学科"), ("2", "見本学部 B学科")])
+	conn = _Conn(cur)
+	monkeypatch.setattr(script, "_connect", lambda: conn)
+
+	assert script.main(["--details", *(["--apply"] if apply else [])]) == 0
+
+	output = json.loads(capsys.readouterr().out)
+	assert (output["profiles"], output["changed_members"]) == (2, 1)
+	assert (output["added_by_role"], output["removed_by_role"]) == ({"102": 1}, {"101": 1})
+	assert output["details"] == [{"discord_id": "1", "added": ["102"], "removed": ["101"]}]
+	assert conn.ended == ["commit" if apply else "rollback"]
+
+
+def test_script_reports_unresolved_role_names(monkeypatch, capsys):
+	cur = _Cursor(
+		held={("101", "1")}, targets=[("1", "見本学部 B学科"), ("2", "見本学部 A学科")], category_roles=[("101", "見本A")],
+	)
+	monkeypatch.setattr(script, "_connect", lambda: _Conn(cur))
+
+	assert script.main(["--apply"]) == 0
+
+	output = json.loads(capsys.readouterr().out)
+	assert output["unresolved_role_names"] == ["別C", "見本"]
+	assert (output["skipped_members"], output["added_by_role"], output["removed_by_role"]) == (1, {"101": 1}, {})
+	assert cur.held == {("101", "1"), ("101", "2")}
+
+
+def test_script_refuses_without_roles(monkeypatch):
+	conn = _Conn(_Cursor(category_roles=[]))
+	monkeypatch.setattr(script, "_connect", lambda: conn)
+	assert script.main(["--apply"]) == 1
+	assert conn.ended == []

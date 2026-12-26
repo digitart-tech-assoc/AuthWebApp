@@ -90,6 +90,7 @@ CREATE INDEX idx_role_audit_logs_occurred_at ON role_audit_logs (occurred_at DES
 | | `members_sync` | `POST /api/v1/roles/members/sync`（Bot が操作できないロールの割当。#239） |
 | | `admin_role_change` | `POST /api/v1/members/internal/admin/sync`（Bot からの内部呼び出し。#252） |
 | | `admin_reconcile` | `POST /api/v1/members/internal/admin/reconcile`（Bot からの内部呼び出し。#404） |
+| | `profile_role_backfill` | 保守用スクリプト `python -m app.scripts.sync_profile_roles --apply`（[backend.md](backend.md) の「保守用スクリプト」） |
 | | `membership_backfill` | 保守用スクリプト `python -m app.scripts.fix_membership_assignments --apply`（[backend.md](backend.md) の「保守用スクリプト」） |
 | `system` | `db` | DB への変更 |
 | | `discord` | Discord への変更 |

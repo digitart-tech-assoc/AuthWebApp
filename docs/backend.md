@@ -115,6 +115,31 @@ python -m app.scripts.set_student_grades --apply   # 反映する
 
 出力は件数だけです。`not_calculable` は、学生番号から計算できず空欄のまま残る人数です。
 
+### 学部学科のロールの一括反映（`app.scripts.sync_profile_roles`、#351）
+
+member / obog の人（sub垢 を除く）のロールの割当（`role_member_assignments`）を、学生プロフィールの学部学科に合わせます。対応表（`backend/app/core/profile_roles.py` の `DEPARTMENT_ROLE_NAMES`）にあるロールだけを変えます。手作業で付けたロールとの差分は、dry-run で確認できます。
+
+対応表には、学部学科名と管理画面のロール名を書きます。ロール ID は「学部学科」カテゴリのロールから名前で引くため、環境ごとの設定は要りません。
+
+```bash
+python -m app.scripts.sync_profile_roles             # 件数の確認だけ（dry-run）
+python -m app.scripts.sync_profile_roles --details   # 人ごとの差分（Discord ID とロール ID）も表示する
+python -m app.scripts.sync_profile_roles --apply     # 反映する（監査ログに operation = 'profile_role_backfill' で記録する）
+```
+
+1. 管理画面の「Discord同期」を実行し、手作業で付けたロールを DB に取り込む。
+2. `--details` で差分を確認する。
+3. `--apply` で反映する。変わるのは DB だけなので、管理画面から push して Discord にも反映する。
+
+出力の `unresolved_role_names` は、「学部学科」カテゴリにないか、同じ名前のロールが複数あるロール名です。これらのロールと、これらを付けるはずの人（`skipped_members` 人）のロールは変えません。管理画面のロール名か対応表を直してから、もう一度実行してください。
+
+学部のロールを学科ごとに分けるときは、次の順に行います。
+
+1. 管理画面の「学部学科」カテゴリに、学科のロールを作る。
+2. 対応表に「学部 学科」の行を足してデプロイする。学科の行が優先されるため、一部の学科だけを先に分けることもできる。「学部」の行はまだ消さない。
+3. 上の手順で一括反映する。
+4. 「学部」の行が不要になったら、対応表から消す（一括反映の前に消すと、古い学部のロールが外れずに残る）。
+
 ### 会員種別とロールの割当の整理（`app.scripts.fix_membership_assignments`、#251）
 `user_memberships`（会員種別）と `role_member_assignments`（ロールの割当）の既存データの食い違いを整理します。内容は `app/db/membership_backfill.py` を参照してください。
 

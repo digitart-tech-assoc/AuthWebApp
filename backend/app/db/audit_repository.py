@@ -36,6 +36,7 @@ OP_MEMBERS_SYNC = "members_sync"
 OP_ADMIN_ROLE_CHANGE = "admin_role_change"
 OP_ADMIN_RECONCILE = "admin_reconcile"
 OP_MEMBERSHIP_BACKFILL = "membership_backfill"
+OP_PROFILE_ROLE_BACKFILL = "profile_role_backfill"
 
 # system
 SYSTEM_DB = "db"
