@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from app import main
 from app.core.auth import get_current_principal
 from app.core.exceptions import YearEndError
-from app.core.year_end import decide_action
+from app.core.year_end import decide_action, needs_new_student_number
 from app.db import year_end_repository as repo
 
 URL = "/api/v1/year-end/apply"
@@ -78,3 +78,15 @@ def test_tells_why_it_is_rejected(client, monkeypatch, code):
 	monkeypatch.setattr(repo, "apply_round", MagicMock(side_effect=YearEndError(code)))
 	response = client("admin").post(URL, json=BODY)
 	assert (response.status_code, response.json()["detail"]["code"]) == (409, code)
+
+
+@pytest.mark.parametrize(("answer", "number", "before", "grade", "expected"), [
+	("graduate_school", "1A123001", 4, 4, True),
+	("graduate_school", "3A127001", 4, 1, False),
+	# 学生番号の先頭だけでなく学年でも判定する（博士課程に進んだ人）
+	("graduate_school", "4A127001", 2, 1, False),
+	("graduate", "1A123001", 4, 4, False),
+	(None, "1A123001", 4, 4, False),
+])
+def test_needs_new_student_number(answer, number, before, grade, expected):
+	assert needs_new_student_number(answer=answer, student_number=number, grade_before=before, grade=grade) is expected

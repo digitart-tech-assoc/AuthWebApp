@@ -142,6 +142,40 @@ def get_latest_verified_otp(discord_id: str) -> dict[str, Any] | None:
 			}
 
 
+def _is_member_changing_email(cur: Any, discord_id: str, email_aoyama: str) -> bool:
+	"""会員（member）で、保存すると大学メールの宛先が変わるか"""
+	cur.execute(
+		"""
+		SELECT 1 FROM student_profiles p
+		JOIN user_memberships m ON m.discord_id = p.discord_id AND m.membership_type = 'member'
+		WHERE p.discord_id = %s AND p.email_aoyama IS DISTINCT FROM %s
+		""",
+		(discord_id, email_aoyama),
+	)
+	return cur.fetchone() is not None
+
+
+def _ensure_email_verified(cur: Any, discord_id: str, email_aoyama: str) -> None:
+	"""最新の OTP が認証済みで、宛先が email_aoyama と一致することを確認する。満たさなければ StudentEmailNotVerifiedError。
+
+	学生番号の表記が違っても同じ宛先になる場合があるため、メールアドレスどうしを比べる（#360）。
+	"""
+	cur.execute(
+		"""
+		SELECT verified, email_aoyama FROM otp_records
+		WHERE discord_id = %s
+		ORDER BY created_at DESC
+		LIMIT 1
+		""",
+		(discord_id,),
+	)
+	otp = cur.fetchone()
+	if otp is None or not otp[0]:
+		raise StudentEmailNotVerifiedError(OTP_NOT_VERIFIED)
+	if otp[1] != email_aoyama:
+		raise StudentEmailNotVerifiedError(OTP_EMAIL_MISMATCH)
+
+
 @retry_on_deadlock
 def upsert_student_profile_and_promote(
 	profile_id: str,
@@ -180,7 +214,8 @@ def upsert_student_profile_and_promote(
 
 	新規入会では、最新の OTP が認証済みで、その宛先が email_aoyama と一致することも確認し、
 	満たさなければ StudentEmailNotVerifiedError を送出してロールバックする（#360）。
-	登録済みの会員の更新では OTP を確認しないため、email_verified を TRUE にはしない。
+	登録済みの会員（member）が別の学生番号に変えるときも、同じように確認する（#359）。
+	それ以外の更新では OTP を確認しないため、email_verified を TRUE にはしない。
 	メールアドレスが同じなら email_verified と email_verified_at を保ち、変わるなら未認証に戻す。
 
 	grade_specified が True なら、本人が選んだ grade（None は空欄）を保存する（#350）。
@@ -226,21 +261,7 @@ def upsert_student_profile_and_promote(
 				if is_member_or_sub_user(cur, discord_id, sub_user_role_ids):
 					raise RegistrationNotEligibleError(NOT_ELIGIBLE_ALREADY_MEMBER)
 
-				# 学生番号の表記が違っても同じ宛先になる場合があるため、メールアドレスどうしを比べる（#360）
-				cur.execute(
-					"""
-					SELECT verified, email_aoyama FROM otp_records
-					WHERE discord_id = %s
-					ORDER BY created_at DESC
-					LIMIT 1
-					""",
-					(discord_id,),
-				)
-				otp = cur.fetchone()
-				if otp is None or not otp[0]:
-					raise StudentEmailNotVerifiedError(OTP_NOT_VERIFIED)
-				if otp[1] != email_aoyama:
-					raise StudentEmailNotVerifiedError(OTP_EMAIL_MISMATCH)
+				_ensure_email_verified(cur, discord_id, email_aoyama)
 			else:
 				cur.execute(
 					"SELECT 1 FROM user_memberships WHERE discord_id = %s AND membership_type = 'sub_user'",
@@ -256,6 +277,18 @@ def upsert_student_profile_and_promote(
 				(discord_id,),
 			)
 			existing = cur.fetchone()
+
+			# 会員が別の学生番号に変えるときも、新しい大学メールの認証を必須にする（#359）。
+			# 大学メールを使えなくなった OB/OG などは対象にしない
+			email_confirmed = require_eligibility
+			if (
+				not require_eligibility
+				and existing is not None
+				and existing[1].upper() != student_number.upper()
+				and _is_member_changing_email(cur, discord_id, email_aoyama)
+			):
+				_ensure_email_verified(cur, discord_id, email_aoyama)
+				email_confirmed = True
 
 			if grade_specified:
 				saved_grade = grade
@@ -280,9 +313,9 @@ def upsert_student_profile_and_promote(
 					(
 						student_number, name, furigana, department,
 						gender, phone, email_aoyama, saved_grade,
-						# SET の右辺の email_aoyama は更新前の値。新規入会は上で OTP を確認済み
-						require_eligibility, email_aoyama,
-						require_eligibility, email_aoyama,
+						# SET の右辺の email_aoyama は更新前の値。email_confirmed なら上で OTP を確認済み
+						email_confirmed, email_aoyama,
+						email_confirmed, email_aoyama,
 						discord_id,
 					),
 				)

@@ -42,7 +42,8 @@ export function applyErrorMessage(code: string | null): string {
 export type YearEndFilters = {
   kind: "all" | YearEndKind;
   /** none は未回答 */
-  answer: "all" | "none" | YearEndAnswer;
+  /** needs_number は、進学して新しい学生番号が未登録の人 */
+  answer: "all" | "none" | "needs_number" | YearEndAnswer;
 };
 
 const COURSE_LABELS: Record<string, string> = { "1": "学部", "3": "修士", "4": "博士" };
@@ -62,7 +63,9 @@ export function membershipLabel(member: YearEndMember): string {
 
 export function filterYearEnd(members: YearEndMember[], { kind, answer }: YearEndFilters): YearEndMember[] {
   return members.filter(
-    (member) => (kind === "all" || member.kind === kind) && (answer === "all" || (member.answer ?? "none") === answer),
+    (member) =>
+      (kind === "all" || member.kind === kind) &&
+      (answer === "all" || (answer === "needs_number" ? member.needs_new_student_number : (member.answer ?? "none") === answer)),
   );
 }
 

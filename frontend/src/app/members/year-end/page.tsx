@@ -153,6 +153,7 @@ export default function YearEndPage() {
               >
                 <option value="all">すべて</option>
                 <option value="none">未回答・届け出なし</option>
+                <option value="needs_number">進学・新しい学生番号が未登録</option>
                 {Object.entries(ANSWER_LABELS).map(([value, label]) => (
                   <option key={value} value={value}>
                     {label}
@@ -206,7 +207,12 @@ export default function YearEndPage() {
                     <td className="hidden px-3 py-2 font-mono whitespace-nowrap md:table-cell">{member.student_number ?? "—"}</td>
                     <td className="hidden px-3 py-2 whitespace-nowrap sm:table-cell">{gradeLabel(member) || "—"}</td>
                     <td className="hidden px-3 py-2 whitespace-nowrap sm:table-cell">{member.kind ? KIND_LABELS[member.kind] : "—"}</td>
-                    <td className={`px-3 py-2 ${member.answer ? "text-slate-900" : ""}`}>{answerLabel(member)}</td>
+                    <td className={`px-3 py-2 ${member.answer ? "text-slate-900" : ""}`}>
+                      {answerLabel(member)}
+                      {member.needs_new_student_number && (
+                        <span className="block text-xs text-amber-800">新しい学生番号が未登録</span>
+                      )}
+                    </td>
                     <td className="hidden px-3 py-2 font-mono whitespace-nowrap lg:table-cell">{formatDate(member.answered_at) || "—"}</td>
                     <td className="px-3 py-2">{actionLabel(member)}</td>
                     <td className="hidden px-3 py-2 pr-5 whitespace-nowrap lg:table-cell">{membershipLabel(member)}</td>

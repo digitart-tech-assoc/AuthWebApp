@@ -29,6 +29,8 @@ export interface YearEndMember {
 	membership_types: string[];
 	/** 一括反映で行うこと。反映の対象にならない人（会員でなくなった人）は null */
 	action: YearEndAction | null;
+	/** 大学院に進学すると回答した会員が、まだ新しい学生番号を登録していない */
+	needs_new_student_number: boolean;
 }
 
 export interface YearEndOverview {
