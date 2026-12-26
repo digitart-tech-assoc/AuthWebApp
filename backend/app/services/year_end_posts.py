@@ -1,0 +1,113 @@
+"""役割: 進級・卒業の確認のお知らせと、回答ボタンを Discord に投稿する（#355）
+
+投稿は Backend が行い、ボタンが押されたときの応答は Bot（discord-bot/app/year_end.py）が行う。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from datetime import date
+from typing import NamedTuple
+
+from app.core.config import MembershipType
+from app.core.exceptions import YearEndError
+from app.core.membership_roles import membership_role_ids
+from app.core.profile_roles import grade_only_role_ids
+from app.core.year_end import GRADUATING_KEYS
+from app.db import year_end_repository
+from app.services.discord_client import send_message_to_channel
+
+# ボタンの custom_id は「接頭辞:年度:回答」。変えるときは Bot 側も直す
+BUTTON_PREFIX = "year_end"
+# 回答 -> ボタンの文言（並びは表示順）
+BUTTONS = (("graduate", "卒業して抜ける"), ("graduate_school", "本学の大学院に進学"), ("other", "その他"))
+_BUTTON_STYLE_SECONDARY = 2
+
+
+class PostSettings(NamedTuple):
+	channel_id: str
+	token: str
+	member_role_ids: list[str]
+	graduating_role_ids: list[str]
+
+
+def load_settings() -> PostSettings:
+	"""投稿に必要な設定を読む。足りなければ YearEndError。"""
+	settings = PostSettings(
+		os.getenv("YEAR_END_CHANNEL_ID", "").strip(),
+		os.getenv("DISCORD_TOKEN") or os.getenv("DISCORD_BOT_TOKEN") or "",
+		sorted(membership_role_ids()[MembershipType.MEMBER]),
+		grade_only_role_ids(GRADUATING_KEYS),
+	)
+	if not all(settings):
+		raise YearEndError("discord_not_configured")
+	return settings
+
+
+def _mentions(role_ids: list[str]) -> str:
+	return " ".join(f"<@&{role_id}>" for role_id in role_ids)
+
+
+def _day(value: date) -> str:
+	return f"{value.month} 月 {value.day} 日"
+
+
+def notice_content(fiscal_year: int, closes_on: date, role_ids: list[str]) -> str:
+	return (
+		f"{_mentions(role_ids)}\n"
+		f"**{fiscal_year}年度 進級・卒業の確認**\n"
+		f"年度末の確認を {_day(closes_on)} まで受け付けます。\n"
+		"- 学部 4 年・修士 2 年の方は、この後の投稿のボタンから回答してください。\n"
+		"- ほかの学年で進級する方は、何もする必要はありません。\n"
+		"- 留年・休学・退学・転出の予定がある方は、運営に連絡してください。"
+	)
+
+
+def question_content(closes_on: date, role_ids: list[str]) -> str:
+	return (
+		f"{_mentions(role_ids)}\n"
+		"学部 4 年・修士 2 年の方は、4 月からの予定を下のボタンから選んでください。\n"
+		f"締め切りは {_day(closes_on)} です。回答は本人にだけ表示され、締め切りまで選び直せます。"
+	)
+
+
+def answer_buttons(fiscal_year: int) -> list[dict]:
+	return [{
+		"type": 1,
+		"components": [
+			{"type": 2, "style": _BUTTON_STYLE_SECONDARY, "label": label, "custom_id": f"{BUTTON_PREFIX}:{fiscal_year}:{answer}"}
+			for answer, label in BUTTONS
+		],
+	}]
+
+
+async def post_round(fiscal_year: int, settings: PostSettings) -> None:
+	"""まだ投稿していないお知らせと回答ボタンを投稿する。
+
+	1 通ごとに投稿済みとして保存するため、途中で失敗しても、呼び直すと残りだけを投稿する。
+	応答を受け取れずに失敗した場合に備え、同じ nonce を付けて Discord 側でも短時間の二重投稿を防ぐ。
+	"""
+	claimed = await asyncio.to_thread(year_end_repository.claim_posting, fiscal_year)
+	try:
+		if claimed["notice_message_id"] is None:
+			message = await send_message_to_channel(
+				settings.channel_id,
+				settings.token,
+				content=notice_content(fiscal_year, claimed["closes_on"], settings.member_role_ids),
+				mention_role_ids=settings.member_role_ids,
+				nonce=f"year-end-{fiscal_year}-notice",
+			)
+			await asyncio.to_thread(year_end_repository.save_posted, fiscal_year, "notice", message["id"])
+		if claimed["question_message_id"] is None:
+			message = await send_message_to_channel(
+				settings.channel_id,
+				settings.token,
+				content=question_content(claimed["closes_on"], settings.graduating_role_ids),
+				mention_role_ids=settings.graduating_role_ids,
+				components=answer_buttons(fiscal_year),
+				nonce=f"year-end-{fiscal_year}-ask",
+			)
+			await asyncio.to_thread(year_end_repository.save_posted, fiscal_year, "question", message["id"])
+	finally:
+		await asyncio.to_thread(year_end_repository.release_posting, fiscal_year)

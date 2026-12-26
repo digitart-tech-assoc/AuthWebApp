@@ -104,6 +104,8 @@ API リクエスト時は、`Authorization` ヘッダーに以下のいずれか
 - `GET /api/v1/members/internal/lists` (Internal): 内部用メンバーIDリスト照会 → [詳細](./v1/members.md#get-apiv1membersinternallists)
 - `GET /api/v1/year-end` (Admin): 進級・卒業の対象者と回答の一覧 → [詳細](./v1/year-end.md#get-apiv1year-end)
 - `POST /api/v1/year-end/start` (Admin): 進級・卒業の確認の開始 → [詳細](./v1/year-end.md#post-apiv1year-endstart)
+- `POST /api/v1/year-end/post` (Admin): 未投稿のお知らせ・回答ボタンの投稿 → [詳細](./v1/year-end.md#post-apiv1year-endpost)
+- `POST /api/v1/year-end/internal/answer` (Internal): 回答ボタンの回答の保存 → [詳細](./v1/year-end.md#post-apiv1year-endinternalanswer)
 
 ### 3.4. 入会申請・仮入会 OTP 認証 (`/api/v1/join`)
 - `POST /api/v1/join/request` (Public): 仮入会申請・OTPメール送信 → [詳細](./v1/join.md#post-apiv1joinrequest)

@@ -31,7 +31,7 @@ export interface YearEndOverview {
 	fiscal_year: number;
 	years: number[];
 	can_start: boolean;
-	round: { closes_on: string; started_at: string; is_open: boolean } | null;
+	round: { closes_on: string; started_at: string; is_open: boolean; posted: boolean } | null;
 	members: YearEndMember[];
 }
 
@@ -76,4 +76,9 @@ async function postYearEnd(path: string, body: unknown): Promise<YearEndResult> 
 /** 今の年度の確認を始める。closesOn は締め切りの日（YYYY-MM-DD） */
 export async function startYearEnd(closesOn: string): Promise<YearEndResult> {
 	return postYearEnd("start", { closes_on: closesOn });
+}
+
+/** 始めた確認のうち、まだ Discord に投稿していないものを投稿する */
+export async function postYearEndToDiscord(): Promise<YearEndResult> {
+	return postYearEnd("post", {});
 }

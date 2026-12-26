@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answerLabel, countYearEnd, filterYearEnd, gradeLabel, membershipLabel, startErrorMessage } from "./yearEndList.ts";
+import { answerLabel, countYearEnd, filterYearEnd, gradeLabel, membershipLabel, postErrorMessage, startErrorMessage } from "./yearEndList.ts";
 
 const member = (discord_id, kind, answer = null, extra = {}) => ({
   discord_id,
@@ -52,6 +52,11 @@ test("学年と会員種別の表示", () => {
 });
 
 test("始められない理由ごとに文言を変える", () => {
-  const codes = ["not_in_season", "invalid_closing_date", "already_started", "unexpected", null];
-  assert.equal(new Set(codes.map(startErrorMessage)).size, 4);
+  const codes = ["not_in_season", "invalid_closing_date", "already_started", "discord_not_configured", "unexpected", null];
+  assert.equal(new Set(codes.map(startErrorMessage)).size, 5);
+});
+
+test("投稿できない理由ごとに文言を変える", () => {
+  const codes = ["already_posting", "closed", "discord_not_configured", "unexpected", null];
+  assert.equal(new Set(codes.map(postErrorMessage)).size, 4);
 });

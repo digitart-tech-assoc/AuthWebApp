@@ -42,7 +42,12 @@ discord.py (Python 3.11+) をベースに、FastAPI による内部受信用 HTT
    - 起動時・再接続時（`on_ready`）と 1 時間ごとに `POST /api/v1/members/internal/admin/reconcile` を呼ぶ。Backend が全員分の `admin` の行を Discord の状態に合わせる。
    - 失敗した場合は、5. と同じ条件と間隔で送り直す。それでも失敗した場合はログに残し、次の照合で直す。すぐに直すときは、管理画面の「Discord から同期」を使う。
    - 開発環境でも Bot が Discord に接続していれば動く。`dev_switch_role.py admin` で付けた admin は、Discord で admin ロールを持っていなければ照合で外れる。
-7. **制約・例外処理**:
+7. **進級・卒業の確認の回答ボタン (`on_interaction`)**:
+   - ボタンの投稿は Backend が行う（[api/v1/year-end.md](./api/v1/year-end.md)）。Bot は、`custom_id` が `year_end:<年度>:<回答>` のボタンだけを処理する（`app/year_end.py`）。
+   - 押した人の Discord ID と回答を `POST /api/v1/year-end/internal/answer` に送り、結果を本人にだけ見える返信で伝える。対象者かどうかと締め切りは Backend が判断する。
+   - 必要な情報はすべて `custom_id` に入っているため、Bot を再起動しても、起動前に投稿したボタンを使える。
+   - お知らせと回答ボタンのロールへのメンションで通知を届けるには、投稿先のチャンネルで Bot に「メッセージを送信」と「@everyone、@here、全てのロールにメンション」の権限が必要（後者は、対象のロールの「このロールに対して@mentionを許可する」がオンなら不要）。
+8. **制約・例外処理**:
    - Bot 自身の最上位ロールより上位のロールは Discord の仕様上操作不可。
    - レート制限（HTTP 429）や Discord API エラー時は適切にハンドリングし、サマリーにエラー詳細を記録。
 

@@ -14,6 +14,7 @@ from app.core import year_end
 from app.core.auth import get_current_principal
 from app.core.exceptions import YearEndError
 from app.db import year_end_repository as repo
+from app.services import year_end_posts
 
 MARCH = datetime(2027, 3, 10, tzinfo=timezone.utc)
 
@@ -47,6 +48,11 @@ def test_classify(student_number, grade, kind):
 )
 def test_can_start_only_in_february_and_march(now, expected):
 	assert year_end.startable_year(now) == expected
+
+
+@pytest.mark.parametrize(("month", "expected"), [(3, 2026), (4, 2026), (5, 2027)])
+def test_april_still_handles_the_previous_year(month, expected):
+	assert year_end.review_year(datetime(2027, month, 10, tzinfo=timezone.utc)) == expected
 
 
 def test_closing_date_and_open_period():
@@ -113,6 +119,7 @@ def test_start_is_rejected_out_of_season_or_with_invalid_date(client, monkeypatc
 	monkeypatch.setattr(api, "startable_year", lambda: year)
 	monkeypatch.setattr(api, "is_valid_closing_date", lambda _: valid)
 	monkeypatch.setattr(repo, "start_round", start)
+	monkeypatch.setattr(year_end_posts, "load_settings", MagicMock())
 	response = client("admin").post("/api/v1/year-end/start", json={"closes_on": "2027-03-25"})
 	assert (response.status_code, response.json()["detail"]["code"]) == (409, code)
 	start.assert_not_called()
@@ -120,7 +127,7 @@ def test_start_is_rejected_out_of_season_or_with_invalid_date(client, monkeypatc
 
 @pytest.mark.parametrize(("round_", "expected"), [(None, True), ({"closes_on": "2027-03-25"}, False)])
 def test_overview_tells_if_it_can_start(client, monkeypatch, round_, expected):
-	monkeypatch.setattr(api, "academic_year", lambda: 2026)
+	monkeypatch.setattr(api, "review_year", lambda: 2026)
 	monkeypatch.setattr(api, "startable_year", lambda: 2026)
 	monkeypatch.setattr(repo, "get_overview", lambda y: {"fiscal_year": y, "years": [2025], "round": round_, "members": []})
 	body = client("admin").get("/api/v1/year-end").json()
