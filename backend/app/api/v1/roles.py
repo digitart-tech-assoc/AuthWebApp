@@ -62,6 +62,7 @@ from app.db.manifest_repository import (
 	update_locked_roles,
 )
 from app.db.membership_assignment_repository import save_managed_role_types
+from app.db.push_baseline_repository import BASELINE_FIELDS, fetch_push_baselines, save_push_baselines
 from app.db.repository import (
 	batch_update_user_roles,
 	fetch_guild_members,
@@ -93,6 +94,7 @@ from app.services.discord_client import (
 	reorder_guild_roles,
 	set_member_roles,
 )
+from app.services.role_drift import detect_role_drift
 from app.services.role_notification import notify_roles_created
 
 
@@ -256,6 +258,8 @@ async def _sync_role_definitions(
 				{f: actual.get(f) for f in payload},
 				{f: role.get(f) for f in payload},
 			)])
+			# 以降は Discord の今の値として扱う（基準値の保存に使う。#323）
+			actual_by_id[role_id] = {**actual, **{f: role.get(f) for f in payload}}
 		except Exception as exc:
 			msg = f"Failed to update role {role_id} ({describe_exception(exc)})"
 			_log_push_error("update role", exc, target_id=role_id)
@@ -730,6 +734,41 @@ async def _refresh_locked_roles(actual_roles: list[dict], token: str, audit: Aud
 	await asyncio.to_thread(update_locked_roles, positions, bot_position, audit)
 
 
+async def _save_push_baselines(actual_by_id: dict[str, dict], deleted_role_ids: set[str]) -> None:
+	"""ロール定義を反映した後の Discord の値を、基準値として保存する（#323）。
+
+	更新に失敗したロールは反映前の Discord の値になる。すでに push で知らせた変更を、次の保存でもう一度知らせないため。
+	保存に失敗しても、Discord への反映は済んでいるため push を続ける。
+	"""
+	roles = {rid: r for rid, r in actual_by_id.items() if rid not in deleted_role_ids and rid != DISCORD_GUILD_ID}
+	try:
+		await asyncio.to_thread(
+			save_push_baselines,
+			[{"role_id": rid, **{f: r[f] for f in BASELINE_FIELDS}} for rid, r in roles.items() if not r.get("managed")],
+			set(roles),
+		)
+	except Exception as exc:
+		logger.error("Discord role push: failed to save the baselines (%s)", describe_exception(exc))
+
+
+@router.get("/push/preview")
+async def preview_push(_principal: dict = Depends(require_admin)) -> dict:
+	"""push すると失われる、Discord で直接行われたロールの変更を返す（#323）。DB も Discord も変更しない。"""
+	token = _get_token()
+	if not token:
+		raise HTTPException(status_code=500, detail="DISCORD_TOKEN is not configured")
+	try:
+		discord_roles = await fetch_guild_roles(DISCORD_GUILD_ID, token)
+	except Exception as exc:
+		logger.exception("Discord role push preview: fetch guild roles failed")
+		raise HTTPException(status_code=502, detail="Failed to fetch roles from Discord") from exc
+	manifest, baselines = await asyncio.gather(
+		asyncio.to_thread(fetch_manifest), asyncio.to_thread(fetch_push_baselines)
+	)
+	membership_ids = {role_id for ids in membership_role_ids().values() for role_id in ids}
+	return detect_role_drift(manifest["roles"], discord_roles, baselines, DISCORD_GUILD_ID, membership_ids)
+
+
 @router.post("/push")
 async def push_roles_to_discord(
 	_principal: dict = Depends(require_admin),
@@ -762,6 +801,8 @@ async def push_roles_to_discord(
 		r["role_id"] for old_id, r in zip(ids_before_sync, desired_roles)
 		if r["role_id"] != old_id and not old_id.startswith("draft-")
 	}
+
+	await _save_push_baselines(actual_by_id, deleted_role_ids)
 
 	reordered, reorder_errors = await _reorder_roles(
 		desired_roles, actual_by_id, created_real_ids, token, audit, manifest.get("categories", [])

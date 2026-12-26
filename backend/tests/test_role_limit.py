@@ -324,6 +324,7 @@ async def test_push_returns_role_limit_reached(sync_errors, expected):
 		patch.object(roles_api, "fetch_manifest", return_value={"roles": []}), \
 		patch.object(roles_api, "fetch_guild_roles", new_callable=AsyncMock, return_value=[]), \
 		patch.object(roles_api, "_refresh_locked_roles", new_callable=AsyncMock), \
+		patch.object(roles_api, "_save_push_baselines", new_callable=AsyncMock), \
 		patch.object(
 			roles_api, "_sync_role_definitions",
 			new_callable=AsyncMock,

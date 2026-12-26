@@ -1,14 +1,18 @@
 "use client";
 
-import type { ReactNode } from "react";
-import type { RoleDiffData } from "@/types/roles";
+import { useEffect, useState, type ReactNode } from "react";
+import type { Role, RoleDiffData, RoleDrift } from "@/types/roles";
+import { fetchPushPreview } from "@/lib/api/roles";
 import { ArrowDownUp, Lock, Plus, TriangleAlert, Users, X, type LucideIcon } from "lucide-react";
 import { alertCaution } from "@/components/site/siteStyles";
 import ModalFrame from "@/components/site/ModalFrame";
+import { summarizeDrift, type DriftItem } from "./roleDrift";
 import { btnPrimary, btnSecondary, modalFooter, modalHeader, modalSubtitle, modalTitle } from "./roleStyles";
 
 interface Props {
   diffData: RoleDiffData;
+  /** これから保存するロール。Discord で直接変更された値と比べる */
+  nextRoles: Role[];
   onClose: () => void;
   onConfirm: () => void;
 }
@@ -35,7 +39,65 @@ function DiffSection({ Icon, title, danger = false, children }: DiffSectionProps
   );
 }
 
-export default function RoleDiffModal({ diffData, onClose, onConfirm }: Props) {
+function DriftGroup({ title, items }: { title: string; items: DriftItem[] }) {
+  if (items.length === 0) return null;
+  return (
+    <div className="mt-2 text-xs">
+      <p>{title}</p>
+      <ul className="m-0 ml-5 list-disc pl-0">
+        {items.map((item) => (
+          <li key={item.roleId}>
+            <strong>{item.name}</strong>
+            {item.details.map((detail) => (
+              <div key={detail}>{detail}</div>
+            ))}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Discord で直接変更され、保存すると失われるロールを知らせる（#323） */
+function DriftNotice({ drift, nextRoles }: { drift: RoleDrift | "loading" | "error"; nextRoles: Role[] }) {
+  if (drift === "loading") {
+    return <p role="status" className="mb-4 text-slate-600">Discord で直接変更されたロールがないか確認しています...</p>;
+  }
+  const summary = drift === "error" ? null : summarizeDrift(drift, nextRoles);
+  if (summary && summary.changed.length + summary.added.length + summary.removed.length === 0) return null;
+  return (
+    <div role="alert" className={`${alertCaution} mb-4`}>
+      <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      {summary ? (
+        <div>
+          <p className="font-bold">Discord で直接変更されたロールがあります</p>
+          <p className="mt-1 text-xs">
+            保存すると、次の変更は失われます。残したい場合はキャンセルし、この画面で同じ内容に編集してから保存してください。
+          </p>
+          <DriftGroup title="変更されたロール（Discord の値 → 保存後の値）" items={summary.changed} />
+          <DriftGroup title="追加されたロール（Discord から削除されます）" items={summary.added} />
+          <DriftGroup title="削除されたロール（Discord に作り直されます）" items={summary.removed} />
+        </div>
+      ) : (
+        <div>
+          <p className="font-bold">Discord で直接変更されたロールを確認できませんでした</p>
+          <p className="mt-1 text-xs">このまま保存すると、Discord で直接行われた変更が失われることがあります。</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function RoleDiffModal({ diffData, nextRoles, onClose, onConfirm }: Props) {
+  const [drift, setDrift] = useState<RoleDrift | "loading" | "error">("loading");
+  useEffect(() => {
+    let ignore = false;
+    fetchPushPreview()
+      .then((result) => { if (!ignore) setDrift(result); })
+      .catch(() => { if (!ignore) setDrift("error"); });
+    return () => { ignore = true; };
+  }, []);
+
   const hasChanges =
     diffData.roleAdded.length > 0 ||
     diffData.memberAssigned.length > 0 ||
@@ -56,6 +118,7 @@ export default function RoleDiffModal({ diffData, onClose, onConfirm }: Props) {
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 text-sm text-slate-700">
+        <DriftNotice drift={drift} nextRoles={nextRoles} />
         {hasChanges ? (
           <>
             {changesMembership && (
@@ -159,7 +222,7 @@ export default function RoleDiffModal({ diffData, onClose, onConfirm }: Props) {
         <button type="button" className={btnSecondary} onClick={onClose}>
           キャンセル
         </button>
-        <button type="button" className={btnPrimary} onClick={onConfirm}>
+        <button type="button" className={btnPrimary} onClick={onConfirm} disabled={drift === "loading"}>
           保存してDiscordへ送信
         </button>
       </div>
