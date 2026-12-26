@@ -6,10 +6,12 @@ import json
 from datetime import datetime, timezone
 
 import pytest
-from pydantic import ValidationError
+from fastapi.testclient import TestClient
 
+from app import main
 from app.api.v1 import student as student_api
 from app.core import grade as grade_module
+from app.core.auth import get_current_principal
 from app.core.grade import academic_year, calculate_grade, max_grade
 from app.db import student_repository
 from app.db.student_repository import PromotionResult
@@ -141,9 +143,20 @@ def _body(**kwargs):
 
 
 @pytest.mark.parametrize(("number", "grade"), [("1A124001", 0), ("1A124001", 5), ("3A124001", 3), ("4A124001", 4)])
-def test_rejects_grade_out_of_course(number, grade):
-	with pytest.raises(ValidationError):
-		student_api.StudentProfileRequest(**_body(student_number=number, grade=grade))
+def test_rejects_grade_out_of_course(monkeypatch, number, grade):
+	monkeypatch.setattr(
+		student_api.student_repository, "upsert_student_profile_and_promote", lambda **kwargs: pytest.fail("must not save"),
+	)
+	monkeypatch.setitem(
+		main.app.dependency_overrides, get_current_principal, lambda: {"sub": "sub-1", "discord_id": "1", "app_role": "member"},
+	)
+	body = _body(student_number=number, grade=grade)
+
+	res = TestClient(main.app).post("/api/v1/student/profile", json=body)
+
+	assert res.status_code == 422
+	# エラーの応答に、送った個人情報を入れない（docs/logging-and-errors.md）
+	assert not [key for key in ("student_number", "name", "furigana", "phone") if body[key] in res.text]
 
 
 @pytest.mark.asyncio
@@ -190,7 +203,8 @@ class _ScriptConn(_Conn):
 	def execute(self, sql, params=None):
 		q = " ".join(sql.split())
 		if q.startswith("UPDATE"):
-			assert q.endswith("AND grade IS NULL")
+			# 読み取りのあとに学年か学生番号が変わった行は更新しない
+			assert q.endswith("WHERE id = %s AND grade IS NULL AND student_number = %s")
 			self.updates.append(params)
 		else:
 			assert "WHERE grade IS NULL" in q
@@ -213,6 +227,6 @@ def test_script_writes_only_with_apply(monkeypatch, capsys, apply):
 	assert json.loads(output) == {
 		"mode": "apply" if apply else "dry-run", "to_set": 3, "by_grade": {"1": 1, "3": 2}, "not_calculable": 1,
 	}
-	assert conn.updates == ([(1, "p1"), (3, "p2"), (3, "p3")] if apply else [])
+	assert conn.updates == ([(1, "p1", "1A126001"), (3, "p2", "1A124001"), (3, "p3", "1A124002")] if apply else [])
 	assert conn.commits == (1 if apply else 0)
 	assert "1A12" not in output
