@@ -51,6 +51,8 @@ EXPECTED_COLUMNS = {
 		"motivations_other raw_payload created_at updated_at survey_version match_method answers"
 	),
 	"pre_member_removal_log": "id discord_id source_flow expired_at removed_at reason created_at",
+	"year_end_rounds": "fiscal_year closes_on started_by started_at",
+	"year_end_responses": "fiscal_year discord_id kind grade_before answer after_leaving answered_at",
 	"alembic_version": "version_num",
 	"v_users_with_app_role": "id user_id discord_id app_role created_at updated_at",
 }

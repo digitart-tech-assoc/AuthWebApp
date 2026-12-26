@@ -65,6 +65,7 @@ API リクエスト時は、`Authorization` ヘッダーに以下のいずれか
 | **ユーザー・認証** | `/api/v1/auth` | ログイン直後の同期、現在のユーザー情報・ロール取得 | [v1/auth.md](./v1/auth.md) |
 | **ロール・マニフェスト** | `/api/v1/manifest`, `/api/v1/roles` | ロール定義の取得・一括/差分保存、Discord同期、セルフロール操作 | [v1/manifest.md](./v1/manifest.md) / [v1/roles.md](./v1/roles.md) |
 | **会員管理・入会費清算** | `/api/v1/members` | 仮入会者一覧、入会費支払い照合・承認、正式メンバー追加 | [v1/members.md](./v1/members.md) |
+| **進級・卒業の確認** | `/api/v1/year-end` | 年度ごとの対象者と回答の一覧、確認の開始 | [v1/year-end.md](./v1/year-end.md) |
 | **入会申請・OTP認証** | `/api/v1/join` | 入学見込み生等の仮入会申請、ワンタイムパスワード（OTP）検証 | [v1/join.md](./v1/join.md) |
 | **在学生登録・学生認証** | `/api/v1/student` | 本入会適格性チェック、大学メール認証、学生プロフィール管理 | [v1/student.md](./v1/student.md) |
 | **入会アンケート** | `/api/v1/survey` | 本入会フォームで入力されたアンケート回答データの保存と、仮入会の申請との照合 | [v1/survey.md](./v1/survey.md) |
@@ -101,6 +102,8 @@ API リクエスト時は、`Authorization` ヘッダーに以下のいずれか
 - `POST /api/v1/members/internal/admin/sync` (Internal): 1人分の admin を Discord の状態に合わせる（Bot からの通知） → [詳細](./v1/members.md#post-apiv1membersinternaladminsync)
 - `POST /api/v1/members/internal/admin/reconcile` (Internal): 全員分の admin を Discord と照合する（Bot が起動時と定期的に呼ぶ） → [詳細](./v1/members.md#post-apiv1membersinternaladminreconcile)
 - `GET /api/v1/members/internal/lists` (Internal): 内部用メンバーIDリスト照会 → [詳細](./v1/members.md#get-apiv1membersinternallists)
+- `GET /api/v1/year-end` (Admin): 進級・卒業の対象者と回答の一覧 → [詳細](./v1/year-end.md#get-apiv1year-end)
+- `POST /api/v1/year-end/start` (Admin): 進級・卒業の確認の開始 → [詳細](./v1/year-end.md#post-apiv1year-endstart)
 
 ### 3.4. 入会申請・仮入会 OTP 認証 (`/api/v1/join`)
 - `POST /api/v1/join/request` (Public): 仮入会申請・OTPメール送信 → [詳細](./v1/join.md#post-apiv1joinrequest)

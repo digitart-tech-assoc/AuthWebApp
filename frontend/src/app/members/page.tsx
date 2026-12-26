@@ -3,6 +3,7 @@
 // 役割: 会員管理・入会費照合 (/members)。仮入会者の一覧と入会費の清算
 
 import { useState, useCallback, useEffect } from "react"
+import Link from "next/link"
 import { CircleAlert, CircleCheck, Lock } from "lucide-react"
 import {
   getMembers,
@@ -202,9 +203,14 @@ export default function MembersPage() {
               仮入会者の一覧と入会費の支払い状況
             </p>
           </div>
-          <button type="button" onClick={exportCsv} disabled={exportTargets.length === 0} className={`${btnSecondary} shrink-0`}>
-            CSV を書き出す
-          </button>
+          <div className="flex shrink-0 flex-col gap-3 sm:flex-row">
+            <Link href="/members/year-end" className={btnSecondary}>
+              進級・卒業の確認
+            </Link>
+            <button type="button" onClick={exportCsv} disabled={exportTargets.length === 0} className={btnSecondary}>
+              CSV を書き出す
+            </button>
+          </div>
         </div>
 
         {/* 1px のすき間から背景を見せて、区切り線にする */}

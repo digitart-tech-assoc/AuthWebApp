@@ -19,6 +19,7 @@ from app.api.v1.contact import router as contact_router
 from app.api.v1.student import router as student_router
 from app.api.v1.members import router as members_router
 from app.api.v1.survey import router as survey_router
+from app.api.v1.year_end import router as year_end_router
 from app.db.connection import dispose_pool, ping_database
 
 
@@ -129,6 +130,7 @@ app.include_router(contact_router)
 app.include_router(student_router)
 app.include_router(members_router)
 app.include_router(survey_router)
+app.include_router(year_end_router)
 
 # 開発環境専用: ロール切替API（本番環境では無効化 / Fail-Closed: 開発環境のみ明示的に登録）
 if _is_dev and not _is_prod:

@@ -406,6 +406,40 @@ CREATE TABLE pre_member_removal_log (
 );
 ```
 
+### `year_end_rounds`
+3 月の進級・卒業の確認（#353）。1 行が 1 年度で、管理者が確認を始めると作ります。
+
+```sql
+CREATE TABLE year_end_rounds (
+  fiscal_year SMALLINT PRIMARY KEY,  -- 終わる年度（2027 年 3 月に行うなら 2026）
+  closes_on   DATE NOT NULL,         -- 回答の締め切りの日（日本時間のその日の終わりまで）
+  started_by  TEXT,                  -- 始めた admin の Discord ID（ない場合は Supabase のユーザー ID）
+  started_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+```
+
+### `year_end_responses`
+進級・卒業の確認の対象者と回答。値の意味は [year-end.md](api/v1/year-end.md) を参照。
+
+```sql
+CREATE TABLE year_end_responses (
+  fiscal_year   SMALLINT NOT NULL,
+  discord_id    TEXT NOT NULL,
+  kind          TEXT CHECK (kind IN ('graduating', 'continuing', 'review')),
+  grade_before  SMALLINT,            -- 確認を始めたときの学年
+  answer        TEXT CHECK (answer IN ('graduate', 'graduate_school', 'stay', 'leave', 'other')),
+  after_leaving TEXT CHECK (after_leaving IN ('obog', 'withdraw')),
+  answered_at   TIMESTAMPTZ,
+  PRIMARY KEY (fiscal_year, discord_id),
+  CONSTRAINT year_end_responses_leaving_check
+    CHECK ((after_leaving IS NOT NULL) = (answer IS NOT DISTINCT FROM 'leave')),
+  CONSTRAINT year_end_responses_answered_check CHECK ((answer IS NULL) = (answered_at IS NULL))
+);
+```
+
+* 確認を始めると、そのときの `member` 全員の行を作る。未回答の人は `answer` が `NULL`
+* 退学・転出の届け出は、確認を始めていない年度にも入るため、`year_end_rounds` への外部キーは付けない。その行は、確認を始めるまで `kind` と `grade_before` が `NULL`
+
 ---
 
 ## 4. 運用・セキュリティルール
