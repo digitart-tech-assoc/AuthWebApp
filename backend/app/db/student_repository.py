@@ -15,12 +15,12 @@ from app.core.exceptions import (
 	StudentEmailNotVerifiedError,
 )
 from app.core.grade import calculate_grade
-from app.core.profile_roles import RolePlan, department_role_plan
+from app.core.profile_roles import RolePlan, department_role_plan, grade_role_key, grade_role_plan
 from app.db.audit_repository import AuditContext, insert_audit_logs
 from app.db.connection import _connect, _log_db_access, limit_lock_wait, retry_on_deadlock
 from app.db.guild_repository import member_roles_audit_logs
 from app.db.membership_assignment_repository import is_member_or_sub_user, lock_memberships
-from app.db.profile_role_repository import apply_role_plans, fetch_department_roles
+from app.db.profile_role_repository import apply_role_plans, fetch_department_roles, is_obog
 from app.utils.otp import verify_otp_code
 
 logger = logging.getLogger(__name__)
@@ -187,6 +187,7 @@ def upsert_student_profile_and_promote(
 	False なら、新規入会のとき・初めて保存するとき・学生番号が変わるときだけ学生番号から計算し、それ以外は今の学年を保つ。
 
 	新規入会のとき・初めて保存するとき・学部学科が変わるときは、学部学科のロールの割当も同じトランザクションで合わせる（#351）。
+	学年のロールも、課程か学年が変わるときに同じように合わせる（#352。学年が空欄なら変えない）。
 	それ以外の保存では、管理者が変えたロールを戻さないよう、割当に触れない。
 
 	デッドロックで失敗した場合は、1 回だけ呼び直す（retry_on_deadlock。#264）。
@@ -357,6 +358,15 @@ def upsert_student_profile_and_promote(
 				department_plan = department_role_plan(department, fetch_department_roles(cur))
 				if department_plan is not None:
 					role_plans.append(department_plan)
+			if (
+				require_eligibility or existing is None
+				or grade_role_key(existing[1], existing[2]) != grade_role_key(student_number, saved_grade)
+			):
+				grade_plan = grade_role_plan(student_number, saved_grade)
+				if grade_plan is not None and is_obog(cur, discord_id):
+					grade_plan = grade_role_plan(student_number, saved_grade, is_obog=True)
+				if grade_plan is not None:
+					role_plans.append(grade_plan)
 			apply_role_plans(cur, discord_id, role_plans, audit)
 
 			conn.commit()

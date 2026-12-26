@@ -1,4 +1,4 @@
-"""学生プロフィールの内容を Discord のロールに反映する処理のテスト（#351）"""
+"""学生プロフィールの内容を Discord のロールに反映する処理のテスト（#351・#352）"""
 
 from __future__ import annotations
 
@@ -9,9 +9,15 @@ from pathlib import Path
 import pytest
 
 from app.core import profile_roles
-from app.core.profile_roles import RolePlan, department_role_plan, resolve_roles
+from app.core.profile_roles import (
+	RolePlan,
+	department_role_plan,
+	grade_role_key,
+	grade_role_plan,
+	resolve_roles,
+)
 from app.db import profile_role_repository, student_repository
-from app.db.profile_role_repository import apply_role_plans
+from app.db.profile_role_repository import apply_role_plans, remove_grade_roles_from_obog
 from app.scripts import sync_profile_roles as script
 from app.services import profile_role_sync as sync
 from tests.request_factory import TEST_AUDIT
@@ -80,11 +86,12 @@ def test_department_table_covers_undergraduate_departments():
 class _Cursor:
 	"""role_member_assignments と監査ログだけを持つ擬似カーソル"""
 
-	def __init__(self, held=(), existing=None, targets=(), category_roles=CATEGORY_ROLES):
+	def __init__(self, held=(), existing=None, targets=(), types=(), category_roles=CATEGORY_ROLES):
 		self.held = set(held)
 		self.category_roles = category_roles
 		self.existing = existing
 		self.targets = list(targets)
+		self.types = [(m_type,) for m_type in types]
 		self.logs = []
 		self.rowcount = 0
 		self._row = None
@@ -99,6 +106,7 @@ class _Cursor:
 	def execute(self, sql, params=None):
 		q = " ".join(sql.split())
 		self._row = None
+		self._rows = self.types if q.startswith("SELECT membership_type") else []
 		if q.startswith("DELETE FROM role_member_assignments"):
 			self.rowcount = int(params in self.held)
 			self.held.discard(params)
@@ -256,7 +264,9 @@ async def test_no_discord_request_without_plans(monkeypatch):
 
 @pytest.mark.parametrize("apply", [False, True])
 def test_script_commits_only_with_apply(monkeypatch, capsys, apply):
-	cur = _Cursor(held={("101", "1"), ("102", "2")}, targets=[("1", "見本学部 B学科"), ("2", "見本学部 B学科")])
+	cur = _Cursor(held={("101", "1"), ("102", "2")}, targets=[
+		("1", "見本学部 B学科", "1A124001", 3, False), ("2", "見本学部 B学科", "1A124001", 3, False),
+	])
 	conn = _Conn(cur)
 	monkeypatch.setattr(script, "_connect", lambda: conn)
 
@@ -271,7 +281,8 @@ def test_script_commits_only_with_apply(monkeypatch, capsys, apply):
 
 def test_script_reports_unresolved_role_names(monkeypatch, capsys):
 	cur = _Cursor(
-		held={("101", "1")}, targets=[("1", "見本学部 B学科"), ("2", "見本学部 A学科")], category_roles=[("101", "見本A")],
+		held={("101", "1")}, category_roles=[("101", "見本A")],
+		targets=[("1", "見本学部 B学科", "1A124001", 2, False), ("2", "見本学部 A学科", "1A124001", 2, False)],
 	)
 	monkeypatch.setattr(script, "_connect", lambda: _Conn(cur))
 
@@ -288,3 +299,81 @@ def test_script_refuses_without_roles(monkeypatch):
 	monkeypatch.setattr(script, "_connect", lambda: conn)
 	assert script.main(["--apply"]) == 1
 	assert conn.ended == []
+
+
+# --- 学年（#352） ---
+
+GRADE_ROLES = {"B1": "201", "B2": "202", "M1": "210", "M2": ["210", "212"]}
+
+
+@pytest.fixture
+def grade_env(monkeypatch):
+	monkeypatch.setenv("GRADE_ROLE_IDS", json.dumps(GRADE_ROLES))
+
+
+@pytest.mark.parametrize(("student_number", "grade", "key"), [
+	("1A124001", 3, "B3"), (" 3A124001", 1, "M1"), ("4A124001", 2, "D2"),
+	("1A124001", None, None), ("A1234567", 2, None), ("S1124001", 1, None), ("", 1, None),
+])
+def test_grade_role_key(student_number, grade, key):
+	assert grade_role_key(student_number, grade) == key
+
+
+@pytest.mark.parametrize(("student_number", "grade", "obog", "desired"), [
+	("1A124001", 2, False, {"202"}), ("3A124001", 2, False, {"210", "212"}),
+	("4A124001", 1, False, set()),  # 対応にない学年
+	("1A124001", 2, True, set()), ("1A124001", None, True, set()),
+])
+def test_grade_plan(grade_env, student_number, grade, obog, desired):
+	plan = grade_role_plan(student_number, grade, is_obog=obog)
+	assert plan == RolePlan(frozenset({"201", "202", "210", "212"}), frozenset(desired))
+
+
+def test_blank_grade_and_missing_setting_change_nothing(monkeypatch, grade_env):
+	assert grade_role_plan("1A124001", None) is None
+	monkeypatch.delenv("GRADE_ROLE_IDS")
+	assert grade_role_plan("1A124001", 2) is None
+
+
+def _save_grade(monkeypatch, cur, grade, student_number="1A124001"):
+	monkeypatch.setattr(student_repository, "_connect", lambda: _Conn(cur))
+	student_repository.upsert_student_profile_and_promote(
+		"prof", "1", student_number, "見本 太郎", "ミホン タロウ", "見本学部 A学科", None, "09000000000",
+		"a@example.com", [], False, sub_user_role_ids=[], grade=grade, grade_specified=True,
+	)
+	return {role_id for role_id, _ in cur.held}
+
+
+@pytest.mark.parametrize(("types", "number", "grade", "held"), [
+	pytest.param(["member"], "1A124001", 2, {"202", "999"}, id="grade changed"),
+	pytest.param(["member"], "3A124001", 1, {"210", "999"}, id="course changed"),
+	pytest.param(["member"], "1A124001", None, {"201", "999"}, id="blank keeps the role"),
+	pytest.param(["obog"], "1A124001", 2, {"999"}, id="obog"),
+	pytest.param(["member", "obog"], "1A124001", 2, {"202", "999"}, id="member and obog"),
+])
+def test_save_syncs_grade_role(monkeypatch, grade_env, types, number, grade, held):
+	cur = _Cursor(held={("201", "1"), ("999", "1")}, existing=("prof", "1A124001", 1, "見本学部 A学科"), types=types)
+	assert _save_grade(monkeypatch, cur, grade, number) == held
+
+
+def test_same_grade_keeps_role_changed_by_admin(monkeypatch, grade_env):
+	cur = _Cursor(held={("202", "1")}, existing=("prof", "1A124001", 1, "見本学部 A学科"), types=["member"])
+	assert _save_grade(monkeypatch, cur, 1) == {"202"}
+
+
+@pytest.mark.parametrize(("types", "held"), [(["obog"], {("999", "1")}), (["member", "obog"], {("999", "1"), ("201", "1")})])
+def test_grade_roles_are_removed_from_new_obog(grade_env, types, held):
+	cur = _Cursor(held={("201", "1"), ("999", "1")}, types=types)
+	remove_grade_roles_from_obog(cur, ["1"], None)
+	assert cur.held == held
+
+
+def test_script_handles_grade_without_department_roles(monkeypatch, capsys, grade_env):
+	cur = _Cursor(held={("201", "1"), ("201", "2"), ("201", "3")}, targets=[
+		("1", "", "1A124001", 2, False), ("2", "", "1A124001", 2, True), ("3", "", "1A124001", None, False),
+	], category_roles=[])
+	monkeypatch.setattr(script, "_connect", lambda: _Conn(cur))
+
+	assert script.main([]) == 0
+	assert cur.held == {("202", "1"), ("201", "3")}
+	assert json.loads(capsys.readouterr().out)["changed_members"] == 2
