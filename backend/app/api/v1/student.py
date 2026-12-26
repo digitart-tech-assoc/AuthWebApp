@@ -13,7 +13,7 @@ from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field
 
 from app.core.auth import get_current_principal, has_member_privilege
 from app.core.bot_url import get_bot_sync_endpoint
@@ -110,14 +110,9 @@ class StudentProfileRequest(BaseModel):
 	gender: str | None = None
 	phone: str = Field(..., pattern=r"^\d{10,11}$", description="電話番号 (10-11 digits)")
 	# 省略すると、新規入会のときと学生番号が変わるときだけ学生番号から計算し、それ以外は今の学年を保つ（#350）。
-	# null を送ると空欄にする
+	# null を送ると空欄にする。課程の範囲は create_student_profile で確認する（モデル全体の検証でエラーにすると、
+	# 422 の応答に氏名や電話番号を含むリクエスト全体が入るため）
 	grade: int | None = Field(None, ge=1, le=MAX_GRADE)
-
-	@model_validator(mode="after")
-	def _check_grade_in_course(self) -> StudentProfileRequest:
-		if self.grade is not None and self.grade > max_grade(self.student_number):
-			raise ValueError("grade is out of range for the course")
-		return self
 
 
 class StudentProfileResponse(BaseModel):
@@ -409,6 +404,9 @@ async def create_student_profile(
 	discord_id = principal.get("discord_id")
 	if not discord_id:
 		raise HTTPException(status_code=401, detail="Discord account not linked")
+
+	if req.grade is not None and req.grade > max_grade(req.student_number):
+		raise HTTPException(status_code=422, detail="選べる学年の範囲を外れています")
 
 	logger.info("create_student_profile called: user=%s", principal.get("sub"))
 	# 新規入会者は入会資格と OTP 検証済みであることを確認する
