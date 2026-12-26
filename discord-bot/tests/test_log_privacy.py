@@ -22,6 +22,7 @@ class _FakeMember:
 		self.id = MEMBER_ID
 		self.name = USERNAME
 		self.display_name = DISPLAY_NAME
+		self.roles = []
 		self.guild = SimpleNamespace(id=int(GUILD_ID), get_role=lambda role_id: SimpleNamespace(id=role_id))
 		self.add_roles = mock.AsyncMock()
 
@@ -35,6 +36,7 @@ class OnMemberJoinLogTest(unittest.TestCase):
 		with mock.patch.object(main, "DISCORD_GUILD_ID", GUILD_ID), \
 			mock.patch.object(main, "PRE_MEMBER_ROLE_ID", PRE_ROLE_ID), \
 			mock.patch.object(main, "_register_pre_member", mock.AsyncMock()), \
+			mock.patch.object(main, "record_role_changes", mock.AsyncMock()), \
 			self.assertLogs(main.logger, level="INFO") as logs:
 			asyncio.run(main.on_member_join(member))
 

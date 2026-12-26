@@ -220,6 +220,9 @@ class FakeCursor:
 			row["after"] = json.loads(row["after"]) if row["after"] is not None else None
 			db.audit_logs.append(row)
 			self.rowcount = 1
+		elif q.startswith("SELECT 1 FROM role_audit_logs WHERE target_type = %s AND target_id = %s"):
+			keys = ("target_type", "target_id", "request_id", "operation")
+			self._rows = [(1,) for row in db.audit_logs if tuple(row[k] for k in keys) == tuple(params)][:1]
 		elif q == "SELECT role_id FROM role_manifests WHERE role_id = ANY(%s)":
 			self._rows = [(role_id,) for role_id in db.roles if role_id in params[0]]
 		elif q == "SELECT discord_id FROM user_memberships WHERE membership_type = %s":

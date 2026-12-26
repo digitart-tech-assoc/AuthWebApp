@@ -7,6 +7,7 @@
 """
 
 import asyncio
+import json
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -25,9 +26,11 @@ MEMBER_ID = 300000000000000003
 
 
 class _FakeMember:
-	def __init__(self, events: list[str], missing_role_ids: tuple[str, ...]) -> None:
+	def __init__(self, events: list[str], missing_role_ids: tuple[str, ...], current_role_ids: tuple[str, ...]) -> None:
 		self.id = MEMBER_ID
+		self.roles = [SimpleNamespace(id=int(role_id)) for role_id in current_role_ids]
 		self.assigned: list[str] = []
+		self.failing_role_ids: tuple[str, ...] = ()
 		self._events = events
 		self.guild = SimpleNamespace(
 			id=int(GUILD_ID),
@@ -36,6 +39,8 @@ class _FakeMember:
 
 	async def add_roles(self, *roles) -> None:
 		self._events.append("add_roles")
+		if any(str(role.id) in self.failing_role_ids for role in roles):
+			raise RuntimeError("403 Forbidden")
 		self.assigned.extend(str(role.id) for role in roles)
 
 
@@ -53,22 +58,33 @@ class OnMemberJoinTest(unittest.TestCase):
 		sub_role_ids: str = SUB_ROLE_ID,
 		member_role_ids: str = MEMBER_ROLE_ID,
 		missing_role_ids: tuple[str, ...] = (),
+		current_role_ids: tuple[str, ...] = (),
+		audit_status: int = 200,
+		failing_role_ids: tuple[str, ...] = (),
 	):
-		"""参加を処理し、付けたロール・処理の順序・ログを返す。backend は Backend の応答、または送出する例外。"""
+		"""参加を処理し、付けたロール・処理の順序・ログを返す。backend は Backend の応答、または送出する例外。
+
+		監査ログとして送った内容は self.audits に入れる。
+		"""
 		events: list[str] = []
+		self.audits: list[dict] = []
 
 		def handle(request: httpx.Request) -> httpx.Response:
+			if request.url.path.endswith("/role-audit-logs"):
+				self.audits.append(json.loads(request.content))
+				return httpx.Response(audit_status)
 			events.append("register")
 			if isinstance(backend, Exception):
 				raise backend
 			return backend
 
-		client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
-		member = _FakeMember(events, missing_role_ids)
+		real_client = httpx.AsyncClient
+		member = _FakeMember(events, missing_role_ids, current_role_ids)
+		member.failing_role_ids = failing_role_ids
 		with mock.patch.multiple(
 			main, DISCORD_GUILD_ID=GUILD_ID, PRE_MEMBER_ROLE_ID=PRE_ROLE_ID,
 			SUB_USER_ROLE_IDS=sub_role_ids, MEMBER_ROLE_IDS=member_role_ids,
-		), mock.patch.object(main.httpx, "AsyncClient", return_value=client), \
+		), mock.patch.object(main.httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(handle), **kw)), \
 			self.assertLogs(main.logger, level="INFO") as logs:
 			asyncio.run(main.on_member_join(member))
 		return member.assigned, events, "\n".join(logs.output)
@@ -104,7 +120,7 @@ class OnMemberJoinTest(unittest.TestCase):
 		)
 
 		self.assertEqual(assigned, [MEMBER_ROLE_ID, MEMBER_ROLE_ID_2])
-		self.assertEqual(events, ["register", "add_roles"])
+		self.assertEqual(events, ["register", "add_roles", "add_roles"])
 		self.assertNotIn(f"Registered {MEMBER_ID}", output)
 
 	def test_rejoined_member_without_configured_role_gets_no_role(self) -> None:
@@ -122,6 +138,62 @@ class OnMemberJoinTest(unittest.TestCase):
 
 		self.assertEqual(assigned, [MEMBER_ROLE_ID_2])
 		self.assertIn(f"member role {MEMBER_ROLE_ID} not found", output)
+
+	def test_only_newly_added_roles_are_recorded(self) -> None:
+		self._join(
+			_registered("member"), member_role_ids=f"{MEMBER_ROLE_ID},{MEMBER_ROLE_ID_2}", current_role_ids=(MEMBER_ROLE_ID,),
+		)
+
+		# 送り直しても二重に記録されないよう、request_id を付ける
+		self.assertTrue(self.audits[0].pop("request_id"))
+		self.assertEqual(self.audits, [{
+			"operation": "bot_member_join",
+			"changes": [{"discord_id": str(MEMBER_ID), "added": [MEMBER_ROLE_ID_2], "removed": []}],
+		}])
+
+	def test_added_roles_are_recorded_when_another_role_fails(self) -> None:
+		for failing, added in ((MEMBER_ROLE_ID_2, MEMBER_ROLE_ID), (MEMBER_ROLE_ID, MEMBER_ROLE_ID_2)):
+			with self.subTest(failing=failing):
+				assigned, _, output = self._join(
+					_registered("member"), member_role_ids=f"{MEMBER_ROLE_ID},{MEMBER_ROLE_ID_2}", failing_role_ids=(failing,),
+				)
+
+				self.assertEqual(assigned, [added])
+				self.assertEqual([a["changes"][0]["added"] for a in self.audits], [[added]])
+				self.assertIn(f"Failed to assign member role {failing} to {MEMBER_ID}", output)
+
+	def test_roles_are_assigned_after_running_reconcile(self) -> None:
+		"""reconcile の途中で参加したら終わるまで待ち、その間に付いたロールは記録しない。"""
+		events: list[str] = []
+		member = _FakeMember(events, (), ())
+		latest = _FakeMember(events, (), (MEMBER_ROLE_ID,))
+		member.guild.fetch_member = mock.AsyncMock(return_value=latest)
+		record = mock.AsyncMock()
+		lock = asyncio.Lock()  # 待ちが起きたロックは、ほかのテストのイベントループでは使えない
+
+		async def run() -> None:
+			async with lock:
+				task = asyncio.create_task(main._assign_roles(member, f"{MEMBER_ROLE_ID},{MEMBER_ROLE_ID_2}", "member"))
+				await asyncio.sleep(0.01)
+				self.assertEqual(events, [])
+			await task
+
+		with mock.patch.multiple(main, record_role_changes=record, ROLE_CHANGE_LOCK=lock):
+			asyncio.run(run())
+
+		self.assertEqual(latest.assigned, [MEMBER_ROLE_ID, MEMBER_ROLE_ID_2])
+		self.assertEqual(record.await_args.args[1][0]["added"], [MEMBER_ROLE_ID_2])
+
+	def test_nothing_is_recorded_when_roles_already_exist(self) -> None:
+		self._join(_registered("pre_member"), current_role_ids=(PRE_ROLE_ID,))
+
+		self.assertEqual(self.audits, [])
+
+	def test_failure_to_record_keeps_roles(self) -> None:
+		with self.assertLogs("app.services.role_audit", level="WARNING"):
+			assigned, _, _ = self._join(_registered("pre_member"), audit_status=500)
+
+		self.assertEqual(assigned, [PRE_ROLE_ID])
 
 	def test_falls_back_to_pre_member_role_when_type_is_unknown(self) -> None:
 		cases = {
