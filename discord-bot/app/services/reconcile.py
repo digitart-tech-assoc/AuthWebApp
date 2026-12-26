@@ -17,12 +17,13 @@ user_memberships（DB）を正とし、各リストのユーザーに対応す�
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 
 import httpx
 
-from app.services.role_audit import OP_RECONCILE, record_role_changes
+from app.services.role_audit import OP_RECONCILE, ROLE_CHANGE_LOCK, record_role_changes
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +35,10 @@ DISCORD_GUILD_ID = os.getenv("DISCORD_GUILD_ID", "")
 PRE_MEMBER_ROLE_ID = os.getenv("PRE_MEMBER_ROLE_ID", "")
 MEMBER_ROLE_IDS = os.getenv("MEMBER_ROLE_IDS", "")  # comma separated
 SUB_USER_ROLE_IDS = os.getenv("SUB_USER_ROLE_IDS", "")  # comma separated（sub垢 ロール）
+
+# 429 を受けたときに再試行する最大回数と、1 回の待ち時間の上限（秒）。Backend の app/core/config.py と同じ値にする
+RATE_LIMIT_MAX_RETRIES = 3
+RATE_LIMIT_MAX_WAIT_SECONDS = 10.0
 
 
 async def _add_role(client: httpx.AsyncClient, user_id: str, role_id: str) -> tuple[bool, int, str | None]:
@@ -54,6 +59,29 @@ async def _remove_role(client: httpx.AsyncClient, user_id: str, role_id: str) ->
 		return (False, 0, str(e))
 
 
+def _retry_after_seconds(response: httpx.Response) -> float | None:
+	"""429 の応答から、待つ秒数を取り出す。分からなければ None を返す。"""
+	try:
+		return max(float(response.json()["retry_after"]), 0.0)
+	except Exception:
+		return None
+
+
+async def _get_with_rate_limit(client: httpx.AsyncClient, url: str, **kwargs) -> httpx.Response:
+	"""GET を送り、429 なら retry_after だけ待って再試行する。待てない・回数を使い切ったときは、最後の 429 を返す。"""
+	retries = 0
+	while True:
+		response = await client.get(url, **kwargs)
+		if response.status_code != 429:
+			return response
+		wait = _retry_after_seconds(response)
+		if wait is None or wait > RATE_LIMIT_MAX_WAIT_SECONDS or retries >= RATE_LIMIT_MAX_RETRIES:
+			return response
+		retries += 1
+		logger.warning("Reconcile: rate limited; retrying in %.2fs (%d/%d)", wait, retries, RATE_LIMIT_MAX_RETRIES)
+		await asyncio.sleep(wait)
+
+
 async def _fetch_current_roles(client: httpx.AsyncClient) -> dict[str, set[str]] | None:
 	"""サーバーの全メンバーの Discord ID -> ロール ID を返す。取得できなければ None を返す。"""
 	url = f"https://discord.com/api/v10/guilds/{DISCORD_GUILD_ID}/members"
@@ -61,8 +89,8 @@ async def _fetch_current_roles(client: httpx.AsyncClient) -> dict[str, set[str]]
 	after = "0"
 	try:
 		while True:
-			resp = await client.get(
-				url, params={"limit": 1000, "after": after}, headers={"Authorization": f"Bot {DISCORD_TOKEN}"},
+			resp = await _get_with_rate_limit(
+				client, url, params={"limit": 1000, "after": after}, headers={"Authorization": f"Bot {DISCORD_TOKEN}"},
 			)
 			resp.raise_for_status()
 			page = resp.json()
@@ -80,13 +108,22 @@ async def run_reconcile(request_id: str | None = None) -> dict:
 
 	request_id は、呼び出し元の push と同じ値で監査ログに記録するために使う。
 	現在のロールを取得できないときは、これまでどおり対象者全員に送る。実際に変わったか分からないため、記録はしない。
+	同時に呼ばれたときは 1 つずつ実行する。重なると、1 回の変更を両方が記録するため。
 
 	Returns a summary dict with counts and any errors encountered.
 	"""
+	async with ROLE_CHANGE_LOCK:
+		result, changes = await _reconcile_roles()
+	await record_role_changes(OP_RECONCILE, changes, request_id)
+	return result
+
+
+async def _reconcile_roles() -> tuple[dict, list[dict]]:
+	"""ロールを付け外しし、(結果, 監査ログに記録する変更) を返す。"""
 	if not BACKEND_URL or not SHARED_SECRET:
-		return {"ok": False, "error": "BACKEND_URL or SHARED_SECRET not configured"}
+		return {"ok": False, "error": "BACKEND_URL or SHARED_SECRET not configured"}, []
 	if not DISCORD_TOKEN or not DISCORD_GUILD_ID:
-		return {"ok": False, "error": "DISCORD_TOKEN or DISCORD_GUILD_ID not configured"}
+		return {"ok": False, "error": "DISCORD_TOKEN or DISCORD_GUILD_ID not configured"}, []
 
 	member_role_ids = [r.strip() for r in MEMBER_ROLE_IDS.split(",") if r.strip()]
 	sub_user_role_ids = [r.strip() for r in SUB_USER_ROLE_IDS.split(",") if r.strip()]
@@ -100,10 +137,10 @@ async def run_reconcile(request_id: str | None = None) -> dict:
 				timeout=10.0,
 			)
 		except Exception as e:
-			return {"ok": False, "error": f"failed to fetch lists: {e}"}
+			return {"ok": False, "error": f"failed to fetch lists: {e}"}, []
 
 		if resp.status_code != 200:
-			return {"ok": False, "error": f"lists fetch failed: {resp.status_code}", "body": resp.text}
+			return {"ok": False, "error": f"lists fetch failed: {resp.status_code}", "body": resp.text}, []
 
 		payload = resp.json()
 		data = payload.get("data") if isinstance(payload, dict) and payload.get("data") is not None else payload
@@ -154,7 +191,5 @@ async def run_reconcile(request_id: str | None = None) -> dict:
 			elif status != 404:
 				errors.append(f"{'add' if add else 'remove'} role {role_id} {'to' if add else 'from'} {uid} failed: {status} {body}")
 
-	if current is not None:
-		await record_role_changes(OP_RECONCILE, list(changes.values()), request_id)
-
-	return {"ok": len(errors) == 0, "added": added, "removed": removed, "errors": errors}
+	result = {"ok": len(errors) == 0, "added": added, "removed": removed, "errors": errors}
+	return result, list(changes.values()) if current is not None else []

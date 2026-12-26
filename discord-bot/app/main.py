@@ -12,7 +12,7 @@ import uvicorn
 from discord.ext import commands, tasks
 from fastapi import FastAPI
 
-from app.services.role_audit import OP_MEMBER_JOIN, record_role_changes
+from app.services.role_audit import OP_MEMBER_JOIN, ROLE_CHANGE_LOCK, record_role_changes
 from app.shared_secret import validate_shared_secret
 from app.web.internal_api import router as internal_router
 
@@ -102,7 +102,10 @@ async def on_member_join(member: discord.Member) -> None:
 
 
 async def _assign_roles(member: discord.Member, configured_ids: str, label: str) -> None:
-	"""環境変数のロール ID（カンマ区切り）のうち、サーバーにあるロールだけを付ける。ないロールはエラーログに出す。"""
+	"""環境変数のロール ID（カンマ区切り）のうち、サーバーにあるロールだけを付ける。ないロールはエラーログに出す。
+
+	1 件ずつ付け、途中で失敗しても、付いた分は監査ログに記録する（#229）。
+	"""
 	role_ids = [r.strip() for r in configured_ids.split(",") if r.strip()]
 	if not role_ids:
 		logger.warning(f"{label} role IDs are not configured; no role assigned to {member.id}")
@@ -113,14 +116,35 @@ async def _assign_roles(member: discord.Member, configured_ids: str, label: str)
 			roles.append(role)
 		else:
 			logger.error(f"{label} role {role_id} not found in guild {DISCORD_GUILD_ID}")
-	if roles:
+	if not roles:
+		return
+	added = []
+	waited = ROLE_CHANGE_LOCK.locked()
+	async with ROLE_CHANGE_LOCK:
+		if waited:
+			# 待っている間に reconcile が付けたロールを、自分が付けたものとして記録しない
+			member = await _refetch_member(member)
 		current_ids = {role.id for role in member.roles}
-		await member.add_roles(*roles)
-		logger.info(f"Assigned {label} role to {member.id}")
-		# 監査ログには、実際に付いたロールだけを残す（#229）
-		added = [str(role.id) for role in roles if role.id not in current_ids]
-		if added:
-			await record_role_changes(OP_MEMBER_JOIN, [{"discord_id": str(member.id), "added": added, "removed": []}])
+		for role in roles:
+			try:
+				await member.add_roles(role)
+			except Exception as e:
+				logger.error(f"Failed to assign {label} role {role.id} to {member.id}: {e}")
+				continue
+			logger.info(f"Assigned {label} role to {member.id}")
+			if role.id not in current_ids:
+				added.append(str(role.id))
+	if added:
+		await record_role_changes(OP_MEMBER_JOIN, [{"discord_id": str(member.id), "added": added, "removed": []}])
+
+
+async def _refetch_member(member: discord.Member) -> discord.Member:
+	"""Discord から最新のロールを取り直す。取得できなければ、手元の情報を返す。"""
+	try:
+		return await member.guild.fetch_member(member.id)
+	except Exception as e:
+		logger.warning(f"Failed to refetch member {member.id}: {type(e).__name__}")
+		return member
 
 
 async def _register_pre_member(discord_id: int) -> str | None:

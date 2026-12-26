@@ -31,7 +31,7 @@ from app.db.audit_repository import (
 	assignment_diff,
 	get_audit_context,
 	internal_audit_context,
-	record_audit_logs,
+	record_audit_logs_once,
 )
 from app.db.repository import (
 	register_pre_member,
@@ -73,7 +73,7 @@ class BotRoleChange(BaseModel):
 
 class BotRoleAuditRequest(BaseModel):
 	operation: Literal[OP_BOT_MEMBER_JOIN, OP_BOT_RECONCILE]
-	# push から起動された reconcile では、push の request_id（UUID）
+	# push から起動された reconcile では push の request_id、それ以外では Bot が作った UUID。同じ値の記録は 1 回だけ保存する
 	request_id: str | None = Field(default=None, pattern=r"^[0-9a-f-]{36}$")
 	changes: list[BotRoleChange]
 
@@ -191,11 +191,11 @@ async def internal_record_role_changes(
 		if (diff := assignment_diff(change.added, change.removed))
 	]
 	try:
-		await asyncio.to_thread(record_audit_logs, audit, logs)
+		recorded = await asyncio.to_thread(record_audit_logs_once, audit, logs)
 	except Exception as e:
 		log_exception_without_message(logger, "internal_record_role_changes", e)
 		raise HTTPException(status_code=500, detail="Failed to record role changes")
-	return {"ok": True, "recorded": len(logs)}
+	return {"ok": True, "recorded": recorded}
 
 
 @router.post("/pre_member/cleanup")

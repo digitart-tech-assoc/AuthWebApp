@@ -246,7 +246,8 @@ Discord Bot が Discord で付け外ししたロールを、監査ログ（`role
 ```
 
 * `operation` は `bot_member_join`（サーバー参加時の付与）か `bot_reconcile` です。
-* `request_id` は、push から起動された reconcile で push と同じ値を送ります。省略すると新しい値で記録します。
+* `request_id` は、push から起動された reconcile では push と同じ値、それ以外では Bot が作った UUID を送ります。省略すると新しい値で記録します。
+* 同じ `request_id`・`operation` の記録がすでにあれば、何も書かずに `recorded: 0` を返します。Bot は通信エラーと 5xx のときに同じ内容を送り直すため、記録した後に応答だけが失われても二重になりません。
 * 1 人につき 1 行を `system = 'discord'`、`target_type = 'member_roles'` で記録します。付け外しのない人は記録しません。
 
 ### レスポンス (200 OK)

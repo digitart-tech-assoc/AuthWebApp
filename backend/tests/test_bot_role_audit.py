@@ -55,6 +55,26 @@ def test_request_id_is_created_when_not_given(db):
 	assert db.audit_logs[0]["request_id"]
 
 
+def test_resent_changes_are_recorded_once(db):
+	"""記録したあとに応答だけが失われると、Bot は同じ request_id で送り直す"""
+	assert _post(_body(request_id=REQUEST_ID)).json() == {"ok": True, "recorded": 1}
+	assert _post(_body(request_id=REQUEST_ID)).json() == {"ok": True, "recorded": 0}
+	assert len(db.audit_logs) == 1
+	assert db.advisory_locks == [f"bot-role-audit:{REQUEST_ID}"] * 2
+
+	# 別の変更（request_id が違うもの）は記録する
+	assert _post(_body(request_id=REQUEST_ID.replace("1", "2"))).json() == {"ok": True, "recorded": 1}
+
+
+def test_changes_of_push_itself_do_not_prevent_recording(db):
+	"""push が同じ request_id・同じメンバーで記録した行があっても、Bot の分は記録する"""
+	audit = audit_repository.AuditContext(REQUEST_ID, "sub-1", "1", "push")
+	audit_repository.record_audit_logs(audit, [
+		audit_repository.AuditLog("discord", "member_roles", "1", "update", None, {"added": ["33"], "removed": []}),
+	])
+	assert _post(_body(request_id=REQUEST_ID)).json() == {"ok": True, "recorded": 1}
+
+
 def test_wrong_secret_is_rejected(db):
 	assert _post(_body(), secret="wrong").status_code in (401, 403)
 	assert db.audit_logs == []

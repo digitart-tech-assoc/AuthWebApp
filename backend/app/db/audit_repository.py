@@ -177,6 +177,33 @@ def record_audit_logs(audit: AuditContext | None, logs: Iterable[AuditLog]) -> N
 		conn.commit()
 
 
+def record_audit_logs_once(audit: AuditContext, logs: Iterable[AuditLog]) -> int:
+	"""同じ request_id と operation の記録がなければ書き込み、書いた行数を返す（Bot からの送り直しで二重にしない。#229）。
+
+	1 回分は 1 つのトランザクションで書くため、先頭の行の有無だけで判断する。
+	"""
+	logs = list(logs)
+	if not logs:
+		return 0
+	with _connect() as conn:
+		with conn.cursor() as cur:
+			# 前の送信がまだ処理中でも、終わるのを待ってから確認する
+			cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"bot-role-audit:{audit.request_id}",))
+			cur.execute(
+				"""
+				SELECT 1 FROM role_audit_logs
+				WHERE target_type = %s AND target_id = %s AND request_id = %s AND operation = %s
+				LIMIT 1
+				""",
+				(logs[0].target_type, logs[0].target_id, audit.request_id, audit.operation),
+			)
+			if cur.fetchone() is not None:
+				return 0
+			insert_audit_logs(cur, audit, logs)
+		conn.commit()
+	return len(logs)
+
+
 async def record_discord_audit_safely(audit: AuditContext | None, logs: Iterable[AuditLog]) -> None:
 	"""Discord への変更を記録する。記録に失敗しても例外を出さず、元の処理を続けさせる。"""
 	logs = list(logs)
