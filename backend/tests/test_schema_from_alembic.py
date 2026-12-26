@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
-import psycopg2
+import psycopg
 import pytest
 
 from app.db import connection
@@ -151,7 +151,7 @@ KEPT_TABLES = SAMPLE_TABLES[2:]
 
 
 def _server_execute(sql):
-	conn = psycopg2.connect(SERVER_URL)
+	conn = psycopg.connect(SERVER_URL)
 	conn.autocommit = True
 	try:
 		with conn.cursor() as cur:
@@ -202,7 +202,7 @@ def _alembic(db_url, *args):
 
 
 def _query(db_url, sql):
-	conn = psycopg2.connect(db_url)
+	conn = psycopg.connect(db_url)
 	try:
 		with conn, conn.cursor() as cur:
 			cur.execute(sql)
@@ -299,7 +299,7 @@ def test_backend_works_on_db_built_by_alembic(db_url, monkeypatch):
 	],
 )
 def test_view_resolves_app_role(migrated_db_url, memberships, expected):
-	conn = psycopg2.connect(migrated_db_url)
+	conn = psycopg.connect(migrated_db_url)
 	try:
 		with conn.cursor() as cur:
 			cur.execute("INSERT INTO users (user_id, discord_id) VALUES ('u1', '100')")

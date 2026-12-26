@@ -18,8 +18,9 @@ import json
 import threading
 from contextlib import contextmanager
 
-import psycopg2
-from psycopg2 import errors as pg_errors
+import psycopg
+from psycopg import ClientCursor, IsolationLevel
+from psycopg import errors as pg_errors
 from sqlalchemy import event
 from sqlalchemy import exc as sa_exc
 from sqlalchemy.pool import QueuePool
@@ -45,18 +46,17 @@ _pool_lock = threading.Lock()
 
 def _create_raw_connection():
     parsed = urlparse(DATABASE_URL)
-    connect_kwargs: dict = {"connect_timeout": 5}
+    # Supavisor のトランザクションモードでは、文ごとに別のサーバー接続へ振り分けられることがあり、
+    # サーバー側に残るプリペアドステートメントを使えない。ClientCursor は値をクライアント側で SQL に埋め込むため使わない。
+    # SET LOCAL lock_timeout = %s のように、サーバー側で値を渡せない文もそのまま実行できる（#122）
+    connect_kwargs: dict = {"connect_timeout": 5, "prepare_threshold": None, "cursor_factory": ClientCursor}
     # Use SSL when connecting to Supabase-hosted DBs / pooler
     hostname = (parsed.hostname or "").lower()
     if "supabase.co" in hostname or "pooler.supabase.com" in hostname or "supabase" in hostname:
         connect_kwargs["sslmode"] = "require"
     try:
-        conn = psycopg2.connect(DATABASE_URL, **connect_kwargs)
-        # Explicitly set isolation_level to ensure transaction handling works
-        # isolation_level=None causes autocommit, which can cause issues with pooler
-        # Using READ_COMMITTED (1) ensures proper transaction behavior
-        conn.set_isolation_level(psycopg2.extensions.ISOLATION_LEVEL_READ_COMMITTED)
-        conn.autocommit = False
+        conn = psycopg.connect(DATABASE_URL, autocommit=False, **connect_kwargs)
+        conn.isolation_level = IsolationLevel.READ_COMMITTED
         return conn
     except Exception as e:
         host = parsed.hostname or "<unknown>"
@@ -77,7 +77,7 @@ def _ping_on_checkout(dbapi_connection, connection_record, connection_proxy) -> 
             cur.execute("SELECT 1")
         # ping で開始されたトランザクションを閉じ、借用側には未開始状態で渡す
         dbapi_connection.rollback()
-    except (psycopg2.OperationalError, psycopg2.InterfaceError) as e:
+    except (psycopg.OperationalError, psycopg.InterfaceError) as e:
         raise sa_exc.DisconnectionError() from e
 
 
@@ -87,8 +87,8 @@ def _reset_on_checkin(dbapi_connection, connection_record) -> None:
         return
     if dbapi_connection.autocommit:
         dbapi_connection.autocommit = False
-    if dbapi_connection.isolation_level != psycopg2.extensions.ISOLATION_LEVEL_READ_COMMITTED:
-        dbapi_connection.set_isolation_level(psycopg2.extensions.ISOLATION_LEVEL_READ_COMMITTED)
+    if dbapi_connection.isolation_level != IsolationLevel.READ_COMMITTED:
+        dbapi_connection.isolation_level = IsolationLevel.READ_COMMITTED
 
 
 def _get_pool() -> QueuePool:
@@ -121,12 +121,12 @@ def dispose_pool() -> None:
 
 
 class _PooledConnection:
-    """プールから借用した psycopg2 接続のラッパー。
+    """プールから借用した psycopg 接続のラッパー。
 
     既存の呼び出し側との互換性を保つ:
-    - `with _connect() as conn:` は psycopg2 と同様に正常終了で commit、例外で rollback し、その後プールへ返却する。
+    - `with _connect() as conn:` は正常終了で commit、例外で rollback し、その後プールへ返却する（接続は閉じない）。
     - `conn = _connect(); ...; conn.close()` の close() はプールへの返却となる。
-    - それ以外の属性（cursor / commit / rollback 等）は psycopg2 接続へ委譲する。
+    - それ以外の属性（cursor / commit / rollback 等）は psycopg 接続へ委譲する。
     """
 
     def __init__(self, fairy) -> None:

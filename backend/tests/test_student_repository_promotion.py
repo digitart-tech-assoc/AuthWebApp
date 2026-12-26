@@ -15,7 +15,7 @@ class _FakeCursor:
 	def __init__(self, conn):
 		self._conn = conn
 		self._result = None
-		# psycopg2 のカーソルと同じく、直前の文で変わった行数を持つ
+		# psycopg のカーソルと同じく、直前の文で変わった行数を持つ
 		# （INSERT は常に1行追加、DELETE は常に1行削除、pre_member の行の DELETE は pre_member のときだけ1行削除したとみなす）
 		self.rowcount = 0
 
