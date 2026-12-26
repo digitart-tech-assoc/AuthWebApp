@@ -14,6 +14,7 @@ from app.core.exceptions import (
 	RegistrationNotEligibleError,
 	StudentEmailNotVerifiedError,
 )
+from app.core.grade import calculate_grade
 from app.db.audit_repository import AuditContext, insert_audit_logs
 from app.db.connection import _connect, _log_db_access, limit_lock_wait, retry_on_deadlock
 from app.db.guild_repository import member_roles_audit_logs
@@ -34,10 +35,11 @@ OTP_EMAIL_MISMATCH = "認証したメールアドレスと学生番号が一致�
 
 
 class PromotionResult(NamedTuple):
-	"""upsert_student_profile_and_promote の結果。promoted は pre_member から member に変わったか。"""
+	"""upsert_student_profile_and_promote の結果。promoted は pre_member から member に変わったか。grade は保存後の学年。"""
 
 	profile_id: str
 	promoted: bool
+	grade: int | None = None
 
 
 class OTPVerificationResult(Enum):
@@ -67,7 +69,7 @@ def get_student_profile(discord_id: str) -> dict[str, Any] | None:
 		with conn.cursor() as cur:
 			cur.execute(
 				"""
-				SELECT id, student_number, name, furigana, department, gender, phone, email_aoyama
+				SELECT id, student_number, name, furigana, department, gender, phone, email_aoyama, grade
 				FROM student_profiles
 				WHERE discord_id = %s
 				""",
@@ -85,6 +87,7 @@ def get_student_profile(discord_id: str) -> dict[str, Any] | None:
 				"gender": row[5],
 				"phone": row[6],
 				"email_aoyama": row[7],
+				"grade": row[8],
 			}
 
 
@@ -150,6 +153,8 @@ def upsert_student_profile_and_promote(
 	pre_member_role_id: str | None = None,
 	*,
 	sub_user_role_ids: list[str],
+	grade: int | None = None,
+	grade_specified: bool = False,
 ) -> PromotionResult:
 	"""学生プロフィールを保存し、pre_memberからmemberへ昇格する。
 
@@ -171,6 +176,9 @@ def upsert_student_profile_and_promote(
 	満たさなければ StudentEmailNotVerifiedError を送出してロールバックする（#360）。
 	登録済みの会員の更新では OTP を確認しないため、email_verified を TRUE にはしない。
 	メールアドレスが同じなら email_verified と email_verified_at を保ち、変わるなら未認証に戻す。
+
+	grade_specified が True なら、本人が選んだ grade（None は空欄）を保存する（#350）。
+	False なら、新規入会のとき・初めて保存するとき・学生番号が変わるときだけ学生番号から計算し、それ以外は今の学年を保つ。
 
 	デッドロックで失敗した場合は、1 回だけ呼び直す（retry_on_deadlock。#264）。
 	"""
@@ -231,19 +239,27 @@ def upsert_student_profile_and_promote(
 				if cur.fetchone() is not None:
 					raise RegistrationNotEligibleError(NOT_ELIGIBLE_SUB_USER)
 
-			# 既存プロフィールを確認
+			# 既存プロフィールを確認。学年を送らない保存では読んだ学年を書き戻すため、
+			# 同時に設定された学年（set_student_grades など）を古い値に戻さないよう、行をロックして読む
 			cur.execute(
-				"SELECT id FROM student_profiles WHERE discord_id = %s",
+				"SELECT id, student_number, grade FROM student_profiles WHERE discord_id = %s FOR UPDATE",
 				(discord_id,),
 			)
 			existing = cur.fetchone()
+
+			if grade_specified:
+				saved_grade = grade
+			elif require_eligibility or existing is None or existing[1].upper() != student_number.upper():
+				saved_grade = calculate_grade(student_number)
+			else:
+				saved_grade = existing[2]
 
 			if existing:
 				cur.execute(
 					"""
 					UPDATE student_profiles
 					SET student_number = %s, name = %s, furigana = %s, department = %s,
-						gender = %s, phone = %s, email_aoyama = %s,
+						gender = %s, phone = %s, email_aoyama = %s, grade = %s,
 						email_verified = CASE
 							WHEN %s THEN TRUE WHEN email_aoyama = %s THEN email_verified ELSE FALSE END,
 						email_verified_at = CASE
@@ -253,7 +269,7 @@ def upsert_student_profile_and_promote(
 					""",
 					(
 						student_number, name, furigana, department,
-						gender, phone, email_aoyama,
+						gender, phone, email_aoyama, saved_grade,
 						# SET の右辺の email_aoyama は更新前の値。新規入会は上で OTP を確認済み
 						require_eligibility, email_aoyama,
 						require_eligibility, email_aoyama,
@@ -266,13 +282,13 @@ def upsert_student_profile_and_promote(
 					"""
 					INSERT INTO student_profiles
 					(id, discord_id, student_number, name, furigana, department, gender, phone,
-					 email_aoyama, email_verified, email_verified_at, profile_submitted_at)
-					VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+					 email_aoyama, grade, email_verified, email_verified_at, profile_submitted_at)
+					VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
 						CASE WHEN %s THEN now() END, now())
 					""",
 					(
 						profile_id, discord_id, student_number, name, furigana,
-						department, gender, phone, email_aoyama,
+						department, gender, phone, email_aoyama, saved_grade,
 						require_eligibility, require_eligibility,
 					),
 				)
@@ -328,7 +344,7 @@ def upsert_student_profile_and_promote(
 				insert_audit_logs(cur, audit, member_roles_audit_logs(discord_id, added_role_ids, removed_role_ids))
 
 			conn.commit()
-			return PromotionResult(final_profile_id, promoted)
+			return PromotionResult(final_profile_id, promoted, saved_grade)
 
 
 def verify_otp_transactional(discord_id: str, code_plain: str) -> OTPVerificationResult:

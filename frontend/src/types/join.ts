@@ -23,6 +23,8 @@ export interface StudentProfile {
   gender: string | null;
   phone: string;
   email_aoyama: string;
+  /** 学年。null は未設定。保存のときに省略すると、Backend が学生番号から計算するか、今の学年を保つ（#350） */
+  grade?: number | null;
 }
 
 export type StudentProfileInput = Omit<StudentProfile, "email_aoyama">;

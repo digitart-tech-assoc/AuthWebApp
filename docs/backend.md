@@ -104,6 +104,17 @@ docker stop migration-test
 
 ## 5. 保守用スクリプト
 
+### 学年の一括設定（`app.scripts.set_student_grades`、#350）
+
+学年（`student_profiles.grade`）が空欄の人に、学生番号から計算した学年を設定します。学年の列を追加したあとに、Backend のコンテナ内で 1 回だけ実行します（本人が後から空欄にした行も対象になるため）。学年が入っている行は変えません。
+
+```bash
+python -m app.scripts.set_student_grades           # 件数の確認だけ（dry-run。何も書き込まない）
+python -m app.scripts.set_student_grades --apply   # 反映する
+```
+
+出力は件数だけです。`not_calculable` は、学生番号から計算できず空欄のまま残る人数です。
+
 ### 会員種別とロールの割当の整理（`app.scripts.fix_membership_assignments`、#251）
 `user_memberships`（会員種別）と `role_member_assignments`（ロールの割当）の既存データの食い違いを整理します。内容は `app/db/membership_backfill.py` を参照してください。
 
