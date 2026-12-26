@@ -26,21 +26,22 @@ def set_grades(apply: bool) -> dict[str, object]:
 	with _connect() as conn:
 		with conn.cursor() as cur:
 			cur.execute("SELECT id, student_number FROM student_profiles WHERE grade IS NULL ORDER BY id")
-			grades = [(profile_id, calculate_grade(number)) for profile_id, number in cur.fetchall()]
-			targets = [(profile_id, grade) for profile_id, grade in grades if grade is not None]
+			grades = [(profile_id, number, calculate_grade(number)) for profile_id, number in cur.fetchall()]
+			targets = [row for row in grades if row[2] is not None]
 			if apply:
-				for profile_id, grade in targets:
-					# 読み取りのあとに本人が設定した学年を上書きしない
+				for profile_id, number, grade in targets:
+					# 読み取りのあとに本人が学年か学生番号を変えた行は更新しない
 					cur.execute(
-						"UPDATE student_profiles SET grade = %s, updated_at = now() WHERE id = %s AND grade IS NULL",
-						(grade, profile_id),
+						"UPDATE student_profiles SET grade = %s, updated_at = now() "
+						"WHERE id = %s AND grade IS NULL AND student_number = %s",
+						(grade, profile_id, number),
 					)
 		if apply:
 			conn.commit()
 	return {
 		"mode": "apply" if apply else "dry-run",
 		"to_set": len(targets),
-		"by_grade": {str(grade): count for grade, count in sorted(Counter(g for _, g in targets).items())},
+		"by_grade": {str(grade): count for grade, count in sorted(Counter(grade for _, _, grade in targets).items())},
 		"not_calculable": len(grades) - len(targets),
 	}
 
