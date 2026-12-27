@@ -6,6 +6,7 @@
 """
 
 import asyncio
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -321,3 +322,97 @@ def test_get_manifest_does_not_wait_for_slow_discord(client, monkeypatch):
 	assert res.json()["bot_permissions"] is None
 	assert res.json()["roles"][0]["bot_manageable"] is False
 	assert res.json()["roles"][0]["bot_movable"] is False
+
+
+BOT_MEMBER = {"role_ids": [BOT_ROLE]}
+
+
+@pytest.fixture
+def discord(monkeypatch):
+	"""Discord への問い合わせの回数を数える。応答は discord.gate が開くまで返さない"""
+	state = SimpleNamespace(calls=0, error=None, gate=None, now=0.0)
+
+	async def _fetch_roles(*args, **kwargs):
+		state.calls += 1
+		if state.gate is not None:
+			await state.gate.wait()
+		if state.error is not None:
+			raise state.error
+		return DISCORD_ROLES
+
+	monkeypatch.setattr(roles_api, "_get_token", lambda: "token")
+	monkeypatch.setattr(roles_api, "DISCORD_GUILD_ID", GUILD_ID)
+	monkeypatch.setattr(roles_api, "fetch_guild_roles", _fetch_roles)
+	monkeypatch.setattr(roles_api, "fetch_bot_guild_member", AsyncMock(return_value=BOT_MEMBER))
+	monkeypatch.setattr(roles_api, "_bot_role_control_clock", lambda: state.now)
+	return state
+
+
+def test_bot_role_control_is_fetched_once_for_concurrent_requests(discord):
+	async def run():
+		discord.gate = asyncio.Event()
+		requests = [asyncio.create_task(roles_api.fetch_bot_role_control()) for _ in range(50)]
+		await asyncio.sleep(0)
+		# 途中で切断した人がいても、ほかの人の取得は止めない
+		requests[0].cancel()
+		await asyncio.sleep(0)
+		discord.gate.set()
+		return await asyncio.gather(*requests[1:])
+
+	results = asyncio.run(run())
+
+	assert discord.calls == 1
+	assert all(r is not None and r == results[0] for r in results)
+
+
+def test_bot_role_control_is_reused_until_it_expires(discord):
+	async def run():
+		await roles_api.fetch_bot_role_control()
+		discord.now = roles_api.BOT_ROLE_CONTROL_CACHE_SECONDS - 0.1
+		await roles_api.fetch_bot_role_control()
+		assert discord.calls == 1
+		discord.now = roles_api.BOT_ROLE_CONTROL_CACHE_SECONDS
+		await roles_api.fetch_bot_role_control()
+		assert discord.calls == 2
+
+	asyncio.run(run())
+
+
+def test_failure_to_fetch_bot_role_control_is_not_reused(discord):
+	async def run():
+		discord.error = RuntimeError("secret")
+		assert await roles_api.fetch_bot_role_control() is None
+		discord.error = None
+		assert await roles_api.fetch_bot_role_control() is not None
+
+	asyncio.run(run())
+
+
+def test_bot_role_control_fetched_after_timeout_is_used_next(discord, monkeypatch):
+	monkeypatch.setattr(roles_api, "BOT_ROLE_CONTROL_TIMEOUT_SECONDS", 0.01)
+
+	async def run():
+		discord.gate = asyncio.Event()
+		assert await roles_api.fetch_bot_role_control() is None
+		discord.gate.set()
+		for _ in range(5):
+			await asyncio.sleep(0)
+		assert await roles_api.fetch_bot_role_control() is not None
+
+	asyncio.run(run())
+	assert discord.calls == 1
+
+
+def test_result_fetched_before_clearing_is_not_reused(discord):
+	# push の前に始まった取得の結果を、push の後に使わない
+	async def run():
+		discord.gate = asyncio.Event()
+		before = asyncio.create_task(roles_api.fetch_bot_role_control())
+		await asyncio.sleep(0)
+		roles_api.clear_bot_role_control_cache()
+		discord.gate.set()
+		assert await before is not None
+		await roles_api.fetch_bot_role_control()
+
+	asyncio.run(run())
+	assert discord.calls == 2
