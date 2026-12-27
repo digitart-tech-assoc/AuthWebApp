@@ -5,6 +5,7 @@ import asyncio
 import bisect
 import logging
 import os
+import time
 from typing import Any, NamedTuple
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -108,6 +109,8 @@ _self_create_limiter = SlidingWindowRateLimiter(ROLE_SELF_CREATE_RATE_LIMIT, ROL
 
 # マニフェストの取得で、Bot の操作可能範囲を Discord に問い合わせる時間の上限（超えたら操作不可として返す。#213）
 BOT_ROLE_CONTROL_TIMEOUT_SECONDS = 5.0
+# 取得した操作可能範囲を使い回す時間（多くの人が同時にロール画面を開いても、Discord のレート制限にかからないようにする）
+BOT_ROLE_CONTROL_CACHE_SECONDS = 30.0
 
 # Push の errors で、Discord のロール数の上限によるロール作成の失敗を表す文言
 PUSH_ERROR_ROLE_LIMIT_REACHED = "Discord guild role limit reached"
@@ -664,21 +667,62 @@ class BotRoleControl(NamedTuple):
 	"""Bot の実効権限"""
 
 
-async def fetch_bot_role_control() -> BotRoleControl | None:
-	"""Bot が操作できるロールの範囲を Discord から取得する（#213）。
+# 取得した操作可能範囲と取得した時刻、実行中の取得
+_bot_role_control_clock = time.monotonic
+_bot_role_control_cache: tuple[float, BotRoleControl] | None = None
+_bot_role_control_task: asyncio.Task[BotRoleControl | None] | None = None
 
-	Discord から取得できない場合と、Bot の最上位ロールを特定できない場合は None を返す。
+
+def clear_bot_role_control_cache() -> None:
+	"""取得した操作可能範囲を捨てる。実行中の取得の結果も、次からは使わない。"""
+	global _bot_role_control_cache, _bot_role_control_task
+	_bot_role_control_cache = None
+	_bot_role_control_task = None
+
+
+async def fetch_bot_role_control() -> BotRoleControl | None:
+	"""Bot が操作できるロールの範囲を取得する（#213）。
+
+	Discord から取得した結果は BOT_ROLE_CONTROL_CACHE_SECONDS の間使い回し、同時に呼ばれたときの取得は 1 回にまとめる。
+	Discord から取得できない場合と、Bot の最上位ロールを特定できない場合は None を返す（None は使い回さない）。
 	"""
+	global _bot_role_control_task
 	token = _get_token()
 	if not token:
 		return None
+	if _bot_role_control_cache is not None:
+		fetched_at, control = _bot_role_control_cache
+		if _bot_role_control_clock() - fetched_at < BOT_ROLE_CONTROL_CACHE_SECONDS:
+			return control
+	if _bot_role_control_task is None:
+		_bot_role_control_task = asyncio.create_task(_refresh_bot_role_control(token))
 	try:
-		discord_roles, bot_member = await asyncio.wait_for(
-			asyncio.gather(
-				fetch_guild_roles(DISCORD_GUILD_ID, token),
-				fetch_bot_guild_member(DISCORD_GUILD_ID, token),
-			),
-			BOT_ROLE_CONTROL_TIMEOUT_SECONDS,
+		# shield: 時間切れや切断で取得を止めない。レート制限の待ち時間が長くても、終われば次の呼び出しから使える
+		return await asyncio.wait_for(asyncio.shield(_bot_role_control_task), BOT_ROLE_CONTROL_TIMEOUT_SECONDS)
+	except TimeoutError:
+		logger.warning("Timed out determining the roles the bot can manage")
+		return None
+
+
+async def _refresh_bot_role_control(token: str) -> BotRoleControl | None:
+	"""操作可能範囲を取得し、特定できれば保存する。取得中に clear_bot_role_control_cache が呼ばれたら保存しない。"""
+	global _bot_role_control_cache, _bot_role_control_task
+	control = None
+	try:
+		control = await _load_bot_role_control(token)
+	finally:
+		if _bot_role_control_task is asyncio.current_task():
+			_bot_role_control_task = None
+			if control is not None:
+				_bot_role_control_cache = (_bot_role_control_clock(), control)
+	return control
+
+
+async def _load_bot_role_control(token: str) -> BotRoleControl | None:
+	try:
+		discord_roles, bot_member = await asyncio.gather(
+			fetch_guild_roles(DISCORD_GUILD_ID, token),
+			fetch_bot_guild_member(DISCORD_GUILD_ID, token),
 		)
 	except Exception as exc:
 		logger.warning("Failed to determine the roles the bot can manage (%s)", describe_exception(exc))
@@ -807,6 +851,8 @@ async def push_roles_to_discord(
 	reordered, reorder_errors = await _reorder_roles(
 		desired_roles, actual_by_id, created_real_ids, token, audit, manifest.get("categories", [])
 	)
+	# ロールの権限や並び順が変わるため、画面の再読み込みで取得し直す
+	clear_bot_role_control_cache()
 
 	assigned_adds, assigned_removes, skipped_members, assign_errors = await _apply_role_assignment_diffs(
 		actual_by_id, created_real_ids, deleted_role_ids, token, audit
