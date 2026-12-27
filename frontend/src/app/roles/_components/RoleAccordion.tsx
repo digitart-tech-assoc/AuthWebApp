@@ -665,6 +665,7 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
               roles={filteredRoles}
               showHeader={false}
               onMembers={!isSelectMode ? openMemberModalReadOnly : undefined}
+              membersReadOnly
             />
           )}
         </div>

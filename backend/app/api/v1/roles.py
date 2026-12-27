@@ -1354,6 +1354,8 @@ def _created_role_positions(
 	"""作成したロールを、マニフェストで直上にあるロールのすぐ下へ動かすために送る position を返す。
 
 	above_role_ids は、マニフェストで作成したロールより上にあるロールの ID（近い順）。
+	Discord で Bot の最上位ロール以上の位置にあるロールは、マニフェストの並びが古いと一般のロールの間に残っていることがあるため、
+	基準にしない。上にあるのがそのようなロールだけなら、Bot のすぐ下にする。
 	Bot は自分の最上位ロールより下のロールしか並び替えられないため、position が変わるロールだけを送る。
 	動かす必要がない場合と、Bot より下に収まる位置を決められない場合は空を返す。
 	"""
@@ -1365,11 +1367,11 @@ def _created_role_positions(
 	created = next((r for r in ordered if r["role_id"] == role_id), None)
 	others = [r for r in ordered if r["role_id"] != role_id]
 	index_by_id = {r["role_id"]: i for i, r in enumerate(others)}
-	index = next((index_by_id[rid] for rid in above_role_ids if rid in index_by_id), None)
-	if created is None or index is None:
+	above_indexes = [index_by_id[rid] for rid in above_role_ids if rid in index_by_id]
+	if created is None or not above_indexes:
 		return []
-	# Bot の最上位ロールより上には動かさない
-	index = min(index, sum(1 for r in others if int(r["position"]) < bot_position))
+	below_bot = sum(1 for r in others if int(r["position"]) < bot_position)
+	index = next((i for i in above_indexes if i < below_bot), below_bot)
 	if ordered.index(created) == index:
 		return []
 

@@ -472,6 +472,8 @@ async def test_moves_discord_role_sending_only_roles_up_to_destination(db):
 	(_discord_roles(NEW_ROLE_ID, "12", "role-bot"), ["missing"], []),
 	# 直上のロールが Bot より上にあるときは、Bot のすぐ下
 	(_discord_roles(NEW_ROLE_ID, "12", "role-bot", "11"), ["11"], [("12", 1), (NEW_ROLE_ID, 2)]),
+	# Discord で Bot より上に動かされたロール（13）が直上にあっても、Bot より下で最も近いロールのすぐ下
+	(_discord_roles(NEW_ROLE_ID, "14", "12", "11", "role-bot", "13"), ["13", "12", "11", "role-bot"], [("14", 1), (NEW_ROLE_ID, 2)]),
 	# 作成したロールが一覧にない
 	(_discord_roles("12", "11", "role-bot"), ["11"], []),
 	# 最下位と position が同じ（ID の大きいほうが下）。直上のロールと重なる分だけ上へずらす
