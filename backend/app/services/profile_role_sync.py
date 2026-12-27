@@ -26,8 +26,9 @@ async def apply_role_plans(
 	"""Discord で今持っているロールと比べ、違うロールだけを付け外しする。
 
 	失敗しても例外は出さず、ログに残す（割当は保存済みのため、次の push で反映される）。
+	付けるロールがまだ Discord にない（push 前の仮 ID）ときは、古いロールだけが外れないよう、その plan は何も変えない。
 	"""
-	plans = list(plans)
+	plans = [p for p in plans if not any(role_id.startswith("draft-") for role_id in p.desired)]
 	if not plans:
 		return
 	try:
