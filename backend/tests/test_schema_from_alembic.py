@@ -7,18 +7,22 @@ MIGRATION_TEST_DATABASE_URL（データベースを作成できるユーザー�
 import os
 import subprocess
 import sys
+import threading
+import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import psycopg2
+import psycopg2.errors
 import pytest
 
 from app.db import connection
 from app.db.guild_repository import fetch_guild_members, save_guild_members
-from app.db.manifest_repository import fetch_manifest
+from app.db.manifest_repository import fetch_manifest, update_role_id
 from app.db.membership_repository import cleanup_expired_prospective_members
+from app.db.student_repository import upsert_student_profile_and_promote
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 SERVER_URL = os.getenv("MIGRATION_TEST_DATABASE_URL", "")
@@ -32,12 +36,13 @@ EXPECTED_COLUMNS = {
 	"role_member_assignments": "role_id user_id",
 	"role_audit_logs": "id occurred_at request_id operation system target_type target_id action before after actor_sub actor_discord_id",
 	"users": "id user_id discord_id created_at updated_at",
-	"user_memberships": "discord_id membership_type assigned_by assigned_at created_at",
+	"user_memberships": "discord_id membership_type assigned_by assigned_at created_at owner_discord_id",
+	"sub_account_invites": "id token_hash issuer_discord_id expires_at used_at used_by_discord_id created_at",
 	"paid_invitations": "id discord_id user_id note expires_at assigned_by assigned_at created_at",
 	"guild_members": "user_id username display_name avatar updated_at",
 	"student_profiles": (
 		"id discord_id student_number name furigana department gender phone email_aoyama email_verified email_verified_at "
-		"otp_verified otp_verified_at profile_submitted_at updated_at created_at"
+		"otp_verified otp_verified_at profile_submitted_at updated_at created_at grade"
 	),
 	"join_requests": "id email name form_type status metadata created_at updated_at discord_id discord_linked_at link_token_hash link_token_expires_at",
 	"otp_codes": "id join_request_id code_hash expires_at verified_at attempt_count created_at",
@@ -343,6 +348,33 @@ def test_existing_db_keeps_data_and_matches_fresh_db(db_url, migrated_db_url):
 
 
 @pytest.mark.parametrize(
+	("discord_id", "membership_type", "owner", "allowed"),
+	[
+		("2", "sub_user", "'1'", True),
+		("2", "sub_user", "NULL", True),
+		("2", "member", "'1'", False),  # 対応を持てるのは sub_user の行だけ
+		("2", "sub_user", "'2'", False),  # 自分自身は持ち主にできない
+	],
+)
+def test_owner_is_limited_to_sub_user(migrated_db_url, discord_id, membership_type, owner, allowed):
+	sql = (
+		"INSERT INTO user_memberships (discord_id, membership_type, owner_discord_id) "
+		f"VALUES ('{discord_id}', '{membership_type}', {owner})"
+	)
+	conn = psycopg2.connect(migrated_db_url)
+	try:
+		with conn.cursor() as cur:
+			if allowed:
+				cur.execute(sql)
+			else:
+				with pytest.raises(psycopg2.errors.CheckViolation):
+					cur.execute(sql)
+	finally:
+		conn.rollback()
+		conn.close()
+
+
+@pytest.mark.parametrize(
 	("structure", "recorded", "needs_stamp"),
 	[
 		pytest.param("0009_member_survey_answers", "0009_member_survey_answers", False, id="production"),
@@ -401,3 +433,75 @@ def test_check_heads_output_used_by_deploy_script(db_url):
 	assert applied.returncode == 0
 	assert newer_check.returncode != 0
 	assert "Can't locate revision identified by" in newer.stdout + newer.stderr
+
+
+def test_profile_save_keeps_grade_set_at_the_same_time(db_url, monkeypatch):
+	"""学年を送らない保存が、同時に設定された学年を古い値に戻さない（#350）"""
+	_alembic(db_url, "upgrade", "head")
+	_query(
+		db_url,
+		"""
+		INSERT INTO student_profiles
+		(id, discord_id, student_number, name, furigana, department, phone, email_aoyama)
+		VALUES ('p1', '100', '1A124001', '見本 太郎', 'ミホン タロウ', '見本学部', '0', 'a@example.com')
+		""",
+	)
+	results = []
+
+	def save():
+		results.append(upsert_student_profile_and_promote(
+			"unused", "100", "1A124001", "見本 次郎", "ミホン ジロウ", "見本学部", None, "0",
+			"a@example.com", [], False, sub_user_role_ids=[],
+		))
+
+	connection.dispose_pool()
+	monkeypatch.setattr(connection, "DATABASE_URL", db_url)
+	other = psycopg2.connect(db_url)
+	thread = threading.Thread(target=save, daemon=True)
+	try:
+		# set_student_grades --apply が学年を設定し、コミットする前に、プロフィールを保存する
+		with other.cursor() as cur:
+			cur.execute("UPDATE student_profiles SET grade = 3 WHERE id = 'p1' AND grade IS NULL")
+		thread.start()
+		deadline = time.monotonic() + 10
+		while _query(db_url, "SELECT count(*) FROM pg_locks WHERE NOT granted") == [(0,)]:
+			assert time.monotonic() < deadline, "保存がロックを待っていない"
+			time.sleep(0.05)
+		other.commit()
+		thread.join(10)
+	finally:
+		other.close()
+		connection.dispose_pool()
+
+	assert [r.grade for r in results] == [3]
+	assert _query(db_url, "SELECT name, grade FROM student_profiles") == [("見本 次郎", 3)]
+
+
+def test_department_roles_follow_replaced_role_ids(db_url, monkeypatch):
+	"""学部学科のロールは「学部学科」カテゴリの名前で引くため、push がロール ID を置き換えても付け外しできる（#351）"""
+	_alembic(db_url, "upgrade", "head")
+	_query(
+		db_url,
+		"""
+		INSERT INTO role_categories (id, name) VALUES ('c1', '学部学科'), ('c2', 'その他');
+		INSERT INTO role_manifests (role_id, name, category_id, position)
+		VALUES ('11', '文学部', 'c1', 1), ('12', '理工-情報テクノロジー', 'c1', 2), ('13', '文学部', 'c2', 3);
+		INSERT INTO role_member_assignments (role_id, user_id) VALUES ('12', '100'), ('13', '100');
+		""",
+	)
+
+	def save(department):
+		upsert_student_profile_and_promote(
+			"p1", "100", "1A124001", "見本 太郎", "ミホン タロウ", department, None, "0",
+			"a@example.com", [], False, sub_user_role_ids=[],
+		)
+		return _query(db_url, "SELECT role_id FROM role_member_assignments ORDER BY 1")
+
+	connection.dispose_pool()
+	monkeypatch.setattr(connection, "DATABASE_URL", db_url)
+	try:
+		assert save("文学部 英米文学科") == [("11",), ("13",)]
+		update_role_id("12", "22")
+		assert save("理工学部 情報テクノロジー学科") == [("13",), ("22",)]
+	finally:
+		connection.dispose_pool()
