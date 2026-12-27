@@ -51,13 +51,16 @@ class _FakeCursor:
 		elif "FROM otp_records" in normalized:
 			# 最新の OTP の (verified, email_aoyama)（#360）
 			self._result = self._conn.otp
-		elif normalized.startswith("SELECT id, student_number, grade FROM student_profiles"):
-			self._result = ("prof_existing", "1A234567", None) if self._conn.has_profile else None
+		elif normalized.startswith("SELECT id, student_number, grade, department FROM student_profiles"):
+			self._result = ("prof_existing", "1A234567", None, "") if self._conn.has_profile else None
 		else:
 			self._result = None
 
 	def fetchone(self):
 		return self._result
+
+	def fetchall(self):
+		return []
 
 
 class _FakeConnection:
@@ -140,7 +143,7 @@ def test_promotion_locks_eligibility_rows_before_writes(monkeypatch):
 	conn = _FakeConnection(is_pre_member=True, is_paid=True)
 	monkeypatch.setattr(student_repository, "_connect", lambda: conn)
 
-	assert _promote() == ("prof_test", True, None)
+	assert _promote() == ("prof_test", True, None, ())
 
 	# 種別を変える全経路で共通のロックを、行ロックより前に取る（#264）
 	assert conn.executed[0] == "SELECT pg_advisory_xact_lock(hashtext(%s))"
@@ -156,7 +159,7 @@ def test_promotion_skips_eligibility_check_for_registered_user(monkeypatch):
 	conn = _FakeConnection(is_pre_member=False, is_paid=False)
 	monkeypatch.setattr(student_repository, "_connect", lambda: conn)
 
-	assert _promote(require_eligibility=False) == ("prof_test", False, None)
+	assert _promote(require_eligibility=False) == ("prof_test", False, None, ())
 
 	assert not any("FROM paid_invitations" in sql for sql in conn.executed)
 	# プロフィール更新では種別を変えないため、共通のロックも取らない（#264）
@@ -186,7 +189,7 @@ def test_registered_user_update_does_not_change_role_assignments(monkeypatch):
 
 	result = _promote(require_eligibility=False, audit=AuditContext("req-1", "sub-1", "test-discord-id", "student_profile"))
 
-	assert result == ("prof_test", False, None)
+	assert result == ("prof_test", False, None, ())
 	assert not any("user_memberships" in sql for sql in _writes(conn))
 	assert not any("role_member_assignments" in sql for sql in conn.executed)
 	assert not any("role_audit_logs" in sql for sql in conn.executed)
@@ -197,7 +200,7 @@ def test_promotion_adds_member_and_removes_pre_member_assignment(monkeypatch):
 	conn = _FakeConnection(is_pre_member=True, is_paid=True)
 	monkeypatch.setattr(student_repository, "_connect", lambda: conn)
 
-	assert _promote() == ("prof_test", True, None)
+	assert _promote() == ("prof_test", True, None, ())
 
 	writes = list(zip(conn.executed, conn.params))
 	writes = [(sql, params) for sql, params in writes if not sql.startswith("SELECT")]
@@ -296,7 +299,7 @@ def test_promotion_accepts_other_notation_of_same_address(monkeypatch, student_n
 	conn = _FakeConnection(is_pre_member=True, is_paid=True, otp=(True, _generate_student_email("1A234567")))
 	monkeypatch.setattr(student_repository, "_connect", lambda: conn)
 
-	assert _promote(email_aoyama=_generate_student_email(student_number)) == ("prof_test", True, None)
+	assert _promote(email_aoyama=_generate_student_email(student_number)) == ("prof_test", True, None, ())
 	assert conn.committed
 
 
