@@ -36,7 +36,7 @@ class OnMemberJoinLogTest(unittest.TestCase):
 		with mock.patch.object(main, "DISCORD_GUILD_ID", GUILD_ID), \
 			mock.patch.object(main, "PRE_MEMBER_ROLE_ID", PRE_ROLE_ID), \
 			mock.patch.object(main, "_register_pre_member", mock.AsyncMock()), \
-			mock.patch.object(main, "record_role_changes", mock.AsyncMock()), \
+			mock.patch.object(main, "record_role_changes", mock.Mock()), \
 			self.assertLogs(main.logger, level="INFO") as logs:
 			asyncio.run(main.on_member_join(member))
 

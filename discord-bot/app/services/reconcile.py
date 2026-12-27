@@ -114,7 +114,7 @@ async def run_reconcile(request_id: str | None = None) -> dict:
 	"""
 	async with ROLE_CHANGE_LOCK:
 		result, changes = await _reconcile_roles()
-	await record_role_changes(OP_RECONCILE, changes, request_id)
+	record_role_changes(OP_RECONCILE, changes, request_id)
 	return result
 
 

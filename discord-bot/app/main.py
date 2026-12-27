@@ -40,6 +40,9 @@ ADMIN_SYNC_RETRY_DELAYS_SECONDS = (5.0, 30.0, 120.0)
 # 稼働環境。production のときは SHARED_SECRET が弱いと起動しない（#80）
 BOT_ENV = os.getenv("BOT_ENV", "").strip().lower()
 
+# サーバー参加時に、実行中の reconcile が終わるのを待つ時間の上限（秒）。超えたら、記録の正確さより付与を優先して先に進む
+JOIN_LOCK_TIMEOUT_SECONDS = 3.0
+
 intents = discord.Intents.default()
 intents.guilds = True
 intents.members = True
@@ -76,6 +79,9 @@ async def on_member_join(member: discord.Member) -> None:
 	- sub_user: sub垢 ロール（登録済みのサブアカウントの参加・再参加）
 	- member: 会員ロール（再参加した会員。それ以外のロールは次の push で割当に合わせて付く。#383）
 	- pre_member、または Backend に確認できなかったとき: pre-member ロール
+
+	reconcile の実行中は、同じ変更を両方が記録しないよう、JOIN_LOCK_TIMEOUT_SECONDS まで終わるのを待つ（#229）。
+	待っている間に会員種別が変わることがあるため、登録と種別の確認は待った後に行う。
 	"""
 	if not DISCORD_GUILD_ID or not PRE_MEMBER_ROLE_ID:
 		logger.warning("DISCORD_GUILD_ID or PRE_MEMBER_ROLE_ID is not configured")
@@ -86,8 +92,13 @@ async def on_member_join(member: discord.Member) -> None:
 		logger.info(f"Member {member.id} joined guild {member.guild.id}, not our guild {DISCORD_GUILD_ID}")
 		return
 	
+	waited = ROLE_CHANGE_LOCK.locked()
+	acquired = await _acquire_role_change_lock()
 	try:
 		membership_type = await _register_pre_member(member.id)
+		if waited:
+			# 待っている間に reconcile が付けたロールを、自分が付けたものとして記録しない
+			member = await _refetch_member(member)
 
 		# ユーザー名（str(member)）は個人情報のため出さず、Discord ID のみを出す（docs/logging-and-errors.md）
 		if membership_type == "member":
@@ -99,6 +110,18 @@ async def on_member_join(member: discord.Member) -> None:
 
 	except Exception as e:
 		logger.error(f"Failed to process member join for {member.id}: {e}")
+	finally:
+		if acquired:
+			ROLE_CHANGE_LOCK.release()
+
+
+async def _acquire_role_change_lock() -> bool:
+	"""ROLE_CHANGE_LOCK を取る。JOIN_LOCK_TIMEOUT_SECONDS 以内に取れなければ、取らずに False を返す。"""
+	try:
+		return await asyncio.wait_for(ROLE_CHANGE_LOCK.acquire(), JOIN_LOCK_TIMEOUT_SECONDS)
+	except TimeoutError:
+		logger.warning("Reconcile is still running; assigning roles to the new member without waiting for it")
+		return False
 
 
 async def _assign_roles(member: discord.Member, configured_ids: str, label: str) -> None:
@@ -119,23 +142,18 @@ async def _assign_roles(member: discord.Member, configured_ids: str, label: str)
 	if not roles:
 		return
 	added = []
-	waited = ROLE_CHANGE_LOCK.locked()
-	async with ROLE_CHANGE_LOCK:
-		if waited:
-			# 待っている間に reconcile が付けたロールを、自分が付けたものとして記録しない
-			member = await _refetch_member(member)
-		current_ids = {role.id for role in member.roles}
-		for role in roles:
-			try:
-				await member.add_roles(role)
-			except Exception as e:
-				logger.error(f"Failed to assign {label} role {role.id} to {member.id}: {e}")
-				continue
-			logger.info(f"Assigned {label} role to {member.id}")
-			if role.id not in current_ids:
-				added.append(str(role.id))
+	current_ids = {role.id for role in member.roles}
+	for role in roles:
+		try:
+			await member.add_roles(role)
+		except Exception as e:
+			logger.error(f"Failed to assign {label} role {role.id} to {member.id}: {e}")
+			continue
+		logger.info(f"Assigned {label} role to {member.id}")
+		if role.id not in current_ids:
+			added.append(str(role.id))
 	if added:
-		await record_role_changes(OP_MEMBER_JOIN, [{"discord_id": str(member.id), "added": added, "removed": []}])
+		record_role_changes(OP_MEMBER_JOIN, [{"discord_id": str(member.id), "added": added, "removed": []}])
 
 
 async def _refetch_member(member: discord.Member) -> discord.Member:

@@ -21,9 +21,9 @@ discord.py (Python 3.11+) をベースに、FastAPI による内部受信用 HTT
      - `sub_user_list`: `SUB_USER_ROLE_IDS`（sub垢 ロール）を付与し、`PRE_MEMBER_ROLE_ID` を外す。`MEMBER_ROLE_IDS` は付与しない（member と sub垢 の両方を持つ状態は正常ではないものとして扱う。#251）。
      - `pre_member_list`（メンバー・sub_user を除く）: `PRE_MEMBER_ROLE_ID` を付与する。
    - リストにいないユーザーのロールは外さない。DB の割り当て（`role_member_assignments`）に合わせて外すのは `POST /api/v1/roles/push` の役割（Bot が操作できないロールは対象外で、`POST /api/v1/roles/members/sync` が Discord の状態を DB の割り当てに取り込む。#239）。
-   - 実際に付け外ししたロールを `POST /api/v1/members/internal/role-audit-logs` に送り、監査ログに記録する（#229）。push から起動されたときは push と同じ `request_id` で記録する。記録に失敗しても付け外しは取り消さず、通信エラーと 5xx のときは裏で 5 秒・30 秒・120 秒後に送り直す（途中で Bot が止まると、その分は失われる）。現在のロールを取得できなかったときは、実際に変わったか分からないため記録しない。
+   - 実際に付け外ししたロールを `POST /api/v1/members/internal/role-audit-logs` に送り、監査ログに記録する（#229）。push から起動されたときは push と同じ `request_id` で記録する。記録は裏で送り、応答を待たせない。記録に失敗しても付け外しは取り消さず、通信エラーと 5xx のときは 5 秒・30 秒・120 秒後に送り直す（送り終わる前に Bot が止まると、その分は失われる）。現在のロールを取得できなかったときは、実際に変わったか分からないため記録しない。
    - 現在のロールの取得が 429 のときは、`retry_after` だけ待って最大 3 回再試行する（1 回の待ちは 10 秒まで）。
-   - reconcile とサーバー参加時の付与は 1 つずつ実行する。重なると、1 回の変更を両方が記録するため。待ち時間が延びて push 側の待ち時間（10 秒）を超えても、reconcile は最後まで続く。
+   - reconcile とサーバー参加時の付与は 1 つずつ実行する。重なると、1 回の変更を両方が記録するため。待ち時間が延びて push 側の待ち時間（10 秒）を超えても、reconcile は最後まで続く。ただし、サーバー参加時に待つのは 3 秒までで、超えたら付与を優先して先に進む（その間は、同じ変更が二重に記録されることがある）。会員種別は、待った後に確認する。
    - 処理結果（成功・失敗件数、エラー理由）を JSON レスポンスとして返却・ログ出力。
 4. **サーバー参加時の登録とロール付与 (`on_member_join`)**:
    - 先に `POST /api/v1/members/pre_member/register` を呼び、応答の `result.membership_type` で付けるロールを決める（#342・#383）。

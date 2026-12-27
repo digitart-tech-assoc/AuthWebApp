@@ -15,6 +15,7 @@ from unittest import mock
 import httpx
 
 from app import main
+from app.services import role_audit
 
 GUILD_ID = "100000000000000001"
 PRE_ROLE_ID = "200000000000000002"
@@ -81,12 +82,17 @@ class OnMemberJoinTest(unittest.TestCase):
 		real_client = httpx.AsyncClient
 		member = _FakeMember(events, missing_role_ids, current_role_ids)
 		member.failing_role_ids = failing_role_ids
+
+		async def run() -> None:
+			await main.on_member_join(member)
+			await asyncio.gather(*role_audit._send_tasks)
+
 		with mock.patch.multiple(
 			main, DISCORD_GUILD_ID=GUILD_ID, PRE_MEMBER_ROLE_ID=PRE_ROLE_ID,
 			SUB_USER_ROLE_IDS=sub_role_ids, MEMBER_ROLE_IDS=member_role_ids,
 		), mock.patch.object(main.httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(handle), **kw)), \
-			self.assertLogs(main.logger, level="INFO") as logs:
-			asyncio.run(main.on_member_join(member))
+			mock.patch.object(role_audit, "RETRY_DELAYS_SECONDS", ()), self.assertLogs(main.logger, level="INFO") as logs:
+			asyncio.run(run())
 		return member.assigned, events, "\n".join(logs.output)
 
 	def test_new_member_gets_pre_member_role_after_registration(self) -> None:
@@ -162,27 +168,58 @@ class OnMemberJoinTest(unittest.TestCase):
 				self.assertEqual([a["changes"][0]["added"] for a in self.audits], [[added]])
 				self.assertIn(f"Failed to assign member role {failing} to {MEMBER_ID}", output)
 
-	def test_roles_are_assigned_after_running_reconcile(self) -> None:
-		"""reconcile の途中で参加したら終わるまで待ち、その間に付いたロールは記録しない。"""
+	def _join_during_reconcile(self, held_seconds: float, timeout: float):
+		"""reconcile がロックを held_seconds だけ持つ間に参加させ、(付けたロール, 記録, 付け終わったときに reconcile が続いているか) を返す。
+
+		待っている間に、本会員になり、MEMBER_ROLE_ID が付いた場合を再現する。
+		"""
 		events: list[str] = []
 		member = _FakeMember(events, (), ())
 		latest = _FakeMember(events, (), (MEMBER_ROLE_ID,))
 		member.guild.fetch_member = mock.AsyncMock(return_value=latest)
-		record = mock.AsyncMock()
+		record = mock.Mock()
 		lock = asyncio.Lock()  # 待ちが起きたロックは、ほかのテストのイベントループでは使えない
+		state = {"type": "pre_member"}
 
-		async def run() -> None:
+		async def reconcile() -> None:
 			async with lock:
-				task = asyncio.create_task(main._assign_roles(member, f"{MEMBER_ROLE_ID},{MEMBER_ROLE_ID_2}", "member"))
 				await asyncio.sleep(0.01)
-				self.assertEqual(events, [])
-			await task
+				state["type"] = "member"
+				await asyncio.sleep(held_seconds)
 
-		with mock.patch.multiple(main, record_role_changes=record, ROLE_CHANGE_LOCK=lock):
-			asyncio.run(run())
+		async def run() -> bool:
+			running = asyncio.create_task(reconcile())
+			await asyncio.sleep(0)
+			await main.on_member_join(member)
+			still_running = not running.done()
+			await running
+			return still_running
 
-		self.assertEqual(latest.assigned, [MEMBER_ROLE_ID, MEMBER_ROLE_ID_2])
-		self.assertEqual(record.await_args.args[1][0]["added"], [MEMBER_ROLE_ID_2])
+		async def register(discord_id: int) -> str:
+			return state["type"]
+
+		with mock.patch.multiple(
+			main, DISCORD_GUILD_ID=GUILD_ID, PRE_MEMBER_ROLE_ID=PRE_ROLE_ID, MEMBER_ROLE_IDS=f"{MEMBER_ROLE_ID},{MEMBER_ROLE_ID_2}",
+			record_role_changes=record, ROLE_CHANGE_LOCK=lock, JOIN_LOCK_TIMEOUT_SECONDS=timeout, _register_pre_member=register,
+		):
+			still_running = asyncio.run(run())
+		self.assertFalse(lock.locked())
+		return latest.assigned, record, still_running
+
+	def test_join_waits_for_running_reconcile(self) -> None:
+		"""種別は待った後に確認し、待っている間に付いたロールは記録しない。"""
+		assigned, record, still_running = self._join_during_reconcile(held_seconds=0.02, timeout=5.0)
+
+		self.assertFalse(still_running)
+		self.assertEqual(assigned, [MEMBER_ROLE_ID, MEMBER_ROLE_ID_2])
+		self.assertEqual(record.call_args.args[1][0]["added"], [MEMBER_ROLE_ID_2])
+
+	def test_join_does_not_wait_for_long_reconcile(self) -> None:
+		assigned, record, still_running = self._join_during_reconcile(held_seconds=0.5, timeout=0.05)
+
+		self.assertTrue(still_running)
+		self.assertEqual(assigned, [MEMBER_ROLE_ID, MEMBER_ROLE_ID_2])
+		self.assertEqual(record.call_args.args[1][0]["added"], [MEMBER_ROLE_ID_2])
 
 	def test_nothing_is_recorded_when_roles_already_exist(self) -> None:
 		self._join(_registered("pre_member"), current_role_ids=(PRE_ROLE_ID,))

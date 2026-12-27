@@ -29,27 +29,28 @@ RETRY_DELAYS_SECONDS = (5.0, 30.0, 120.0)
 # 重なると、1 回の変更を両方が自分の変更として記録するため
 ROLE_CHANGE_LOCK = asyncio.Lock()
 
-# 実行中の送り直し。参照を持たないと、終わる前に破棄されることがある
-_retry_tasks: set[asyncio.Task] = set()
+# 実行中の送信。参照を持たないと、終わる前に破棄されることがある
+_send_tasks: set[asyncio.Task] = set()
 
 
-async def record_role_changes(operation: str, changes: list[dict], request_id: str | None = None) -> None:
+def record_role_changes(operation: str, changes: list[dict], request_id: str | None = None) -> None:
 	"""実際に付け外ししたロールを記録する。失敗してもログに残すだけで、例外は出さない。
 
-	送り直しは裏で行い、呼び出し元（push の応答など）を待たせない。
+	送信はすべて裏で行い、呼び出し元（push の応答など）を待たせない。
 	request_id を省略すると新しい値を作る。
 	changes は {"discord_id": str, "added": [ロール ID], "removed": [ロール ID]} の一覧。
 	"""
 	if not changes:
 		return
 	body = {"operation": operation, "request_id": request_id or str(uuid.uuid4()), "changes": changes}
-	if not await _send(body, will_retry=bool(RETRY_DELAYS_SECONDS)):
-		task = asyncio.create_task(_resend(body))
-		_retry_tasks.add(task)
-		task.add_done_callback(_retry_tasks.discard)
+	task = asyncio.create_task(_send_with_retries(body))
+	_send_tasks.add(task)
+	task.add_done_callback(_send_tasks.discard)
 
 
-async def _resend(body: dict) -> None:
+async def _send_with_retries(body: dict) -> None:
+	if await _send(body, will_retry=bool(RETRY_DELAYS_SECONDS)):
+		return
 	for i, delay in enumerate(RETRY_DELAYS_SECONDS, start=1):
 		await asyncio.sleep(delay)
 		if await _send(body, will_retry=i < len(RETRY_DELAYS_SECONDS)):

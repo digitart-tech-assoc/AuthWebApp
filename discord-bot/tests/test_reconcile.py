@@ -15,7 +15,7 @@ from unittest import mock
 
 import httpx
 
-from app.services import reconcile
+from app.services import reconcile, role_audit
 
 GUILD_ID = "guild"
 MEMBER_ROLE = "role-member"
@@ -40,16 +40,20 @@ CURRENT_ROLES = {
 def _run(
 	sub_user_role_ids: str, current_roles: dict | None = CURRENT_ROLES, audits: list | None = None,
 	failing: tuple[str, ...] = (), audit_status: int = 200, rate_limits: list[dict] | None = None, concurrency: int = 1,
+	audit_gate: list[int] | None = None,
 ) -> tuple[dict, list[tuple[str, str, str]]]:
 	"""Backend と Discord を MockTransport で置き換えて run_reconcile を実行し、(結果, ロール操作の一覧) を返す。
 
 	current_roles が None なら現在のロールの取得に失敗させる。failing のユーザーのロール操作は 403 にする。
 	監査ログとして送った内容は audits に入れる。rate_limits は、現在のロールの取得に先に返す 429 の本文。
 	concurrency を増やすと同時に実行し、最初の結果を返す。付け外しは次の取得に反映する。
+	audit_gate を渡すと、run_reconcile が終わるまで記録の API に応答させず、終わった時点で応答済みの件数を入れる。
 	"""
 	rate_limits = list(rate_limits or [])
 	state = {u: list(r) for u, r in (current_roles or {}).items()}
 	operations: list[tuple[str, str, str]] = []
+	finished = asyncio.Event()
+	responded: list[int] = []
 
 	async def handler(request: httpx.Request) -> httpx.Response:
 		await asyncio.sleep(0)  # 同時に実行したときに、処理が交互に進むようにする
@@ -58,6 +62,9 @@ def _run(
 		if request.url.path == "/api/v1/members/internal/role-audit-logs":
 			if audits is not None:
 				audits.append(json.loads(request.content))
+			if audit_gate is not None:
+				await finished.wait()
+			responded.append(audit_status)
 			return httpx.Response(audit_status)
 		if request.url.path == f"/api/v10/guilds/{GUILD_ID}/members":
 			if current_roles is None:
@@ -92,9 +99,15 @@ def _run(
 		ROLE_CHANGE_LOCK=asyncio.Lock(),  # 待ちが起きたロックは、ほかのテストのイベントループでは使えない
 	), mock.patch.object(
 		reconcile.httpx, "AsyncClient", lambda **kwargs: real_client(transport=transport, **kwargs)
-	):
+	), mock.patch.object(role_audit, "RETRY_DELAYS_SECONDS", ()):
 		async def run() -> list[dict]:
-			return await asyncio.gather(*(reconcile.run_reconcile("req-push") for _ in range(concurrency)))
+			async with asyncio.timeout(5):
+				results = await asyncio.gather(*(reconcile.run_reconcile("req-push") for _ in range(concurrency)))
+			if audit_gate is not None:
+				audit_gate.append(len(responded))
+			finished.set()
+			await asyncio.gather(*role_audit._send_tasks)
+			return results
 
 		result = asyncio.run(run())[0]
 
@@ -204,6 +217,16 @@ class RunReconcileAuditTest(unittest.TestCase):
 
 		self.assertTrue(result["ok"])
 		self.assertIn(("PUT", "user-pre", PRE_ROLE), operations)
+
+	def test_result_does_not_wait_for_recording(self):
+		# push が Bot を待つのは 10 秒まで。記録が遅いだけで、同期の失敗として扱われないようにする
+		audits: list[dict] = []
+		responded: list[int] = []
+		result, _ = _run(SUB_ROLE, audits=audits, audit_gate=responded)
+
+		self.assertTrue(result["ok"])
+		self.assertEqual(responded, [0])
+		self.assertEqual(len(audits), 1)
 
 	def test_all_targets_are_sent_without_recording_when_current_roles_are_unknown(self):
 		audits: list[dict] = []

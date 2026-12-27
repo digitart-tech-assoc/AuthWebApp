@@ -30,17 +30,17 @@ class RecordRoleChangesTest(unittest.TestCase):
 			return httpx.Response(response)
 
 		async def run() -> None:
-			await role_audit.record_role_changes(role_audit.OP_RECONCILE, CHANGES, request_id)
-			# 呼び出し元を待たせないよう、送り直しは裏で行う
-			self.assertEqual(len(sent), 1)
-			await asyncio.gather(*role_audit._retry_tasks)
+			# 呼び出し元を待たせないよう、送信はすべて裏で行う
+			role_audit.record_role_changes(role_audit.OP_RECONCILE, CHANGES, request_id)
+			self.assertEqual(sent, [])
+			await asyncio.gather(*role_audit._send_tasks)
 
 		real_client = httpx.AsyncClient
 		with mock.patch.object(role_audit, "RETRY_DELAYS_SECONDS", (0.0, 0.0, 0.0)), mock.patch.object(
 			role_audit.httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(handle), **kw),
 		):
 			asyncio.run(run())
-		self.assertEqual(role_audit._retry_tasks, set())
+		self.assertEqual(role_audit._send_tasks, set())
 		return sent
 
 	def test_retries_with_same_request_id(self) -> None:
