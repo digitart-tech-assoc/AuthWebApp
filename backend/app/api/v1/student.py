@@ -26,7 +26,13 @@ from app.core.config import (
 	MembershipType,
 )
 from app.core.errors import log_exception_without_message
-from app.core.exceptions import OTPTooManyAttemptsError, OTPVerificationBusyError, RegistrationNotEligibleError
+from app.core.exceptions import (
+	OTPTooManyAttemptsError,
+	OTPVerificationBusyError,
+	RegistrationNotEligibleError,
+	StudentEmailNotVerifiedError,
+)
+from app.core.grade import MAX_GRADE, max_grade
 from app.core.membership_roles import membership_role_ids
 from app.core.rate_limit import SlidingWindowRateLimiter, enforce_rate_limit
 from app.db.audit_repository import (
@@ -103,6 +109,10 @@ class StudentProfileRequest(BaseModel):
 	department: str = Field(..., min_length=1, max_length=100)
 	gender: str | None = None
 	phone: str = Field(..., pattern=r"^\d{10,11}$", description="電話番号 (10-11 digits)")
+	# 省略すると、新規入会のときと学生番号が変わるときだけ学生番号から計算し、それ以外は今の学年を保つ（#350）。
+	# null を送ると空欄にする。課程の範囲は create_student_profile で確認する（モデル全体の検証でエラーにすると、
+	# 422 の応答に氏名や電話番号を含むリクエスト全体が入るため）
+	grade: int | None = Field(None, ge=1, le=MAX_GRADE)
 
 
 class StudentProfileResponse(BaseModel):
@@ -110,6 +120,7 @@ class StudentProfileResponse(BaseModel):
 	student_number: str
 	name: str
 	email_aoyama: str
+	grade: int | None
 	message: str
 
 
@@ -121,6 +132,7 @@ class StudentProfileGetResponse(BaseModel):
 	gender: str | None
 	phone: str
 	email_aoyama: str
+	grade: int | None
 
 
 # ============================================================================
@@ -393,6 +405,9 @@ async def create_student_profile(
 	if not discord_id:
 		raise HTTPException(status_code=401, detail="Discord account not linked")
 
+	if req.grade is not None and req.grade > max_grade(req.student_number):
+		raise HTTPException(status_code=422, detail="選べる学年の範囲を外れています")
+
 	logger.info("create_student_profile called: user=%s", principal.get("sub"))
 	# 新規入会者は入会資格と OTP 検証済みであることを確認する
 	# （既に会員向け機能を利用できる場合はプロフィール更新とみなしスキップ。サブアカウントは保存時に拒否する。#341）
@@ -402,7 +417,7 @@ async def create_student_profile(
 		await _ensure_registration_eligible(discord_id)
 		verified_otp = await asyncio.to_thread(student_repository.get_latest_verified_otp, discord_id)
 		if verified_otp is None or not verified_otp["verified"]:
-			raise HTTPException(status_code=400, detail="OTP verification required")
+			raise HTTPException(status_code=400, detail=student_repository.OTP_NOT_VERIFIED)
 
 	email_aoyama = _generate_student_email(req.student_number)
 
@@ -411,9 +426,10 @@ async def create_student_profile(
 	pre_member_role_id = next(iter(configured_role_ids[MembershipType.PRE_MEMBER]), None)
 	sub_user_role_ids = list(configured_role_ids[MembershipType.SUB_USER])
 
-	# 資格確認後に失効・削除された場合に備え、本会員化と同一トランザクションで再検証する
+	# 資格確認後に失効・削除された場合に備え、本会員化と同一トランザクションで再検証する。
+	# OTP の宛先と学生番号（email_aoyama）の一致も、同じトランザクションで確認する（#360）
 	try:
-		profile_id, promoted = await asyncio.to_thread(
+		profile_id, promoted, grade = await asyncio.to_thread(
 			student_repository.upsert_student_profile_and_promote,
 			profile_id=f"prof_{uuid.uuid4().hex[:12]}",
 			discord_id=discord_id,
@@ -429,10 +445,15 @@ async def create_student_profile(
 			audit=audit,
 			pre_member_role_id=pre_member_role_id,
 			sub_user_role_ids=sub_user_role_ids,
+			grade=req.grade,
+			grade_specified="grade" in req.model_fields_set,
 		)
 	except RegistrationNotEligibleError as e:
 		# 自前の例外で、文言は固定（student_repository で定めた、入会資格の不足・サブアカウントの拒否理由）
 		raise HTTPException(status_code=403, detail=str(e))
+	except StudentEmailNotVerifiedError as e:
+		# 自前の例外で、文言は固定（メールアドレス・学生番号は含めない）
+		raise HTTPException(status_code=400, detail=str(e))
 
 	# DB commit 直後に Discord 側の会員ロールを当該学生に直接付与する。
 	# 本会員化しなかった場合（登録済みの会員のプロフィール更新）は付与しない（obog に member ロールを付けない, #251）
@@ -455,6 +476,7 @@ async def create_student_profile(
 		student_number=req.student_number,
 		name=req.name,
 		email_aoyama=email_aoyama,
+		grade=grade,
 		message="登録完了。本会員として登録されました",
 	)
 
@@ -480,4 +502,5 @@ async def get_student_profile(
 		gender=profile["gender"],
 		phone=profile["phone"],
 		email_aoyama=profile["email_aoyama"],
+		grade=profile["grade"],
 	)

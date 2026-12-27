@@ -6,6 +6,7 @@ import StudentNumberInput from "@/components/forms/StudentNumberInput";
 import NameInput from "@/components/forms/NameInput";
 import FuriganaInput from "@/components/forms/FuriganaInput";
 import DepartmentSelect from "@/components/forms/DepartmentSelect";
+import GradeSelect from "@/components/forms/GradeSelect";
 import GenderSelect from "@/components/forms/GenderSelect";
 import PhoneInput, { normalizePhoneNumber } from "@/components/forms/PhoneInput";
 import { alertError, alertVerified, btnPrimary, btnSecondary, formActions } from "@/components/site/siteStyles";
@@ -17,13 +18,16 @@ interface Props {
   // Accept partial so caller doesn't need to include backend-only fields like `email_aoyama`.
   initialData?: Partial<StudentProfile> | null;
   hasExistingProfile?: boolean;
-  onSubmit: (data: StudentProfile) => Promise<void> | void;
+  /** 保存後の学年を返すと、学年の欄に反映する */
+  onSubmit: (data: StudentProfile) => Promise<{ grade: number | null } | void> | void;
+  /** 学年の欄を出すか。本入会フォームでは出さず、学生番号から自動で設定する（#350） */
+  showGrade?: boolean;
   onBack?: () => void;
   submitLabel?: string;
   beforeActions?: ReactNode;
 }
 
-export default function StudentProfileForm({ initialData, onSubmit, onBack, submitLabel = "保存", beforeActions }: Props) {
+export default function StudentProfileForm({ initialData, onSubmit, onBack, submitLabel = "保存", beforeActions, showGrade = false }: Props) {
   const [formData, setFormData] = useState<StudentProfile>({
     student_number: initialData?.student_number ?? "",
     name: initialData?.name ?? "",
@@ -34,6 +38,13 @@ export default function StudentProfileForm({ initialData, onSubmit, onBack, subm
     // email_aoyama is populated by OTP send response; default to empty string here.
     email_aoyama: initialData?.email_aoyama ?? "",
   });
+  // 学年は選び直したときだけ送る。undefined は選び直していない状態
+  const [savedProfile, setSavedProfile] = useState({
+    student_number: initialData?.student_number ?? "",
+    grade: initialData?.grade ?? null,
+  });
+  const [selectedGrade, setSelectedGrade] = useState<number | null | undefined>(undefined);
+  const numberChanged = formData.student_number.toUpperCase() !== savedProfile.student_number.toUpperCase();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
@@ -84,7 +95,13 @@ export default function StudentProfileForm({ initialData, onSubmit, onBack, subm
     try {
       setLoading(true);
       setMessage(null);
-      await onSubmit(normalizedFormData);
+      const saved = await onSubmit(
+        selectedGrade === undefined ? normalizedFormData : { ...normalizedFormData, grade: selectedGrade },
+      );
+      if (saved) {
+        setSavedProfile({ student_number: normalizedFormData.student_number, grade: saved.grade });
+        setSelectedGrade(undefined);
+      }
       setMessage({ kind: "success", text: "保存しました" });
     } catch (err) {
       setMessage({ kind: "error", text: displayMessage(err, "保存に失敗しました。時間をおいて再度お試しください。") });
@@ -115,6 +132,8 @@ export default function StudentProfileForm({ initialData, onSubmit, onBack, subm
             newData.department = autoDepts.length === 1 ? autoDepts[0] : newData.department;
           }
           setFormData(newData);
+          // 課程が変わると選べる学年も変わるため、選び直してもらう
+          setSelectedGrade(undefined);
         }}
         error={errors.student_number}
       />
@@ -130,6 +149,16 @@ export default function StudentProfileForm({ initialData, onSubmit, onBack, subm
         options={getDepartmentsFromStudentId(formData.student_number) || undefined}
         error={errors.department}
       />
+
+      {showGrade && (
+        <GradeSelect
+          value={selectedGrade !== undefined ? selectedGrade : numberChanged ? "auto" : savedProfile.grade}
+          onChange={setSelectedGrade}
+          studentNumber={formData.student_number}
+          // 保存が終わると選択を保存後の学年に戻すため、保存中は選び直せないようにする
+          disabled={loading}
+        />
+      )}
 
       <div className="grid items-start gap-5.5 sm:grid-cols-2">
         <GenderSelect value={formData.gender} onChange={(v) => setFormData({ ...formData, gender: v })} />

@@ -102,6 +102,7 @@ def _eligible(db):
 	db.add_membership(USER, "pre_member", "S")
 	db.assign(PRE, USER)
 	db.paid_invitations.add(USER)
+	db.otp_records[USER] = (True, "aa234567@aoyama.ac.jp")
 
 
 def _state(db):
@@ -210,7 +211,7 @@ def test_member_add_takes_lock_before_checks(db, held):
 def test_promotion_takes_lock_before_row_locks(db):
 	_eligible(db)
 
-	assert _promote() == ("prof_test", True)
+	assert _promote() == ("prof_test", True, None)
 
 	assert db.executed[0] == LOCK_SQL
 	assert "FOR UPDATE" in db.executed[1]
@@ -220,7 +221,7 @@ def test_promotion_takes_lock_before_row_locks(db):
 def test_profile_update_takes_no_lock(db):
 	db.add_membership(USER, "obog")
 
-	assert _promote(require_eligibility=False) == ("prof_test", False)
+	assert _promote(require_eligibility=False) == ("prof_test", False, None)
 
 	assert db.advisory_locks == []
 
@@ -383,7 +384,7 @@ def test_promotion_allows_obog_row(db):
 	_eligible(db)
 	db.add_membership(USER, "obog")
 
-	assert _promote() == ("prof_test", True)
+	assert _promote() == ("prof_test", True, None)
 
 	assert db.membership_types_of(USER) == {"member", "obog"}
 
