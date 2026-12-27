@@ -247,6 +247,26 @@ async def test_discord_changes_only_the_difference(monkeypatch, caplog, roles, f
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("department", "calls"), [
+	# 付けるロールがまだ Discord にない間は、古いロールも外さない
+	pytest.param("見本学部 A学科", [], id="desired role is a draft"),
+	# 仮 ID のロールは、ほかのロールの付け外しに影響しない
+	pytest.param("別学部 C学科", [("add", "103"), ("remove", "102")], id="other role is a draft"),
+])
+async def test_discord_waits_for_push_of_draft_role(monkeypatch, department, calls):
+	discord = _Discord(["102"])
+	_patch_discord(monkeypatch, discord)
+	other = RolePlan(frozenset({"201", "202"}), frozenset({"201"}))
+
+	await sync.apply_role_plans(
+		"g", "t", "1", [_plan(department, [("draft-1", "見本A"), *CATEGORY_ROLES[1:]]), other], TEST_AUDIT,
+	)
+
+	# 別の種類のロールは、そのまま反映する
+	assert sorted(discord.calls) == sorted([*calls, ("add", "201")])
+
+
+@pytest.mark.asyncio
 async def test_no_discord_request_without_plans(monkeypatch):
 	_patch_discord(monkeypatch, _Discord(RuntimeError))
 	await sync.apply_role_plans("g", "t", "1", (), TEST_AUDIT)
