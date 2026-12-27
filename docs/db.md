@@ -215,7 +215,7 @@ CREATE INDEX idx_user_memberships_owner_discord_id ON user_memberships (owner_di
 `owner_discord_id` は、サブアカウント側の `sub_user` の行にだけ入れます。1 つの本アカウントに複数のサブアカウントを紐づけられます。手作業で sub垢 を付けた人は `NULL` です（本アカウントが分からないため）。
 
 ### `sub_account_invites`
-サブアカウントの招待リンク（Alembic `0011_sub_account_invites`、#339）。リンクのトークンそのものは保存せず、ハッシュだけを保存します。
+サブアカウントの招待リンク（Alembic `0012_sub_account_invites`、#339）。リンクのトークンそのものは保存せず、ハッシュだけを保存します。
 
 ```sql
 CREATE TABLE sub_account_invites (
