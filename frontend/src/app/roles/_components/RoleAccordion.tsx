@@ -646,6 +646,7 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
               onPermissions={!isSelectMode ? openRolePermissions : undefined}
               onDelete={!isSelectMode ? deleteRole : undefined}
               onMembers={!isSelectMode ? openMemberModalReadOnly : undefined}
+              membersReadOnly
               onEdit={!isSelectMode ? openEditRoleModal : undefined}
             />
           )}
