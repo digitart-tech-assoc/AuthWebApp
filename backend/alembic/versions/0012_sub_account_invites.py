@@ -1,7 +1,7 @@
 """add owner_discord_id and sub_account_invites
 
-Revision ID: 0011_sub_account_invites
-Revises: 0010_consolidate_schema
+Revision ID: 0012_sub_account_invites
+Revises: 0011_student_grade
 Create Date: 2026-12-25
 
 サブアカウントと本アカウントの対応（user_memberships.owner_discord_id）と、招待リンクの状態を保存する（#340）。
@@ -12,8 +12,8 @@ from __future__ import annotations
 from alembic import op
 
 
-revision = "0011_sub_account_invites"
-down_revision = "0010_consolidate_schema"
+revision = "0012_sub_account_invites"
+down_revision = "0011_student_grade"
 branch_labels = None
 depends_on = None
 

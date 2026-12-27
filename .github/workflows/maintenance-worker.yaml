@@ -33,10 +33,10 @@ jobs:
       WRANGLER_SEND_METRICS: "false"
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
 
@@ -45,4 +45,5 @@ jobs:
 
       # Cloudflare へは送信しないため、認証情報は不要
       - name: Validate Wrangler config and bundle
-        run: npx --yes wrangler@4 deploy --dry-run
+        # バージョンを変えるときは maintenance-worker/README.md も直す（Dependabot では更新されない）
+        run: npx --yes wrangler@4.177.0 deploy --dry-run
