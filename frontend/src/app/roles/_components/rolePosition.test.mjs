@@ -39,16 +39,18 @@ test("並び替えた順に position を振り直し、出ていないロール�
 });
 
 // Discord で削除されたロール（old）が、Bot の最上位ロールより上に残っている並び
-test("Discord にないロールの場所を使って、Bot の最上位ロールより上へ並び替えられない", () => {
+test("並び替えると、Bot の最上位ロール以上のロールが常に一番上になる", () => {
   const roles = [role("old", 5, null), role("1", 4, null, true), role("bot", 3, null, true), role("5", 2, null), role("6", 1, null)];
-  // 6 は、動かせる中で一番上（Bot の直下）に入る
-  assert.deepEqual(ids(reorderRoles(roles, ["6", "old", "1", "bot", "5"])), ["old", "1", "bot", "6", "5"]);
-  // すでに一番上なら変わらない
-  assert.equal(reorderRoles(roles, ["5", "old", "1", "bot", "6"]), null);
-  // old を下げたとき、入れ替わりで 5 が上がることもない（同じカテゴリの一覧だけを並び替えた場合）
+  assert.deepEqual(ids(reorderRoles(roles, ["6", "old", "1", "bot", "5"])), ["1", "bot", "6", "old", "5"]);
+  assert.deepEqual(ids(reorderRoles(roles, ["5", "old", "1", "bot", "6"])), ["1", "bot", "5", "old", "6"]);
+  // 同じカテゴリの一覧だけを並び替えた場合
   assert.deepEqual(ids(reorderRoles(roles, ["5", "old"])), ["1", "bot", "5", "old", "6"]);
-  // old 自体は下げられる
-  assert.deepEqual(ids(reorderRoles(roles, ["1", "bot", "5", "old", "6"])), ["1", "bot", "5", "old", "6"]);
+});
+
+// Discord で Bot より上へ動かしたロール（7）が、DB では一般のロールより下に残っている並び
+test("DB の並びが Discord とずれていても、動かせるロールは指定した順に並び替えられる", () => {
+  const roles = [role("bot", 5, null, true), role("1", 4, "c1"), role("2", 3, "c1"), role("7", 2, "c1", true), role("5", 1, null)];
+  assert.deepEqual(ids(reorderRoles(roles, ["bot", "5", "1", "2", "7"])), ["bot", "7", "5", "1", "2"]);
 });
 
 test("Bot が動かせないロール同士の順序は変えない", () => {

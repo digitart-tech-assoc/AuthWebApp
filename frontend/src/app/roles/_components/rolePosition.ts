@@ -51,8 +51,9 @@ export function calcNewRoleInsertionIndex(
  * 並び替えた後の全ロール（position は上から振り直す）を返す。順序が変わらなければ null を返す。
  * roles は上からの順、orderedIds は画面に出ているロールの新しい順（検索中やカテゴリ内では一部だけ）。
  *
- * Bot の最上位ロール以上のロール（is_locked）より上へは移せない。上に、Discord で削除されたロールが残っていて
- * その場所に入りそうなときは、一番下の is_locked のロールのすぐ下に置く（Discord に並び替え全体を拒否されるため）
+ * Bot の最上位ロール以上のロール（is_locked）は、順序を保ったまま一番上にまとめる。Discord では必ず上にあり、
+ * ほかのロールをその上へ動かそうとすると、並び替え全体を Discord に拒否されるため。
+ * Discord で直接動かしたロールや削除されたロールが残り、DB の並びが Discord とずれているときに、違いが出る
  */
 export function reorderRoles<T extends Pick<Role, "role_id" | "position" | "is_locked">>(
   roles: readonly T[],
@@ -64,21 +65,7 @@ export function reorderRoles<T extends Pick<Role, "role_id" | "position" | "is_l
   if (group.length !== orderedIds.length) return null;
   let pointer = 0;
   const moved = roles.map((r) => (targetIds.has(r.role_id) ? group[pointer++] : r));
-
-  // Bot が動かせないロール同士の順序は保つ
-  const locked = roles.filter((r) => r.is_locked);
-  let lockedPointer = 0;
-  const next = moved.map((r) => (r.is_locked ? locked[lockedPointer++] : r));
-
-  // もともと上にあったロール以外は、一番下の is_locked のロールより上に入れない
-  const alreadyAbove = new Set(roles.slice(0, roles.findLastIndex((r) => r.is_locked) + 1));
-  const boundary = next.findLastIndex((r) => r.is_locked) + 1;
-  const upper = next.slice(0, boundary);
-  const result = [
-    ...upper.filter((r) => alreadyAbove.has(r)),
-    ...upper.filter((r) => !alreadyAbove.has(r)),
-    ...next.slice(boundary),
-  ];
+  const result = [...roles.filter((r) => r.is_locked), ...moved.filter((r) => !r.is_locked)];
   if (result.every((r, i) => r === roles[i])) return null;
   return result.map((r, i) => ({ ...r, position: result.length - i }));
 }
