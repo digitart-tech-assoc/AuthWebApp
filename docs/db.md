@@ -283,7 +283,8 @@ CREATE TABLE student_profiles (
   otp_verified_at TIMESTAMPTZ,
   profile_submitted_at TIMESTAMPTZ,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  grade SMALLINT CHECK (grade BETWEEN 1 AND 4)   -- 学年。NULL は未設定（#350）
 );
 
 CREATE INDEX idx_student_profiles_student_number ON student_profiles (student_number);
@@ -291,6 +292,7 @@ CREATE INDEX idx_student_profiles_created_at ON student_profiles (created_at);
 ```
 
 * `email_verified` / `email_verified_at`: `email_aoyama` の所有を OTP で確認したかどうかと、その日時。登録済みの会員がメールアドレスの変わる更新をすると、`FALSE` / `NULL` に戻す（[student.md](api/v1/student.md)）。#360 より前に保存された行は、確認していなくても `TRUE` の場合がある。
+* `grade`: 課程の中での学年（修士 1 年も `1`）。課程は `student_number` の先頭の文字で区別する。学生番号からの計算と上書きの条件は [student.md](api/v1/student.md) を参照。毎年 4 月の進級では変わらない（#353 で扱う）。
 
 ### `join_requests`
 入学見込み生や外部からの問い合わせ・仮入会リクエスト情報。
