@@ -21,7 +21,7 @@ import SortableCategoryItem from "./SortableCategoryItem";
 import RoleDiffModal from "./RoleDiffModal";
 import { useRoleModals } from "./useRoleModals";
 import { calculateDifferences, buildManifestPatchPayload } from "./roleDiff";
-import { calcNewRoleInsertionIndex } from "./rolePosition";
+import { calcNewRoleInsertionIndex, reorderRoles } from "./rolePosition";
 import { pushErrorMessage, readSaveErrorCause, saveErrorMessage } from "./saveError";
 import {
   fetchRoleMembers,
@@ -321,18 +321,9 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
 
   // ===== Reorder =====
   function reorderGroup(orderedRoleIds: string[]) {
-    const targetIds = new Set(orderedRoleIds);
-    const roleMap = new Map(allRoles.map((r) => [r.role_id, r]));
-    const reorderedGroup = orderedRoleIds.map((id) => roleMap.get(id)).filter((r): r is Role => Boolean(r));
-    if (reorderedGroup.length !== orderedRoleIds.length) return;
-    let pointer = 0;
-    const reordered = allRoles.map((r) => {
-      if (!targetIds.has(r.role_id)) return r;
-      return reorderedGroup[pointer++];
-    });
-    const total = reordered.length;
-    const withPos = reordered.map((r, i) => ({ ...r, position: total - i }));
-    setAllRoles(withPos);
+    const reordered = reorderRoles(allRoles, orderedRoleIds);
+    if (!reordered) return;
+    setAllRoles(reordered);
     setHasUnsaved(true);
     setSaveState("idle");
   }
