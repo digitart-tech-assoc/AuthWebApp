@@ -31,6 +31,8 @@ type RoleListProps = {
   onPermissions?: (role: Role) => void;
   onDelete?: (roleId: string) => void;
   onMembers?: (role: Role) => void;
+  /** onMembers で開く画面が閲覧専用か。閲覧だけなら、Bot が操作できないロールでも開ける */
+  membersReadOnly?: boolean;
   onEdit?: (role: Role) => void;
 };
 
@@ -48,6 +50,7 @@ type SortableRoleRowProps = {
   onPermissions?: () => void;
   onDelete?: () => void;
   onMembers?: () => void;
+  membersReadOnly: boolean;
   onEdit?: () => void;
 };
 
@@ -62,6 +65,7 @@ function SortableRoleRow({
   onPermissions,
   onDelete,
   onMembers,
+  membersReadOnly,
   onEdit,
 }: SortableRoleRowProps) {
   const {
@@ -133,13 +137,13 @@ function SortableRoleRow({
 
       {/* Col 3: action buttons */}
       <div className="ml-auto flex min-h-11 shrink-0 items-center justify-end gap-2">
-        {onMembers && !onToggle && isEditable && (
+        {onMembers && !onToggle && (membersReadOnly || isEditable) && (
           <button
             type="button"
             className={btnCompact}
             onClick={onMembers}
-            aria-label={`${role.name} のメンバー編集`}
-            title="メンバーを編集"
+            aria-label={membersReadOnly ? `${role.name} のメンバー一覧` : `${role.name} のメンバー編集`}
+            title={membersReadOnly ? "メンバーを見る" : "メンバーを編集"}
           >
             メンバー
           </button>
@@ -193,6 +197,7 @@ export default function RoleList({
   onPermissions,
   onDelete,
   onMembers,
+  membersReadOnly = false,
   onEdit,
 }: RoleListProps) {
   const sensors = useSensors(
@@ -261,6 +266,7 @@ export default function RoleList({
                 onMembers={
                   onMembers ? () => onMembers(role) : undefined
                 }
+                membersReadOnly={membersReadOnly}
                 onEdit={
                   onEdit ? () => onEdit(role) : undefined
                 }
