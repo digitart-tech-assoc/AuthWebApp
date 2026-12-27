@@ -2,7 +2,7 @@
 
 - 作り直したロールの ID で DB を更新し、同じ push で並び替え・割り当ての対象にする
 - 続けて push しても、作成・削除を繰り返さない
-- 会員種別のロール（環境変数で ID を指定するもの）は作り直さず、errors に入れる
+- 会員種別のロール（環境変数で ID を指定するもの）は作り直さず、errors に入れ、種別を missing_membership_types で返す（#377）
 """
 from __future__ import annotations
 
@@ -129,6 +129,8 @@ async def test_recreated_role_is_restored_in_one_push(db, discord):
 	assert discord.member_roles["500"] == {"900"}
 	# 新規ロールではないため、作成の通知はしない
 	assert notify.await_args.args[0] == []
+	# 会員種別ではないロールは、消えていても対象にしない（#377）
+	assert result["missing_membership_types"] == []
 
 
 @pytest.mark.asyncio
@@ -165,9 +167,11 @@ async def test_new_draft_role_is_still_notified(db, discord):
 	assert notify.await_args.args[0] == [draft_id]
 
 
-@pytest.mark.parametrize("role_id", list(MEMBERSHIP_ENV.values()))
+@pytest.mark.parametrize(("role_id", "membership_type"), [
+	("61", "admin"), ("62", "member"), ("63", "obog"), ("64", "sub_user"), ("65", "pre_member"),
+])
 @pytest.mark.asyncio
-async def test_missing_membership_role_is_not_recreated(db, discord, role_id):
+async def test_missing_membership_role_is_not_recreated(db, discord, role_id, membership_type):
 	del db.roles["11"]
 	db.assignments.clear()
 	db.add_role(role_id, "membership-role", position=3)
@@ -178,8 +182,33 @@ async def test_missing_membership_role_is_not_recreated(db, discord, role_id):
 
 		assert result["ok"] is False
 		assert result["errors"] == [f"Failed to create role {role_id} ({roles_api.PUSH_ERROR_MEMBERSHIP_ROLE_MISSING})"]
+		assert result["missing_membership_types"] == [membership_type]
 
 	assert discord.created == []
 	assert discord.deleted == []
 	assert role_id in db.roles
 	assert db.assignments == {(role_id, "500")}
+
+
+@pytest.mark.asyncio
+async def test_missing_membership_types_are_listed_once_per_type(db, discord, monkeypatch):
+	# 1 つの種別に複数のロールを設定できるため、種別は重複させない（#377）
+	monkeypatch.setenv("MEMBER_ROLE_IDS", "62,66")
+	for role_id in ("62", "66", "65"):
+		db.add_role(role_id, "membership-role", position=3)
+
+	result, _ = await _push(db, discord)
+
+	assert len(result["errors"]) == 3
+	assert result["missing_membership_types"] == ["member", "pre_member"]
+
+
+@pytest.mark.asyncio
+async def test_membership_role_in_discord_is_not_reported_as_missing(db, discord):
+	db.add_role("62", "membership-role", position=3)
+	discord.add_role("62", 3, name="membership-role")
+
+	result, _ = await _push(db, discord)
+
+	assert result["ok"] is True
+	assert result["missing_membership_types"] == []
