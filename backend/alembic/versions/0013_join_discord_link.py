@@ -1,7 +1,7 @@
 """link join_requests to a Discord account
 
-Revision ID: 0011_join_discord_link
-Revises: 0010_consolidate_schema
+Revision ID: 0013_join_discord_link
+Revises: 0012_sub_account_invites
 Create Date: 2026-12-25
 
 仮入会の申請に、「Discord で参加」で認可した Discord アカウントを結び付ける（#347）。
@@ -12,8 +12,8 @@ from __future__ import annotations
 from alembic import op
 
 
-revision = "0011_join_discord_link"
-down_revision = "0010_consolidate_schema"
+revision = "0013_join_discord_link"
+down_revision = "0012_sub_account_invites"
 branch_labels = None
 depends_on = None
 
