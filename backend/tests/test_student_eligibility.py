@@ -4,7 +4,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.api.v1 import student as student_api
-from app.core.exceptions import RegistrationNotEligibleError
+from app.core.exceptions import RegistrationNotEligibleError, StudentEmailNotVerifiedError
 from app.db.student_repository import PromotionResult
 from tests.request_factory import TEST_AUDIT
 
@@ -246,3 +246,33 @@ async def test_create_profile_returns_403_when_eligibility_lost_before_promotion
 
 	assert error.value.status_code == 403
 	assert error.value.detail == "入会費の支払いが確認できません"
+
+
+@pytest.mark.asyncio
+async def test_create_profile_returns_400_when_otp_address_does_not_match(monkeypatch):
+	# 別の学生番号の大学メールで認証していた場合は、保存も Discord のロール付与もしない（#360）
+	_set_eligibility(monkeypatch, True, True)
+	monkeypatch.setenv("DISCORD_TOKEN", "dummy-token")
+	monkeypatch.setenv("DISCORD_GUILD_ID", "dummy-guild")
+	monkeypatch.setenv("MEMBER_ROLE_IDS", "member-role")
+	monkeypatch.setattr(
+		student_api.student_repository, "get_latest_verified_otp", lambda discord_id: {"verified": True},
+	)
+
+	def reject_mismatch(**kwargs):
+		raise StudentEmailNotVerifiedError(student_api.student_repository.OTP_EMAIL_MISMATCH)
+
+	monkeypatch.setattr(student_api.student_repository, "upsert_student_profile_and_promote", reject_mismatch)
+	monkeypatch.setattr(student_api, "add_role_to_member", _forbid("add_role_to_member"))
+
+	with pytest.raises(HTTPException) as error:
+		await student_api.create_student_profile(
+			_profile_request(),
+			principal={**PRINCIPAL, "app_role": "pre_member"},
+			audit=TEST_AUDIT,
+		)
+
+	assert error.value.status_code == 400
+	assert error.value.detail == "認証したメールアドレスと学生番号が一致しません"
+	assert "aoyama.ac.jp" not in error.value.detail
+	assert "1A234567" not in error.value.detail

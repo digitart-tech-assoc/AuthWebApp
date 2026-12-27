@@ -1,0 +1,20 @@
+# ワークフローの外部 Action はコミット SHA で固定しているため、更新の PR を Dependabot に作らせる（#270）
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Tokyo
+    # 侵害された版が公開直後に入らないよう、公開から日を置いて更新する
+    cooldown:
+      default-days: 7
+    # PR が増えすぎないよう、1 つにまとめる
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: refactor
