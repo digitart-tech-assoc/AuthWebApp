@@ -90,6 +90,7 @@ CREATE INDEX idx_role_audit_logs_occurred_at ON role_audit_logs (occurred_at DES
 | | `members_sync` | `POST /api/v1/roles/members/sync`（Bot が操作できないロールの割当。#239） |
 | | `admin_role_change` | `POST /api/v1/members/internal/admin/sync`（Bot からの内部呼び出し。#252） |
 | | `admin_reconcile` | `POST /api/v1/members/internal/admin/reconcile`（Bot からの内部呼び出し。#404） |
+| | `profile_role_backfill` | 保守用スクリプト `python -m app.scripts.sync_profile_roles --apply`（[backend.md](backend.md) の「保守用スクリプト」） |
 | | `bot_member_join` | サーバー参加時に Discord Bot が付けたロール（`POST /api/v1/members/internal/role-audit-logs`。#229） |
 | | `bot_reconcile` | Discord Bot の reconcile が付け外ししたロール（同上）。push から起動されたときは push と同じ `request_id` |
 | | `membership_backfill` | 保守用スクリプト `python -m app.scripts.fix_membership_assignments --apply`（[backend.md](backend.md) の「保守用スクリプト」） |
@@ -202,11 +203,36 @@ CREATE TABLE user_memberships (
   assigned_by TEXT,
   assigned_at TIMESTAMPTZ DEFAULT now(),
   created_at TIMESTAMPTZ DEFAULT now(),
-  PRIMARY KEY (discord_id, membership_type)
+  owner_discord_id TEXT, -- 本アカウントの Discord ID（#340）
+  PRIMARY KEY (discord_id, membership_type),
+  CONSTRAINT user_memberships_owner_check
+    CHECK (owner_discord_id IS NULL OR (membership_type = 'sub_user' AND owner_discord_id <> discord_id))
 );
 
 CREATE INDEX idx_user_memberships_discord_id ON user_memberships (discord_id);
 CREATE INDEX idx_user_memberships_membership_type ON user_memberships (membership_type);
+CREATE INDEX idx_user_memberships_owner_discord_id ON user_memberships (owner_discord_id)
+  WHERE owner_discord_id IS NOT NULL;
+```
+
+`owner_discord_id` は、サブアカウント側の `sub_user` の行にだけ入れます。1 つの本アカウントに複数のサブアカウントを紐づけられます。手作業で sub垢 を付けた人は `NULL` です（本アカウントが分からないため）。
+
+### `sub_account_invites`
+サブアカウントの招待リンク（Alembic `0012_sub_account_invites`、#339）。リンクのトークンそのものは保存せず、ハッシュだけを保存します。
+
+```sql
+CREATE TABLE sub_account_invites (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::TEXT,
+  token_hash TEXT UNIQUE NOT NULL,
+  issuer_discord_id TEXT NOT NULL,   -- 招待を発行した本アカウント
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at TIMESTAMPTZ,               -- NULL なら未使用
+  used_by_discord_id TEXT,           -- 登録したサブアカウント
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT sub_account_invites_used_check CHECK ((used_at IS NULL) = (used_by_discord_id IS NULL))
+);
+
+CREATE INDEX idx_sub_account_invites_issuer ON sub_account_invites (issuer_discord_id);
 ```
 
 ### `v_users_with_app_role`（VIEW）
@@ -285,7 +311,8 @@ CREATE TABLE student_profiles (
   otp_verified_at TIMESTAMPTZ,
   profile_submitted_at TIMESTAMPTZ,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  grade SMALLINT CHECK (grade BETWEEN 1 AND 4)   -- 学年。NULL は未設定（#350）
 );
 
 CREATE INDEX idx_student_profiles_student_number ON student_profiles (student_number);
@@ -293,6 +320,7 @@ CREATE INDEX idx_student_profiles_created_at ON student_profiles (created_at);
 ```
 
 * `email_verified` / `email_verified_at`: `email_aoyama` の所有を OTP で確認したかどうかと、その日時。登録済みの会員がメールアドレスの変わる更新をすると、`FALSE` / `NULL` に戻す（[student.md](api/v1/student.md)）。#360 より前に保存された行は、確認していなくても `TRUE` の場合がある。
+* `grade`: 課程の中での学年（修士 1 年も `1`）。課程は `student_number` の先頭の文字で区別する。学生番号からの計算と上書きの条件は [student.md](api/v1/student.md) を参照。毎年 4 月の進級では変わらない（#353 で扱う）。
 
 ### `join_requests`
 入学見込み生や外部からの問い合わせ・仮入会リクエスト情報。
