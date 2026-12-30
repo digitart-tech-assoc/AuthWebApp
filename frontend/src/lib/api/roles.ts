@@ -1,4 +1,4 @@
-import type { Member, ManifestPatchPayload } from "@/types/roles";
+import type { Member, ManifestPatchPayload, RoleDrift } from "@/types/roles";
 
 export interface RoleMembersResponse {
   members?: Member[];
@@ -89,6 +89,15 @@ export async function patchManifest(payload: ManifestPatchPayload): Promise<Resp
     body: JSON.stringify(payload),
   });
   return res;
+}
+
+/** push すると失われる、Discord で直接行われたロールの変更を取得する（#323） */
+export async function fetchPushPreview(): Promise<RoleDrift> {
+  const res = await fetch("/api/roles/push/preview");
+  if (!res.ok) {
+    throw new Error(`Failed to fetch push preview: ${res.status}`);
+  }
+  return res.json();
 }
 
 /**

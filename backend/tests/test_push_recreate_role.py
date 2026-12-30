@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from app.api.v1 import roles as roles_api
-from app.db import audit_repository, guild_repository, manifest_repository
+from app.db import audit_repository, guild_repository, manifest_repository, push_baseline_repository
 from app.db.audit_repository import AuditContext
 from tests.fake_role_db import FakeRoleDB
 
@@ -68,7 +68,7 @@ def db(monkeypatch):
 	for name, value in MEMBERSHIP_ENV.items():
 		monkeypatch.setenv(name, value)
 	fake = FakeRoleDB()
-	for module in (audit_repository, manifest_repository, guild_repository):
+	for module in (audit_repository, manifest_repository, guild_repository, push_baseline_repository):
 		monkeypatch.setattr(module, "_connect", fake.connect)
 	fake.add_category("cat-game", "ゲーム")
 	fake.add_role(BOT_ROLE_ID, "bot", position=10, is_our_bot=True)
