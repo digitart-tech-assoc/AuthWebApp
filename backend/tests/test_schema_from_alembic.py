@@ -21,7 +21,7 @@ import pytest
 from app.db import connection
 from app.db.guild_repository import fetch_guild_members, save_guild_members
 from app.db.manifest_repository import fetch_manifest, update_role_id
-from app.db.membership_repository import cleanup_expired_prospective_members
+from app.db.membership_repository import cleanup_expired_prospective_members, get_pre_member_list_with_users
 from app.db.student_repository import upsert_student_profile_and_promote
 from app.db.year_end_repository import count_pending_leaves, get_own_answer, save_own_answer
 
@@ -309,6 +309,37 @@ def test_backend_works_on_db_built_by_alembic(db_url, monkeypatch):
 	assert len(members) == 1
 	assert cleanup == {"removed": 1}
 	assert _query(db_url, "SELECT discord_id, source_flow FROM pre_member_removal_log") == [("100", "P")]
+
+
+def test_member_list_prefers_profile_only_for_joined_members(db_url, monkeypatch):
+	"""本入会を終えた人だけ、氏名と学生番号をプロフィールから取る（#422）"""
+	_alembic(db_url, "upgrade", "head")
+	_query(
+		db_url,
+		"""
+		INSERT INTO user_memberships (discord_id, membership_type, assigned_at) VALUES
+			('1', 'member', now()), ('2', 'member', now()), ('3', 'pre_member', now());
+		INSERT INTO join_requests (id, name, email, form_type, discord_id) VALUES
+			('j1', '申請 一', 'sample@example.com', 'prospective-student', '1'),
+			('j2', '申請 二', 'aa125002@aoyama.ac.jp', 'aoyama-student', '2'),
+			('j3', '申請 三', 'aa125003@aoyama.ac.jp', 'aoyama-student', '3');
+		INSERT INTO student_profiles (id, discord_id, student_number, name, furigana, department, phone) VALUES
+			('p1', '1', '1A125901', '登録 一', '', '', ''),
+			('p3', '3', '1A125903', '登録 三', '', '', '');
+		""",
+	)
+	connection.dispose_pool()
+	monkeypatch.setattr(connection, "DATABASE_URL", db_url)
+	try:
+		members = get_pre_member_list_with_users(include_joined=True)
+	finally:
+		connection.dispose_pool()
+
+	assert {m["discord_id"]: (m["name"], m["student_number"]) for m in members} == {
+		"1": ("登録 一", "1A125901"),
+		"2": ("申請 二", "1A125002"),
+		"3": ("申請 三", "1A125003"),
+	}
 
 
 @pytest.mark.parametrize(
