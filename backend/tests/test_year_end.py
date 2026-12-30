@@ -100,7 +100,7 @@ def test_start_twice_is_rejected(cur):
 def test_overview_lists_members_joined_after_start(cur, monkeypatch, fiscal_year, started, expected):
 	joined = datetime(2027, 3, 12, 3, 0, tzinfo=timezone.utc)
 	monkeypatch.setattr(repo, "academic_year", lambda: 2026)
-	cur.fetchone.return_value = (date(2027, 3, 25), MARCH) if started else None
+	cur.fetchone.return_value = (date(2027, 3, 25), MARCH, True) if started else None
 	cur.fetchall.side_effect = [[(fiscal_year,)], [], [("9", "見本 九", "sample_9", "1A124009", 3, joined)]]
 	assert repo.get_overview(fiscal_year)["untargeted"] == ([{
 		"discord_id": "9", "name": "見本 九", "discord_name": "sample_9",
