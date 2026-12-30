@@ -394,6 +394,54 @@ def test_losing_one_of_member_and_obog_keeps_sub_accounts(sub_accounts):
 	assert "901" not in _sub_users(sub_accounts)
 
 
+@pytest.mark.parametrize("env_var", ["MEMBER_ROLE_IDS", "OBOG_ROLE_IDS", "SUB_USER_ROLE_IDS"])
+def test_sub_accounts_are_kept_when_role_ids_are_not_configured(sub_accounts, monkeypatch, caplog, env_var):
+	# 未設定の種別は一般ロールとして扱うため、退会かどうかの判定や sub垢 の割当の削除ができない
+	db = sub_accounts
+	lost = MEMBER
+	if env_var == "MEMBER_ROLE_IDS":
+		lost = OBOG
+		db.memberships.pop((USER, "member"))
+		db.assign(OBOG, USER)
+		db.add_membership(USER, "obog")
+	monkeypatch.setenv(env_var, "")
+
+	_patch({lost: _remove(USER), **({OBOG: _add(USER)} if env_var == "OBOG_ROLE_IDS" else {})})
+
+	assert _sub_users(db) == {"901", "902", "903", "300"}
+	assert db.members_of(SUB) == {"901", "902", "903", "300"}
+	assert db.owners == {"901": USER, "902": USER, "903": "200"}
+	assert [log["target_id"] for log in _membership_logs(db)] == [USER]
+	warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+	assert len(warnings) == 1
+	assert env_var in warnings[0] and USER in warnings[0]
+
+
+def test_no_warning_without_sub_accounts(db, monkeypatch, caplog):
+	db.assign(MEMBER, USER)
+	db.add_membership(USER, "member")
+	monkeypatch.setenv("OBOG_ROLE_IDS", "")
+
+	_patch({MEMBER: _remove(USER)})
+
+	assert [r for r in caplog.records if r.levelname == "WARNING"] == []
+
+
+def test_assignment_without_row_keeps_sub_accounts_until_it_is_removed(sub_accounts):
+	# OB/OG ロールの割当だけがあり、obog の行がない人
+	db = sub_accounts
+	db.assign(OBOG, USER)
+
+	_patch({MEMBER: _remove(USER)})
+	assert _sub_users(db) == {"901", "902", "903", "300"}
+	assert db.members_of(SUB) == {"901", "902", "903", "300"}
+
+	# 割当もなくなれば外す（obog の行の削除は起きない）
+	_patch({OBOG: _remove(USER)})
+	assert _sub_users(db) == {"903", "300"}
+	assert db.members_of(SUB) == {"903", "300"}
+
+
 def test_removing_sub_role_records_owner(sub_accounts):
 	_patch({SUB: _remove("901", "300")})
 
