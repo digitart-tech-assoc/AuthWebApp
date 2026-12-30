@@ -33,6 +33,11 @@ export function positionAtBottom(roles: readonly SortableRole[], categoryId: str
   return positions.length > 0 ? Math.min(...positions) - 1 : 1;
 }
 
+/** 新しいカテゴリを一番下に置く display_order。削除で番号が欠けていても、既存のカテゴリと重ならない */
+export function nextDisplayOrder(categories: readonly Pick<Category, "display_order">[]): number {
+  return Math.max(-1, ...categories.map((c) => c.display_order)) + 1;
+}
+
 /** roleIds のロールを、順序を保ったままカテゴリ（null は未分類）の末尾へ移す。すでにそのカテゴリにあるロールは変えない */
 export function moveToCategory<T extends SortableRole>(
   roles: readonly T[],
@@ -53,23 +58,25 @@ export function moveToCategory<T extends SortableRole>(
 
 /**
  * 同じカテゴリのロールを並び替える。orderedIds は画面に出ているロールの新しい順（検索中は一部だけ）。
- * 出ていないロールの場所は変えず、position が変わったロールだけを作り直す
+ * 出ていないロールの場所は変えず、position が変わったロールだけを作り直す。
+ * 順序が変わらないとき（Bot 以上のロールの上へのドロップなど）は null を返す
  */
 export function reorderInCategory<T extends SortableRole>(
   roles: readonly T[],
   categories: readonly SortableCategory[],
   orderedIds: readonly string[],
-): T[] {
+): T[] | null {
   const byId = new Map(roles.map((r) => [r.role_id, r]));
   const moving = orderedIds.map((id) => byId.get(id)).filter((r): r is T => r !== undefined && !r.is_locked);
-  if (moving.length === 0) return [...roles];
+  if (moving.length === 0) return null;
   const categoryId = moving[0].category_id;
-  if (moving.some((r) => r.category_id !== categoryId)) return [...roles];
+  if (moving.some((r) => r.category_id !== categoryId)) return null;
 
   const current = sortRoles(roles, categories).filter((r) => !r.is_locked && r.category_id === categoryId);
   const movingIds = new Set(moving.map((r) => r.role_id));
   let pointer = 0;
   const reordered = current.map((r) => (movingIds.has(r.role_id) ? moving[pointer++] : r));
+  if (reordered.every((r, i) => r === current[i])) return null;
   // 今の値を上から割り当て直す。重複していれば、下から順に 1 ずつ大きくして分ける
   const positions = current.map((r) => r.position);
   for (let i = positions.length - 2; i >= 0; i--) positions[i] = Math.max(positions[i], positions[i + 1] + 1);

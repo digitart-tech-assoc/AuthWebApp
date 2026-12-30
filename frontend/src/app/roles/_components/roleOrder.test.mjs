@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { moveToCategory, positionAtBottom, reorderInCategory, sortRoles } from "./roleOrder.ts";
+import { moveToCategory, nextDisplayOrder, positionAtBottom, reorderInCategory, sortRoles } from "./roleOrder.ts";
 
 const role = (role_id, position, category_id = null, is_locked = false, name = "role") =>
   ({ role_id, position, category_id, is_locked, name });
@@ -54,5 +54,19 @@ test("position が重複していても、並び替えた順になる", () => {
 
 test("別のカテゴリのロールが混ざっているときは変えない", () => {
   const roles = [role("a", 2, "c1"), role("b", 1, "c2")];
-  assert.deepEqual(reorderInCategory(roles, categories, ["b", "a"]), roles);
+  assert.equal(reorderInCategory(roles, categories, ["b", "a"]), null);
+});
+
+test("順序が変わらない並び替えでは null を返す", () => {
+  const roles = [role("a", 1, "c1"), role("b", 1, "c1"), role("bot", 20, "c1", true)];
+  // 「a」を Bot 以上のロールの上へドロップしたとき
+  assert.equal(reorderInCategory(roles, categories, ["a", "bot", "b"]), null);
+  assert.equal(reorderInCategory(roles, categories, ["bot"]), null);
+});
+
+test("カテゴリを削除した後に作ったカテゴリも、一番下に並ぶ", () => {
+  const rest = [{ id: "y", name: "Y", display_order: 1 }, { id: "z", name: "Z", display_order: 2 }];
+  const next = [...rest, { id: "new", name: "A", display_order: nextDisplayOrder(rest) }];
+  assert.deepEqual(sortRoles([role("a", 1, "new"), role("z", 1, "z")], next).map((r) => r.role_id), ["z", "a"]);
+  assert.equal(nextDisplayOrder([]), 0);
 });

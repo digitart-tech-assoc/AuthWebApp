@@ -21,7 +21,7 @@ import SortableCategoryItem from "./SortableCategoryItem";
 import RoleDiffModal from "./RoleDiffModal";
 import { useRoleModals } from "./useRoleModals";
 import { calculateDifferences, buildManifestPatchPayload } from "./roleDiff";
-import { moveToCategory, positionAtBottom, reorderInCategory, sortRoles } from "./roleOrder";
+import { moveToCategory, nextDisplayOrder, positionAtBottom, reorderInCategory, sortRoles } from "./roleOrder";
 import { pushErrorMessage, readSaveErrorCause, saveErrorMessage } from "./saveError";
 import {
   fetchRoleMembers,
@@ -340,7 +340,9 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
 
   // ===== Reorder =====
   function reorderGroup(orderedRoleIds: string[]) {
-    setAllRoles(reorderInCategory(allRoles, localCategories, orderedRoleIds));
+    const nextRoles = reorderInCategory(allRoles, localCategories, orderedRoleIds);
+    if (!nextRoles) return;
+    setAllRoles(nextRoles);
     setHasUnsaved(true);
     setSaveState("idle");
   }
@@ -379,7 +381,7 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
     const newCat: Category = {
       id: newCatId,
       name,
-      display_order: localCategories.length,
+      display_order: nextDisplayOrder(localCategories),
       is_collapsed: false,
       permissions: 0,
       is_restricted: newCategoryRestricted,
