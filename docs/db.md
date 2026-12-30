@@ -95,6 +95,7 @@ CREATE INDEX idx_role_audit_logs_occurred_at ON role_audit_logs (occurred_at DES
 | | `bot_member_join` | サーバー参加時に Discord Bot が付けたロール（`POST /api/v1/members/internal/role-audit-logs`。#229） |
 | | `bot_reconcile` | Discord Bot の reconcile が付け外ししたロール（同上）。push から起動されたときは push と同じ `request_id` |
 | | `membership_backfill` | 保守用スクリプト `python -m app.scripts.fix_membership_assignments --apply`（[backend.md](backend.md) の「保守用スクリプト」） |
+| | `sub_account_register` | `POST /api/v1/sub-accounts/invites/accept`（サブアカウントの登録と、Discord のロールの更新） |
 | | `year_end_apply` | `POST /api/v1/year-end/apply`（進級・卒業の一括反映。#358） |
 | `system` | `db` | DB への変更 |
 | | `discord` | Discord への変更 |
