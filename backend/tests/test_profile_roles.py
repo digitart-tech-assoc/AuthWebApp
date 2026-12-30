@@ -29,7 +29,7 @@ ROLE_NAMES = {"見本学部": "見本", "見本学部 A学科": "見本A", "別�
 CATEGORY_ROLES = [("101", "見本A"), ("102", "見本"), ("103", "別C"), ("900", "対応にないロール")]
 # 「学年」カテゴリのロール。901 は対応にない
 GRADE_CATEGORY_ROLES = [
-	("201", "B1"), ("202", "B2"), ("203", "B3"), ("204", "B4"), ("210", "院生"), ("212", "M2"), ("901", "対応にないロール"),
+	("201", "B1"), ("202", "B2"), ("203", "B3"), ("204", "B4"), ("210", "院生"), ("211", "M1"), ("212", "M2"), ("901", "対応にないロール"),
 ]
 MANAGED = frozenset({"101", "102", "103"})
 
@@ -315,7 +315,7 @@ def test_script_reports_unresolved_role_names(monkeypatch, capsys):
 	assert script.main(["--apply"]) == 0
 
 	output = json.loads(capsys.readouterr().out)
-	assert output["unresolved_role_names"] == ["別C", "見本", "B1", "B2", "B3", "B4", "M2", "院生"]
+	assert output["unresolved_role_names"] == ["別C", "見本", "B1", "B2", "B3", "B4", "M1", "M2", "院生"]
 	assert (output["skipped_members"], output["added_by_role"], output["removed_by_role"]) == (1, {"101": 1}, {})
 	assert cur.held == {("101", "1"), ("101", "2")}
 
@@ -329,7 +329,7 @@ def test_script_refuses_without_roles(monkeypatch):
 
 # --- 学年（#352） ---
 
-GRADE_MANAGED = frozenset({"201", "202", "203", "204", "210", "212"})
+GRADE_MANAGED = frozenset({"201", "202", "203", "204", "210", "211", "212"})
 
 
 def _grade_plan(student_number, grade, category_roles=GRADE_CATEGORY_ROLES, **kwargs):
@@ -353,7 +353,7 @@ def test_grade_table_covers_all_grades():
 
 
 @pytest.mark.parametrize(("student_number", "grade", "obog", "desired"), [
-	("1A124001", 2, False, {"202"}), ("3A124001", 2, False, {"210", "212"}), ("4A124001", 1, False, {"210"}),
+	("1A124001", 2, False, {"202"}), ("3A124001", 2, False, {"212"}), ("4A124001", 1, False, {"210"}),
 	("1A124001", 2, True, set()), ("1A124001", None, True, set()), ("3123456", 3, True, set()),
 ])
 def test_grade_plan(student_number, grade, obog, desired):
@@ -370,10 +370,15 @@ def test_unknown_grade_changes_nothing(student_number, grade):
 	pytest.param([*GRADE_CATEGORY_ROLES, ("213", "M2")], "missing: [], duplicated: ['M2']", id="duplicated"),
 ])
 def test_unresolved_grade_role_changes_nothing(caplog, category_roles, message):
-	# 付けるロールの一部（院生）だけが見つかっても、何も変えない
 	assert _grade_plan("3A124001", 2, category_roles) is None
 	assert message in caplog.text
-	assert _grade_plan("3A124001", 1, category_roles) == RolePlan(GRADE_MANAGED - {"212"}, frozenset({"210"}))
+	assert _grade_plan("3A124001", 1, category_roles) == RolePlan(GRADE_MANAGED - {"212"}, frozenset({"211"}))
+
+
+def test_partly_unresolved_grade_roles_change_nothing(monkeypatch):
+	# 付けるロールの一部（M1）だけが見つかっても、何も変えない
+	monkeypatch.setitem(profile_roles.GRADE_ROLE_NAMES, "M2", ("M1", "M2"))
+	assert _grade_plan("3A124001", 2, [r for r in GRADE_CATEGORY_ROLES if r[1] != "M2"]) is None
 
 
 def test_no_grade_plan_without_roles_in_category():
@@ -392,7 +397,7 @@ def _save_grade(monkeypatch, cur, grade, student_number="1A124001"):
 
 @pytest.mark.parametrize(("types", "number", "grade", "held"), [
 	pytest.param(["member"], "1A124001", 2, {"202", "999"}, id="grade changed"),
-	pytest.param(["member"], "3A124001", 1, {"210", "999"}, id="course changed"),
+	pytest.param(["member"], "3A124001", 1, {"211", "999"}, id="course changed"),
 	pytest.param(["member"], "1A124001", None, {"201", "999"}, id="blank keeps the role"),
 	pytest.param(["member"], "3123456", 3, {"201", "999"}, id="unknown course keeps the role"),
 	pytest.param(["obog"], "1A124001", 2, {"999"}, id="obog"),
@@ -414,6 +419,15 @@ def test_same_grade_keeps_role_changed_by_admin(monkeypatch):
 		grade_roles=GRADE_CATEGORY_ROLES,
 	)
 	assert _save_grade(monkeypatch, cur, 1) == {"202"}
+
+
+def test_master_loses_old_graduate_role(monkeypatch):
+	# 「院生」は博士の対応に残るため、修士の人からは外れる
+	cur = _Cursor(
+		held={("210", "1")}, existing=("prof", "3A124001", 1, "見本学部 A学科"), types=["member"],
+		grade_roles=GRADE_CATEGORY_ROLES,
+	)
+	assert _save_grade(monkeypatch, cur, 2, "3A124001") == {"212"}
 
 
 @pytest.mark.parametrize(("types", "held"), [(["obog"], {("999", "1")}), (["member", "obog"], {("999", "1"), ("201", "1")})])
