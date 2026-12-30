@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
@@ -80,10 +80,11 @@ def test_account_without_discord_is_rejected(client):
 
 
 class _Cursor:
-	"""会員の行・確認の締め切り・今の回答を順に返す"""
+	"""会員の行・確認の締め切り・（受付期間の外なら）届け出済みの退学・転出の年度・今の回答を順に返す"""
 
-	def __init__(self, closes_on, before):
-		self._rows = iter([(1,), closes_on and (closes_on,), before])
+	def __init__(self, closes_on, before, leave_year):
+		leave = [] if closes_on == OPEN else [leave_year and (leave_year,)]
+		self._rows = iter([(1,), closes_on and (closes_on,), *leave, before])
 		self.saved = None
 
 	def __enter__(self):
@@ -102,8 +103,10 @@ class _Cursor:
 
 @pytest.fixture
 def save(monkeypatch):
-	def run(closes_on, before, *answer):
-		cur = _Cursor(closes_on, before)
+	def run(closes_on, before, *answer, leave_year=None):
+		if before is not None:
+			before = (*before, ANSWERED_AT, None, None)[:5]
+		cur = _Cursor(closes_on, before, leave_year)
 		conn = MagicMock()
 		conn.__enter__.return_value = conn
 		conn.__exit__.return_value = False
@@ -116,11 +119,17 @@ def save(monkeypatch):
 
 
 OPEN, CLOSED = date(2999, 1, 1), date(2000, 1, 1)
+ANSWERED_AT = datetime(2027, 3, 5, tzinfo=timezone.utc)
 
 
 @pytest.mark.parametrize(("closes_on", "year"), [(OPEN, 2026), (CLOSED, 2027), (None, 2027)])
 def test_leave_is_accepted_anytime(save, closes_on, year):
 	assert save(closes_on, None, "leave", "obog") == (True, year)
+
+
+@pytest.mark.parametrize("answer", [("leave", "withdraw"), (None, None)])
+def test_leave_of_previous_year_can_be_changed_and_cancelled(save, answer):
+	assert save(CLOSED, ("leave", "obog"), *answer, leave_year=2026)[1] == 2026
 
 
 @pytest.mark.parametrize("closes_on", [CLOSED, None])
