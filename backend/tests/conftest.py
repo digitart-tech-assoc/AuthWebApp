@@ -19,6 +19,7 @@ def reset_rate_limiters():
 		roles._self_create_limiter, student._otp_verify_limiter,
 		join._verify_limiter, join._relaxed_verify_limiter, join._verify_per_request_limiter,
 		sub_accounts._invite_limiter, sub_accounts._use_limiter,
+		join._discord_limiter,
 	]
 	for limiter in limiters:
 		limiter.reset()

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resolveSameSiteUrl } from "./url.ts";
+import { isSameOriginPost, resolveSameSiteUrl } from "./url.ts";
 
 const BASE = "https://auth.example.com";
 
@@ -37,4 +37,13 @@ test("「/」で始まらない値と、URL として解釈できない値は拒
 
 test("正規化で「//」から始まるパスになっても、自サイトの URL のままにする", () => {
   assert.equal(new URL(resolveSameSiteUrl("/.//evil.example", BASE)).origin, BASE);
+});
+
+test("自サイトの画面からの POST だけを受け付ける", () => {
+  const check = (headers) => isSameOriginPost(new Headers(headers));
+  assert.equal(check({ origin: BASE, host: "auth.example.com" }), true);
+  assert.equal(check({ origin: BASE, host: "internal:3000", "x-forwarded-host": "auth.example.com" }), true);
+  assert.equal(check({ origin: "https://evil.example", host: "auth.example.com" }), false);
+  assert.equal(check({ origin: "null", host: "auth.example.com" }), false);
+  assert.equal(check({ host: "auth.example.com" }), false);
 });

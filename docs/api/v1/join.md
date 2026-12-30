@@ -127,9 +127,12 @@ Backend（`app/services/provisional_survey.py` の `sanitize_join_metadata`）�
 {
   "status": "verified",
   "message": "メール認証が完了しました。以下のリンクからDiscordサーバーに参加してください。",
-  "discord_invite_url": "https://discord.gg/xxxxxxxxxx"
+  "discord_invite_url": "https://discord.gg/xxxxxxxxxx",
+  "discord_link_token": "<結び付け用のトークン>"
 }
 ```
+
+* `discord_link_token`: 「Discord で参加」（[`POST /api/v1/join/discord`](#post-apiv1joindiscord)）で使う。1 回限り・15 分有効（`JOIN_LINK_TOKEN_EXPIRY_MINUTES`）で、DB にはハッシュだけを保存する。申請 ID はメールアドレスを知っていれば取得できるため、申請 ID では結び付けない。
 
 認証に成功すると、同じトランザクションで `join_requests.status` を `verified` にする（`completed` のときは変えない）。`metadata.pending_application` があれば、その申請内容もこのとき反映する（[再申請](#同じメールアドレスからの再申請)）。認証に失敗したときは `join_requests` を変えない。
 
@@ -142,3 +145,38 @@ Backend（`app/services/provisional_survey.py` の `sanitize_join_metadata`）�
 * `429 Too Many Requests`: 次のいずれかの場合。
   * 試行回数上限（`attempt_count >= 5`）に達している（`"Maximum OTP attempts exceeded"`）。5 回目の誤入力の時点でコードは失効する。
   * レート制限の上限に達した（`"Too many requests. Please try again later."`）。OTP の照合（試行回数の消費）は行わない。`Retry-After` ヘッダーに待ち秒数が入る。
+
+---
+
+## POST `/api/v1/join/discord`
+
+仮入会の申請に Discord アカウントを結び付け、サーバーに追加します（#347）。Frontend の `/auth/callback` が、Discord の認可の直後に呼びます。
+
+* **認可レベル**: `Authenticated`（Discord 連携済み）。結び付ける Discord ID は、リクエストの値ではなく認証情報から取る。
+* **レート制限**: discord_id ごとに 10 回 / 10 分（`JOIN_DISCORD_RATE_LIMIT`）
+* **リクエストボディ**:
+```json
+{
+  "link_token": "<POST /api/v1/join/verify の discord_link_token>",
+  "provider_token": "<guilds.join を認可した Discord のアクセストークン>"
+}
+```
+
+どちらの値もログ・DB に残しません。
+
+1. トークンを使用済みにし、`join_requests.discord_id` に記録する
+2. Discord の [Add Guild Member](https://docs.discord.com/developers/resources/guild#add-guild-member) でサーバーに追加する（参加済みなら何も変わらない）
+
+pre-member の付与は、参加時に Bot が行います。Bot には「招待を作成」の権限が必要です。
+
+### レスポンス (200 OK)
+```json
+{ "joined": true }
+```
+
+* `joined`: サーバーに追加できたか（参加済みを含む）。`false` でも結び付けは済んでいるため、招待リンクから参加すれば申請と結び付く。
+
+### エラーレスポンス
+* `400 Bad Request`: トークンが無効・使用済み・期限切れ（`"Invalid or expired link token"`）。
+* `401 Unauthorized`: 未ログイン、または Discord と連携していない。
+* `429 Too Many Requests`: レート制限の上限に達した場合。
