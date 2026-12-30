@@ -2,7 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-const PROTECTED_PATHS = ["/roles", "/admin", "/members"];
+const PROTECTED_PATHS = ["/roles", "/admin", "/members", "/year-end"];
 
 export async function middleware(request: NextRequest) {
 	let supabaseResponse = NextResponse.next({ request });
