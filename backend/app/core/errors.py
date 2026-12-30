@@ -27,7 +27,8 @@ def describe_exception(exc: BaseException) -> str:
 	status_code = _status_code(exc)
 	if status_code is not None:
 		parts.append(f"HTTP {status_code}")
-	pgcode = getattr(exc, "pgcode", None)
+	# psycopg (v3) の例外は、DB のエラーコードを sqlstate に持つ
+	pgcode = getattr(exc, "sqlstate", None)
 	if isinstance(pgcode, str) and pgcode:
 		parts.append(f"pgcode={pgcode}")
 	return " ".join(parts)
