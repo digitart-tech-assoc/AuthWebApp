@@ -10,10 +10,10 @@ from fastapi.testclient import TestClient
 
 from app import main
 from app.api.v1 import student as student_api
-from app.core.exceptions import StudentEmailNotVerifiedError
+from app.core.exceptions import StudentEmailNotVerifiedError, StudentNumberBeforeEntranceError
 from app.core import grade as grade_module
 from app.core.auth import get_current_principal
-from app.core.grade import academic_year, calculate_grade, max_grade
+from app.core.grade import academic_year, calculate_grade, is_before_entrance, max_grade
 from app.db import student_repository
 from app.db.student_repository import PromotionResult
 from app.scripts import set_student_grades
@@ -41,6 +41,17 @@ def test_calculate_grade(student_number, expected):
 ])
 def test_academic_year_starts_in_april_in_japan(now, expected):
 	assert academic_year(now) == expected
+
+
+@pytest.mark.parametrize(("now", "expected"), [
+	(datetime(2027, 3, 31, 14, 59, tzinfo=timezone.utc), True),
+	(datetime(2027, 3, 31, 15, 0, tzinfo=timezone.utc), False),  # 日本時間で 4 月 1 日
+])
+def test_is_before_entrance(monkeypatch, now, expected):
+	monkeypatch.setattr(grade_module, "academic_year", academic_year)  # 年度の固定（fixed_year）を外す
+	assert is_before_entrance("3A127001", now) is expected
+	# 入学年度が過ぎた番号と、入学年度が分からない番号
+	assert [is_before_entrance(n, now) for n in ("3A126001", "A1234567", "S1270010", "")] == [False] * 4
 
 
 def test_max_grade():
@@ -157,6 +168,26 @@ def test_member_changing_number_needs_new_email_verified(monkeypatch, otp):
 	assert (result.grade, conn.verified) == (1, True)
 
 
+@pytest.mark.parametrize("kwargs", [{}, {"grade": 1, "grade_specified": True}])
+def test_rejects_changing_to_number_before_entrance(monkeypatch, kwargs):
+	"""入学年度が始まる前の学生番号には変えられない。認証コードの確認より先に知らせる（#359）"""
+	conn = _Conn(("p", "1A123001", 4))
+	conn.changes_email, conn.otp = True, None
+	monkeypatch.setattr(student_repository, "_connect", lambda: conn)
+	with pytest.raises(StudentNumberBeforeEntranceError):
+		student_repository.upsert_student_profile_and_promote(
+			"prof_new", "discord-1", "3A127001", "見本 太郎", "ミホン タロウ", "見本学部", None, "09000000000",
+			"a@example.com", [], False, sub_user_role_ids=[], **kwargs,
+		)
+	assert conn.saved == "not saved"
+
+
+def test_number_before_entrance_is_allowed_unless_changed(monkeypatch):
+	"""保存済みの番号のままの更新と、新規入会は止めない"""
+	assert _save(monkeypatch, ("p", "1A127001", None), "1a127001") is None
+	assert _save(monkeypatch, None, "1A127001", require_eligibility=True) is None
+
+
 def test_other_changes_do_not_need_verification(monkeypatch):
 	conn = _Conn(("p", "1a123001", 4))
 	conn.changes_email, conn.otp = True, None
@@ -214,6 +245,21 @@ async def test_api_passes_whether_grade_is_specified(monkeypatch, extra, expecte
 
 	assert (called["grade"], called["grade_specified"]) == expected
 	assert res.grade == 2
+
+
+def test_api_returns_409_before_entrance(monkeypatch):
+	def _upsert(**kwargs):
+		raise StudentNumberBeforeEntranceError()
+
+	monkeypatch.setattr(student_api.student_repository, "upsert_student_profile_and_promote", _upsert)
+	monkeypatch.setitem(
+		main.app.dependency_overrides, get_current_principal, lambda: {"sub": "sub-1", "discord_id": "1", "app_role": "member"},
+	)
+
+	res = TestClient(main.app).post("/api/v1/student/profile", json=_body(student_number="3A127001"))
+
+	assert res.status_code == 409
+	assert "3A127001" not in res.text
 
 
 @pytest.mark.asyncio

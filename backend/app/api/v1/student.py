@@ -31,6 +31,7 @@ from app.core.exceptions import (
 	OTPVerificationBusyError,
 	RegistrationNotEligibleError,
 	StudentEmailNotVerifiedError,
+	StudentNumberBeforeEntranceError,
 )
 from app.core.grade import MAX_GRADE, max_grade
 from app.core.membership_roles import membership_role_ids
@@ -467,6 +468,9 @@ async def create_student_profile(
 	except StudentEmailNotVerifiedError as e:
 		# 自前の例外で、文言は固定（メールアドレス・学生番号は含めない）
 		raise HTTPException(status_code=400, detail=str(e))
+	except StudentNumberBeforeEntranceError as e:
+		# 自前の例外で、文言は固定（StudentNumberBeforeEntranceError の既定メッセージ）
+		raise HTTPException(status_code=409, detail=str(e))
 
 	# DB commit 直後に Discord 側の会員ロールを当該学生に直接付与する。
 	# 本会員化しなかった場合（登録済みの会員のプロフィール更新）は付与しない（obog に member ロールを付けない, #251）

@@ -96,6 +96,8 @@ const SUBMIT_PROFILE_ERROR_MESSAGES: StatusMessages = {
 const UPDATE_PROFILE_ERROR_MESSAGES: StatusMessages = {
   ...SUBMIT_PROFILE_ERROR_MESSAGES,
   403: "サブアカウントでは学生情報を登録できません。本アカウントでログインして登録・修正してください。",
+  // 入学年度がまだ始まっていない学生番号に変えたとき（#359）
+  409: "新しい学生番号は、入学する年度の 4 月 1 日から登録できます。4 月以降に、もう一度登録してください。",
 };
 
 const SURVEY_MATCH_ERROR_MESSAGES: StatusMessages = {

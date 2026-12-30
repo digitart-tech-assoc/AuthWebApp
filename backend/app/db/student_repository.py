@@ -13,8 +13,9 @@ from app.core.exceptions import (
 	OTPVerificationBusyError,
 	RegistrationNotEligibleError,
 	StudentEmailNotVerifiedError,
+	StudentNumberBeforeEntranceError,
 )
-from app.core.grade import calculate_grade
+from app.core.grade import calculate_grade, is_before_entrance
 from app.core.profile_roles import RolePlan, department_role_plan, grade_role_key, grade_role_plan
 from app.db.audit_repository import AuditContext, insert_audit_logs
 from app.db.connection import _connect, _log_db_access, limit_lock_wait, retry_on_deadlock
@@ -215,6 +216,8 @@ def upsert_student_profile_and_promote(
 	新規入会では、最新の OTP が認証済みで、その宛先が email_aoyama と一致することも確認し、
 	満たさなければ StudentEmailNotVerifiedError を送出してロールバックする（#360）。
 	登録済みの会員（member）が別の学生番号に変えるときも、同じように確認する（#359）。
+	登録済みの人が、入学年度がまだ始まっていない学生番号に変えるときは、学年を計算できないため、
+	StudentNumberBeforeEntranceError を送出して保存しない（#359）。
 	それ以外の更新では OTP を確認しないため、email_verified を TRUE にはしない。
 	メールアドレスが同じなら email_verified と email_verified_at を保ち、変わるなら未認証に戻す。
 
@@ -278,13 +281,17 @@ def upsert_student_profile_and_promote(
 			)
 			existing = cur.fetchone()
 
+			number_changed = existing is not None and existing[1].upper() != student_number.upper()
+			# 認証コードを送る前に知らせるため、OTP の確認より先に止める
+			if not require_eligibility and number_changed and is_before_entrance(student_number):
+				raise StudentNumberBeforeEntranceError()
+
 			# 会員が別の学生番号に変えるときも、新しい大学メールの認証を必須にする（#359）。
 			# 大学メールを使えなくなった OB/OG などは対象にしない
 			email_confirmed = require_eligibility
 			if (
 				not require_eligibility
-				and existing is not None
-				and existing[1].upper() != student_number.upper()
+				and number_changed
 				and _is_member_changing_email(cur, discord_id, email_aoyama)
 			):
 				_ensure_email_verified(cur, discord_id, email_aoyama)
@@ -292,7 +299,7 @@ def upsert_student_profile_and_promote(
 
 			if grade_specified:
 				saved_grade = grade
-			elif require_eligibility or existing is None or existing[1].upper() != student_number.upper():
+			elif require_eligibility or existing is None or number_changed:
 				saved_grade = calculate_grade(student_number)
 			else:
 				saved_grade = existing[2]
