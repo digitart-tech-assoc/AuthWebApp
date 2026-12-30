@@ -5,6 +5,9 @@ import type { StatusMessages } from "./errorMessages";
 /** 招待を発行した本人が、本アカウントのまま開いたことを表す code。アカウントの切り替えを案内する */
 export const SELF_INVITE = "self_invite";
 
+/** ログインの有効期限切れ。Backend の code ではなく、401 のときに画面側で付ける */
+export const SESSION_EXPIRED = "session_expired";
+
 const CODE_MESSAGES: ReadonlyMap<string, string> = new Map([
   ["issuer_not_eligible", "招待した人が会員ではなくなったため、この招待は使えません。"],
   ["limit_reached", "招待した人のサブアカウントの数が上限に達しているため、登録できません。"],
@@ -27,6 +30,26 @@ export function errorCode(body: unknown): string | null {
   const detail = (body as { detail?: unknown } | null)?.detail;
   const code = (detail as { code?: unknown } | null | undefined)?.code;
   return typeof code === "string" ? code : null;
+}
+
+/** エラーの画面に出す、次にできる操作。null は、この画面でできる操作がない（理由の文言で案内する） */
+export type InviteErrorAction = "switch-guide" | "switch" | "login" | "retry" | null;
+
+export function inviteErrorAction(code: string | null): InviteErrorAction {
+  switch (code) {
+    case SELF_INVITE:
+      return "switch-guide";
+    case "already_member":
+    case "already_sub_account":
+      return "switch";
+    case SESSION_EXPIRED:
+      return "login";
+    case null:
+      // 通信エラー・回数の上限・Backend の障害など、時間をおけば続けられるもの
+      return "retry";
+    default:
+      return null;
+  }
 }
 
 export function inviteErrorMessage(status: number, code: string | null): string {

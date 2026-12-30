@@ -3,7 +3,7 @@
 import { getBackendAuthorizationHeader } from "@/lib/backendAuth";
 import { backendFetch } from "@/lib/backendFetch";
 import { type ActionResult, type StatusMessages, messageForStatus } from "@/lib/errorMessages";
-import { errorCode, inviteErrorMessage } from "@/lib/subAccountMessages";
+import { SESSION_EXPIRED, errorCode, inviteErrorMessage } from "@/lib/subAccountMessages";
 import type { SubAccountInvite, SubAccountInvitePreview, SubAccountList, SubAccountRegistration } from "@/types/subAccount";
 
 /** 招待の確認・登録の結果。code は画面の出し分けに使う */
@@ -51,7 +51,8 @@ async function postInvite<T>(path: string, token: string): Promise<InviteResult<
   const response = await callSubAccountApi(path, "POST", { token });
   if (!response?.ok) {
     const code = errorCode(await response?.json().catch(() => null));
-    return { ok: false, code, error: inviteErrorMessage(response?.status ?? 0, code) };
+    const status = response?.status ?? 0;
+    return { ok: false, code: code ?? (status === 401 ? SESSION_EXPIRED : null), error: inviteErrorMessage(status, code) };
   }
   return { ok: true, data: await response.json() };
 }

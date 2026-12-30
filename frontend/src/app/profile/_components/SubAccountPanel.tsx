@@ -73,8 +73,12 @@ export default function SubAccountPanel({ list }: { list: SubAccountList }) {
           {list.sub_accounts.map((account) => (
             <li key={account.discord_id} className="flex min-h-11 flex-wrap items-center gap-x-3 px-4 py-2.5 text-sm">
               <span className="min-w-0 font-semibold break-all">
-                {account.display_name ?? account.username ?? "名前を取得できませんでした"}
+                {account.display_name ?? account.username ?? `Discord ID: ${account.discord_id}`}
               </span>
+              {/* 登録してからサーバーに参加するまでは、名前が分からない */}
+              {!account.display_name && !account.username && (
+                <span className="text-xs text-slate-600">サーバーに未参加の可能性があります</span>
+              )}
               {account.username && <span className="font-mono text-xs text-slate-600">@{account.username}</span>}
             </li>
           ))}

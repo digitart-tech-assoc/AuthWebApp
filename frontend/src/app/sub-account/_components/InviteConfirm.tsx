@@ -9,7 +9,7 @@ import { type InviteResult, acceptSubAccountInvite, previewSubAccountInvite } fr
 import DiscordMark from "@/components/site/DiscordMark";
 import PrivacyConsentNotice from "@/components/site/PrivacyConsentNotice";
 import { alertCaution, alertError, alertVerified, btnDiscord, btnPrimary, btnSecondary } from "@/components/site/siteStyles";
-import { SELF_INVITE, inviteErrorMessage } from "@/lib/subAccountMessages";
+import { inviteErrorAction, inviteErrorMessage } from "@/lib/subAccountMessages";
 import type { SubAccountInvitePreview, SubAccountRegistration } from "@/types/subAccount";
 import { SUB_ACCOUNT_PATH, tokenFromHash } from "./inviteLink";
 
@@ -53,6 +53,15 @@ async function loadView(isLoggedIn: boolean): Promise<View> {
   if (!isLoggedIn) return { kind: "login" };
   const result = await safely(previewSubAccountInvite(token));
   return result.ok ? { kind: "confirm", token, preview: result.data } : errorView(result);
+}
+
+function LoginButton() {
+  return (
+    <a href={LOGIN_URL} className={btnDiscord}>
+      <DiscordMark className="size-5 shrink-0" />
+      Discord でログイン
+    </a>
+  );
 }
 
 function SwitchAccount() {
@@ -144,6 +153,12 @@ export default function InviteConfirm({ isLoggedIn, accountName }: InviteConfirm
     setIsBusy(false);
   }
 
+  async function retry() {
+    setIsBusy(true);
+    setView(await loadView(isLoggedIn));
+    setIsBusy(false);
+  }
+
   if (view.kind === "loading") {
     return (
       <p role="status" className="text-sm text-slate-600">
@@ -160,24 +175,32 @@ export default function InviteConfirm({ isLoggedIn, accountName }: InviteConfirm
     return (
       <>
         <p className="text-body text-slate-700">サブアカウントにする Discord アカウントでログインしてください。</p>
-        <a href={LOGIN_URL} className={btnDiscord}>
-          <DiscordMark className="size-5 shrink-0" />
-          Discord でログイン
-        </a>
+        <LoginButton />
         <PrivacyConsentNotice action="ログイン" />
       </>
     );
   }
 
   if (view.kind === "error") {
-    const isSelf = view.code === SELF_INVITE;
+    const action = inviteErrorAction(view.code);
     return (
       <>
-        <div role="alert" className={isSelf ? alertCaution : alertError}>
+        <div role="alert" className={action === "switch-guide" ? alertCaution : alertError}>
           <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           {view.message}
         </div>
-        {isSelf && <SwitchAccount />}
+        {action === "switch-guide" && <SwitchAccount />}
+        {action === "switch" && (
+          <a href={SWITCH_URL} className={btnSecondary}>
+            別のアカウントでログインする
+          </a>
+        )}
+        {action === "login" && <LoginButton />}
+        {action === "retry" && (
+          <button type="button" className={btnPrimary} onClick={() => void retry()} disabled={isBusy}>
+            {isBusy ? "確認中…" : "もう一度試す"}
+          </button>
+        )}
       </>
     );
   }
