@@ -88,7 +88,7 @@ async function submitContact(payload: ContactPayload): Promise<ContactResponse>
 
 **処理内容**
 - バックエンド `POST /api/v1/contact/submit` へ JSON 送信
-- バックエンド側で Discord API を直接呼び出し、環境変数 `CONTACT_CHANNEL_ID` で指定されたチャンネルへ Embed 形式でお問い合わせ内容を通知（DB 保存は行わない）
+- バックエンド側で Discord API を直接呼び出し、環境変数 `DISCORD_SYSTEM_ADMIN_CHANNEL_ID` で指定されたチャンネルへ Embed 形式でお問い合わせ内容を通知（DB 保存は行わない）
 
 ## 関連DB / 外部連携
 

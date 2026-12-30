@@ -84,7 +84,7 @@
 
 ## POST `/api/v1/year-end/start`
 
-今の年度の確認を始めます。始めたときの会員（`member`）全員を対象者として保存し、Discord の `YEAR_END_CHANNEL_ID` のチャンネルに次の 2 通を投稿します。年度に 1 回だけ実行できます。
+今の年度の確認を始めます。始めたときの会員（`member`）全員を対象者として保存し、Discord の `DISCORD_ANNOUNCEMENT_CHANNEL_ID` のチャンネルに次の 2 通を投稿します。年度に 1 回だけ実行できます。
 
 1. 全体へのお知らせ（`MEMBER_ROLE_IDS` のロールへのメンション）
 2. 回答ボタン（学部 4 年・修士 2 年の学年ロールへのメンション。「学年」カテゴリの「B4」「M2」。「院生」など、ほかの学年にも付くロールは除く）
@@ -107,7 +107,7 @@
 | `not_in_season` | 2 月・3 月以外 |
 | `invalid_closing_date` | 締め切りが、今日から 4 月 30 日までに入っていない |
 | `already_started` | この年度の確認はすでに始まっている |
-| `discord_not_configured` | `YEAR_END_CHANNEL_ID`・`DISCORD_TOKEN`・`MEMBER_ROLE_IDS` が足りないか、「学年」カテゴリに「B4」「M2」のロールがない（同じ名前のロールが複数ある場合と、まだ Discord に反映していない場合を含む） |
+| `discord_not_configured` | `DISCORD_ANNOUNCEMENT_CHANNEL_ID`・`DISCORD_TOKEN`・`MEMBER_ROLE_IDS` が足りないか、「学年」カテゴリに「B4」「M2」のロールがない（同じ名前のロールが複数ある場合と、まだ Discord に反映していない場合を含む） |
 
 ---
 
@@ -161,7 +161,7 @@
 * **レスポンス (200 OK)**: `{"ok": true}`
 * **エラー (409)**: `not_member`、`closed`（受付期間の外で、`leave` とその取り消し以外）
 
-退学・転出を新しく届け出たとき（今後の扱いを変えたときを含む）は、`CONTACT_CHANNEL_ID` のチャンネルに知らせます。だれが届け出たかは書きません。通知に失敗しても、届け出は保存します。
+退学・転出を新しく届け出たとき（今後の扱いを変えたときを含む）は、`DISCORD_SYSTEM_ADMIN_CHANNEL_ID` のチャンネルに知らせます。だれが届け出たかは書きません。通知に失敗しても、届け出は保存します。
 
 確認を始めた後に会員になった人の届け出は、`kind` が `null` の行として保存します。
 

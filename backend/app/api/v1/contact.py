@@ -18,7 +18,8 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/contact", tags=["contact"])
 DISCORD_BOT_TOKEN = os.getenv("DISCORD_TOKEN", "")
-CONTACT_CHANNEL_ID = os.getenv("CONTACT_CHANNEL_ID", "1333116246006431816")
+# 個人情報を含むため、admin だけが見られるチャンネルにする。開発環境から誤って投稿しないよう、既定値は持たない
+DISCORD_SYSTEM_ADMIN_CHANNEL_ID = os.getenv("DISCORD_SYSTEM_ADMIN_CHANNEL_ID", "").strip()
 # 公開エンドポイントからの Discord チャンネルへのスパム投稿を防ぐ（#82）。IP 単位
 _contact_limiter = SlidingWindowRateLimiter(CONTACT_RATE_LIMIT, CONTACT_RATE_WINDOW_SECONDS)
 
@@ -45,7 +46,7 @@ async def submit_contact(request: ContactRequest, http_request: Request) -> dict
 	if not DISCORD_BOT_TOKEN:
 		raise HTTPException(status_code=500, detail="Discord bot token is not configured")
 	
-	if not CONTACT_CHANNEL_ID:
+	if not DISCORD_SYSTEM_ADMIN_CHANNEL_ID:
 		raise HTTPException(status_code=500, detail="Contact channel ID is not configured")
 
 	await enforce_rate_limit(_contact_limiter, f"ip:{get_client_ip(http_request)}", "contact submit")
@@ -84,7 +85,7 @@ async def submit_contact(request: ContactRequest, http_request: Request) -> dict
 	
 	try:
 		result = await send_message_to_channel(
-			channel_id=CONTACT_CHANNEL_ID,
+			channel_id=DISCORD_SYSTEM_ADMIN_CHANNEL_ID,
 			token=DISCORD_BOT_TOKEN,
 			embed=embed,
 		)
