@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { replaceSyncedAssignments, syncAndNotify } from "./memberSync.ts";
+import { rebaseAssignments, replaceSyncedAssignments, syncAndNotify } from "./memberSync.ts";
 
 /** 同期の結果を渡して実行し、知らせた回数と戻り値を返す */
 async function run(result) {
@@ -62,4 +62,19 @@ test("同期したロールの割当だけを置き換え、保存していな�
   // 全員が外れたロールは、取り直した割当に含まれない
   assert.deepEqual(next, { admin: ["2"], bot: [], game: ["1", "unsaved"] });
   assert.deepEqual(current.admin, ["1", "2"]);
+});
+
+test("保存の後に取り直すと、Backend が一緒に外した割当も画面から消える", () => {
+  const saved = { member: [], obog: ["1"], grade: ["1", "2"] };
+  const fetched = { obog: ["1"], grade: ["2"] };
+
+  assert.deepEqual(rebaseAssignments(saved, saved, fetched), { member: [], obog: ["1"], grade: ["2"] });
+});
+
+test("保存の後に画面で加えた変更は、取り直しても残る", () => {
+  const saved = { grade: ["1", "2"], game: ["1", "3"] };
+  const current = { grade: ["1", "2", "4"], game: ["3"], added: ["5"] };
+  const fetched = { grade: ["2"], game: ["1", "3", "9"] };
+
+  assert.deepEqual(rebaseAssignments(current, saved, fetched), { grade: ["2", "4"], game: ["3", "9"], added: ["5"] });
 });
