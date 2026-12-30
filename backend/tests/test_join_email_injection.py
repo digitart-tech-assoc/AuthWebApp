@@ -6,6 +6,7 @@ from pydantic import ValidationError
 
 from app.api.v1 import join as join_api
 from app.api.v1 import student as student_api
+from app.services import discord_client
 from app.services.brevo_client import BrevoClient
 from tests.request_factory import make_request
 
@@ -89,7 +90,7 @@ async def test_join_verify_does_not_put_stored_name_in_invite_email(monkeypatch)
 	monkeypatch.setenv("DISCORD_TOKEN", "dummy-token")
 	monkeypatch.setenv("DISCORD_INVITE_CHANNEL_ID", "dummy-channel")
 	monkeypatch.setattr(join_api.repository, "verify_otp", lambda **kwargs: True)
-	monkeypatch.setattr(join_api, "create_channel_invite", fake_create_channel_invite)
+	monkeypatch.setattr(discord_client, "create_channel_invite", fake_create_channel_invite)
 	monkeypatch.setattr(
 		join_api.repository,
 		"get_join_request",

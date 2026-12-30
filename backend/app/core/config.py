@@ -89,6 +89,8 @@ SUB_ACCOUNT_INVITE_EXPIRY_MINUTES: int = 30
 # 招待リンクの発行: discord_id ごとに窓の秒数あたり最大回数
 SUB_ACCOUNT_INVITE_RATE_LIMIT: int = 10
 SUB_ACCOUNT_INVITE_RATE_WINDOW_SECONDS: int = 600
+# 招待の確認と確定（合わせて数える）: discord_id ごとに窓の秒数あたり最大回数。窓は発行と同じ秒数
+SUB_ACCOUNT_INVITE_USE_RATE_LIMIT: int = 20
 
 
 # ============================================================================

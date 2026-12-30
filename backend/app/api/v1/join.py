@@ -25,7 +25,7 @@ from app.core.exceptions import OTPTooManyAttemptsError, OTPVerificationBusyErro
 from app.core.rate_limit import SlidingWindowRateLimiter, enforce_rate_limit, get_client_ip, is_in_networks
 from app.db import repository
 from app.services.brevo_client import BrevoClient
-from app.services.discord_client import create_channel_invite
+from app.services.discord_client import create_single_use_invite_url
 from app.services.provisional_survey import sanitize_join_metadata
 from app.utils.otp import generate_otp_code, hash_otp_code
 
@@ -219,17 +219,7 @@ async def verify_otp(req: JoinVerifyRequest, request: Request) -> JoinVerifyResp
 	# Discord 招待 URL 生成（現在はスタブ）
 	# Attempt to create a single-use invite that expires in 1 week.
 	DISCORD_BOT_TOKEN = os.getenv("DISCORD_TOKEN")
-	DISCORD_INVITE_CHANNEL_ID = os.getenv("DISCORD_INVITE_CHANNEL_ID")
-	discord_invite_url = None
-	if DISCORD_BOT_TOKEN and DISCORD_INVITE_CHANNEL_ID:
-		try:
-			invite = await create_channel_invite(DISCORD_INVITE_CHANNEL_ID, DISCORD_BOT_TOKEN, max_uses=1, max_age_seconds=7 * 24 * 60 * 60)
-			code = invite.get("code") or invite.get("id")
-			if code:
-				discord_invite_url = f"https://discord.gg/{code}"
-		except Exception as exc:
-			logger.warning("Failed to create Discord channel invite: %s", exc, exc_info=True)
-			discord_invite_url = None
+	discord_invite_url = await create_single_use_invite_url(DISCORD_BOT_TOKEN) if DISCORD_BOT_TOKEN else None
 
 	# If we have a discord invite URL, attempt to email it to the user
 	if discord_invite_url:
