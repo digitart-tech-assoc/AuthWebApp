@@ -1,4 +1,4 @@
-"""役割: 最後の push の後に Discord にあったロールの値（基準値）の保存と取得（#323）"""
+"""役割: 最後に push で Discord に反映できたロールの値（基準値）の保存と取得（#323）"""
 
 from __future__ import annotations
 
@@ -19,7 +19,8 @@ def fetch_push_baselines() -> dict[str, dict[str, Any]]:
 
 
 def save_push_baselines(roles: list[dict[str, Any]], keep_ids: set[str]) -> None:
-	"""roles の値を基準値として保存する。keep_ids（Discord にあるロールの ID）にないロールの基準値は消す。"""
+	"""roles の値を基準値として保存する。keep_ids（Discord にあるロールの ID）にないロールの基準値は消し、
+	keep_ids にあって roles にないロールの基準値は変えない。"""
 	with _connect() as conn:
 		with conn.cursor() as cur:
 			cur.execute("DELETE FROM role_push_baselines WHERE role_id <> ALL(%s)", (sorted(keep_ids),))

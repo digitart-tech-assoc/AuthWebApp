@@ -78,7 +78,7 @@ DB のマニフェスト（`role_manifests`）を Desired State として読み�
 * **ロール定義**: マニフェストにないロールの削除を先に行い、そのあとでロールの作成・更新を行います（#235）。ロール数が Discord の上限ちょうどのときに、1 つ削除して 1 つ追加する保存を、削除前の作成が上限（`30005`）で失敗せずに反映するためです。
   * マニフェストにあって Discord にないロールは作成し、DB のロール ID（`role_manifests` / `role_member_assignments`）を作成したロールの ID に置き換えます。仮 ID（`draft-…`）の新規ロールも、Discord で直接削除されたロールも同じです。同じ push の中で並び替えと割り当ても反映するため、作り直したロールは元のメンバーに付きます（#322）。
   * 会員種別のロール（`ADMIN_ROLE_IDS` / `MEMBER_ROLE_IDS` / `OBOG_ROLE_IDS` / `SUB_USER_ROLE_IDS` / `PRE_MEMBER_ROLE_ID` で指定したロール）が Discord にない場合は作り直しません。作り直すと環境変数の ID と一致しなくなるためです。`errors` に `Failed to create role <role_id> (membership role is missing in Discord; restore it and update the role ID settings)` が入り、`ok` は `false` になります。Discord でロールを作り直し、環境変数と DB のロール ID を新しい ID に更新してください。DB にないロールは push で削除されるため、更新が終わるまで push しないでください。開いたままの管理画面は古いロール ID を持っており、そのまま保存すると DB に古い ID の行が復活することがあるため、更新が終わったら画面を再読み込みしてください。ロール数も上限に達している場合（`role_limit_reached` が `true`）は、そのままではロールを作り直せないため、先に Discord で直接、不要なロールを削除して枠を空けます。直接削除したロールはマニフェストに残っていると push で作り直されるため、ID の更新が終わったら、マニフェストからも削除して push してください。
-* **基準値の保存**: ロール定義の反映後、Discord にある各ロールの値を `role_push_baselines` に保存します（#323）。更新に失敗したロールは、Discord に残っている値を保存します。保存に失敗した場合はエラーログだけを残し、push を続けます。
+* **基準値の保存**: ロール定義の反映後、Discord に反映できた（DB と一致している）ロールの値を `role_push_baselines` に保存します（#323）。更新や削除に失敗したロールは、前の基準値を変えません。Discord で直接行われた変更がまだ残っていて、次の push で失われるため、次の保存でももう一度知らせます。保存に失敗した場合はエラーログだけを残し、push を続けます。
 * **並び順**: [マニフェスト API の「ロールの並び順」](manifest.md#ロールの並び順327)で導いた順序を、下から `1..N` の `position` にして送ります。
   * push の最初に、Bot の最上位ロール以上のロール（`is_locked`）を Discord に合わせて更新します（#327）。Bot はこれらのロールを動かせないため、順序も Discord に合わせます。Bot より下に移ったロールは、属するカテゴリの末尾に入れます。変わった行は監査ログに記録します。
   * Bot の最上位ロールを特定できない場合は、保存済みの `is_locked` のまま続けます。
@@ -116,12 +116,12 @@ push すると失われる、Discord で直接行われたロールの変更を�
 
 | フィールド | 説明 |
 |---|---|
-| `changed` | 最後の push の後に Discord で変更され、DB の値とも違うロール。`discord` には、変わったフィールド（`name` / `color` / `hoist` / `mentionable` / `permissions`）の Discord の値だけが入る |
+| `changed` | 最後に反映できた push の後に Discord で変更され、DB の値とも違うロール。`discord` には、変わったフィールド（`name` / `color` / `hoist` / `mentionable` / `permissions`）の Discord の値だけが入る |
 | `added` | Discord で作成され、DB にないロール（push で削除される） |
 | `removed` | Discord で削除されたロール。`recreated` が `false` のロール（会員種別）は、push で作り直されない |
 
 * 最後に push した値は `role_push_baselines` から読みます。記録がないロールは DB の値と比べます。
-* 並び順の変更は対象外です。managed ロールと `@everyone` は含めません。`is_locked` のロールは `changed` に含めません（Bot が上書きできないため）。
+* 並び順の変更は対象外です。managed ロール、`@everyone`、Bot の最上位ロール以上のロールは、Bot が変更・削除できないため `changed` / `added` に含めません。Bot より上かどうかは、DB の `is_locked` ではなく Discord の今の位置で判定します。Bot の最上位ロールを特定できない場合は、見落とさないよう除かずに返します。
 * Discord からロールを取得できない場合は 502 を返します。
 
 ---

@@ -25,8 +25,10 @@ def _role(role_id, **kwargs):
 	}
 
 
-def _detect(db_roles, discord_roles, baselines=(), membership_ids=frozenset()):
-	return detect_role_drift(db_roles, discord_roles, {r["role_id"]: r for r in baselines}, GUILD_ID, set(membership_ids))
+def _detect(db_roles, discord_roles, baselines=(), membership_ids=frozenset(), bot_position=10):
+	return detect_role_drift(
+		db_roles, discord_roles, {r["role_id"]: r for r in baselines}, GUILD_ID, set(membership_ids), bot_position
+	)
 
 
 def test_detects_permissions_changed_in_discord():
@@ -53,9 +55,22 @@ def test_role_without_baseline_is_compared_with_db():
 	assert _detect([_role("11")], [_role("11", mentionable=True)])["changed"][0]["discord"] == {"mentionable": True}
 
 
-@pytest.mark.parametrize(("db_extra", "discord_extra"), [({"is_locked": True}, {}), ({}, {"managed": True})])
-def test_role_not_changed_by_push_is_not_detected(db_extra, discord_extra):
-	assert _detect([_role("11", **db_extra)], [_role("11", permissions=8, **discord_extra)]) == NO_DRIFT
+@pytest.mark.parametrize("discord_extra", [{"position": 10}, {"position": 11}, {"managed": True}])
+def test_role_not_changed_by_push_is_not_detected(discord_extra):
+	assert _detect([_role("11")], [_role("11", permissions=8, **discord_extra)]) == NO_DRIFT
+	# DB にないロールも、push で削除できない
+	assert _detect([], [_role("11", **discord_extra)]) == NO_DRIFT
+
+
+def test_current_position_is_used_instead_of_saved_is_locked():
+	# is_locked は push のときにしか更新されない。Bot を上に移した直後は、古い値のままになる
+	result = _detect([_role("11", is_locked=True)], [_role("11", permissions=8, position=9)])
+	assert result["changed"][0]["discord"] == {"permissions": 8}
+
+
+def test_all_roles_are_checked_when_bot_position_is_unknown():
+	result = _detect([_role("11")], [_role("11", permissions=8, position=99), _role("12", position=99)], bot_position=None)
+	assert [r["role_id"] for r in result["changed"] + result["added"]] == ["11", "12"]
 
 
 def test_added_roles_exclude_everyone_managed_and_failed_deletion():
@@ -97,13 +112,67 @@ async def test_sync_result_is_saved_as_baseline(db, monkeypatch):
 	actual = [_role(GUILD_ID), _role("11"), _role("12", permissions=8), _role("13"), _role("14", managed=True)]
 
 	result = await roles_api._sync_role_definitions(desired, actual, "token")
-	await roles_api._save_push_baselines(result[7], result[5])
+	await roles_api._save_push_baselines(result[7], result[8], result[4], result[5])
 
-	# 更新できたロールは反映した値、失敗したロールは Discord に残っている値。消したロールと managed は残さない
+	# 反映できたロールだけを保存する。更新に失敗したロール・消したロール・managed は保存しない
 	assert {rid: (r["name"], r["permissions"]) for rid, r in db.push_baselines.items()} == {
-		"11": ("role", 1), "12": ("role", 8), "90": ("new", 0),
+		"11": ("role", 1), "90": ("new", 0),
 	}
 	assert push_baseline_repository.fetch_push_baselines() == db.push_baselines
+
+
+async def _push_with_discord_failure(monkeypatch, desired, actual):
+	"""Discord でのロールの更新と削除がすべて失敗する push で、基準値を保存する"""
+	for name in ("edit_guild_role", "delete_guild_role"):
+		monkeypatch.setattr(roles_api, name, AsyncMock(side_effect=RuntimeError("failed")))
+	result = await roles_api._sync_role_definitions(desired, actual, "token")
+	assert result[6]
+	await roles_api._save_push_baselines(result[7], result[8], result[4], result[5])
+
+
+def _detect_with_saved_baselines(db_roles, discord_roles, bot_position=10):
+	baselines = push_baseline_repository.fetch_push_baselines()
+	return detect_role_drift(db_roles, discord_roles, baselines, GUILD_ID, set(), bot_position)
+
+
+def _baseline(role):
+	return {f: role[f] for f in push_baseline_repository.BASELINE_FIELDS}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("has_baseline", [True, False])
+async def test_drift_is_detected_again_after_failed_update(db, monkeypatch, has_baseline):
+	desired, actual = [_role("11")], [_role("11", permissions=8)]
+	if has_baseline:
+		db.push_baselines["11"] = _baseline(_role("11"))
+	before = _detect_with_saved_baselines(desired, actual)
+
+	await _push_with_discord_failure(monkeypatch, desired, actual)
+
+	assert before["changed"][0]["discord"] == {"permissions": 8}
+	assert _detect_with_saved_baselines(desired, actual) == before
+
+
+@pytest.mark.asyncio
+async def test_drift_is_detected_after_bot_is_moved_above_role(db, monkeypatch):
+	desired, actual = [_role("11", is_locked=True)], [_role("11", permissions=8, position=5)]
+	db.push_baselines["11"] = _baseline(_role("11"))
+	assert _detect_with_saved_baselines(desired, actual, bot_position=3) == NO_DRIFT
+
+	await _push_with_discord_failure(monkeypatch, desired, actual)
+
+	assert _detect_with_saved_baselines(desired, actual, bot_position=6)["changed"][0]["discord"] == {"permissions": 8}
+
+
+@pytest.mark.asyncio
+async def test_failed_deletion_keeps_whether_role_was_added_in_discord(db, monkeypatch):
+	# 21 は画面で削除したロール（基準値がある）、22 は Discord で作られたロール
+	db.push_baselines["21"] = _baseline(_role("21"))
+	actual = [_role("21"), _role("22", name="added")]
+
+	await _push_with_discord_failure(monkeypatch, [], actual)
+
+	assert _detect_with_saved_baselines([], actual)["added"] == [{"role_id": "22", "name": "added"}]
 
 
 @pytest.mark.asyncio
@@ -112,7 +181,7 @@ async def test_failure_to_save_baseline_does_not_stop_push(monkeypatch, caplog):
 		raise RuntimeError("secret")
 
 	monkeypatch.setattr(roles_api, "save_push_baselines", _fail)
-	await roles_api._save_push_baselines({"11": _role("11")}, set())
+	await roles_api._save_push_baselines({"11": _role("11")}, {"11": _role("11")}, set(), set())
 	assert "failed to save the baselines" in caplog.text
 	assert "secret" not in caplog.text
 
@@ -129,11 +198,14 @@ def _login(app_role):
 	main.app.dependency_overrides[get_current_principal] = lambda: {"sub": "s", "discord_id": "1", "app_role": app_role}
 
 
-def test_preview_returns_drift(client, db, monkeypatch):
+@pytest.mark.parametrize("bot_member", [{"role_ids": ["99"]}, None, RuntimeError("secret")])
+def test_preview_returns_drift(client, db, monkeypatch, caplog, bot_member):
 	_login("admin")
-	db.push_baselines["11"] = {f: _role("11")[f] for f in push_baseline_repository.BASELINE_FIELDS}
+	db.push_baselines["11"] = _baseline(_role("11"))
 	monkeypatch.setattr(roles_api, "_get_token", lambda: "token")
-	monkeypatch.setattr(roles_api, "fetch_guild_roles", AsyncMock(return_value=[_role("11", permissions=8)]))
+	discord_roles = [_role("11", permissions=8), _role("99", managed=True, position=10)]
+	monkeypatch.setattr(roles_api, "fetch_guild_roles", AsyncMock(return_value=discord_roles))
+	monkeypatch.setattr(roles_api, "fetch_bot_guild_member", AsyncMock(side_effect=[bot_member]))
 	monkeypatch.setattr(roles_api, "fetch_manifest", lambda: {"categories": [], "roles": [_role("11")]})
 
 	res = client.get("/api/v1/roles/push/preview")
@@ -141,6 +213,18 @@ def test_preview_returns_drift(client, db, monkeypatch):
 	assert res.status_code == 200
 	assert res.json() == {**NO_DRIFT, "changed": [{"role_id": "11", "name": "role", "discord": {"permissions": 8}}]}
 	assert db.writes() == []
+	assert "secret" not in caplog.text
+
+
+def test_preview_excludes_roles_above_bot(client, db, monkeypatch):
+	_login("admin")
+	monkeypatch.setattr(roles_api, "_get_token", lambda: "token")
+	discord_roles = [_role("11", permissions=8, position=11), _role("12", position=12), _role("99", managed=True, position=10)]
+	monkeypatch.setattr(roles_api, "fetch_guild_roles", AsyncMock(return_value=discord_roles))
+	monkeypatch.setattr(roles_api, "fetch_bot_guild_member", AsyncMock(return_value={"role_ids": ["99"]}))
+	monkeypatch.setattr(roles_api, "fetch_manifest", lambda: {"categories": [], "roles": [_role("11")]})
+
+	assert client.get("/api/v1/roles/push/preview").json() == NO_DRIFT
 
 
 def test_preview_requires_admin(client):
@@ -152,5 +236,6 @@ def test_preview_returns_502_when_discord_fails(client, monkeypatch):
 	_login("admin")
 	monkeypatch.setattr(roles_api, "_get_token", lambda: "token")
 	monkeypatch.setattr(roles_api, "fetch_guild_roles", AsyncMock(side_effect=RuntimeError("secret")))
+	monkeypatch.setattr(roles_api, "fetch_bot_guild_member", AsyncMock(return_value=None))
 	res = client.get("/api/v1/roles/push/preview")
 	assert (res.status_code, res.json()) == (502, {"detail": "Failed to fetch roles from Discord"})

@@ -14,6 +14,7 @@ def detect_role_drift(
 	baselines: dict[str, dict[str, Any]],
 	guild_id: str,
 	membership_ids: set[str],
+	bot_position: int | None,
 ) -> dict[str, list[dict[str, Any]]]:
 	"""push すると失われる、Discord で直接行われた変更を返す。
 
@@ -22,6 +23,8 @@ def detect_role_drift(
 	- removed: Discord で削除されたロール（会員種別のロール以外は push で作り直される）
 	基準値がないロールは DB の値と比べる。通常は保存と push を続けて行うため、保存の前なら DB の値が最後に反映した値になる。
 	push で変更しないロール（@everyone・managed・Bot の最上位ロール以上）は changed / added に含めない。
+	Bot より上かどうかは、Discord の今の位置と bot_position で判定する。DB の is_locked は push のときにしか更新されず、
+	Bot を上に移した直後は古いため使わない。bot_position が None（特定できない）なら、見落とさないよう除かずに返す。
 	"""
 	db_by_id = {r["role_id"]: r for r in db_roles}
 	discord_by_id = {r["role_id"]: r for r in discord_roles}
@@ -29,13 +32,13 @@ def detect_role_drift(
 	for role_id, actual in discord_by_id.items():
 		if role_id == guild_id or actual.get("managed"):
 			continue
+		if bot_position is not None and actual["position"] >= bot_position:
+			continue
 		saved = db_by_id.get(role_id)
 		if saved is None:
 			# 基準値があれば、画面で削除したロールの削除が前の push で失敗したもの（Discord での変更ではない）
 			if role_id not in baselines:
 				added.append({"role_id": role_id, "name": actual["name"]})
-			continue
-		if saved.get("is_locked"):
 			continue
 		overwritten = build_role_edit_payload(saved, actual)
 		drifted = build_role_edit_payload(baselines.get(role_id, saved), actual)
