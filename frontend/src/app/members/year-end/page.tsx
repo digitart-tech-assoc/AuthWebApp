@@ -11,10 +11,11 @@ import { inputClass } from "@/components/forms/FormField"
 import { alertError, alertNeutral, textLink } from "@/components/site/siteStyles"
 import { ANSWER_LABELS, answerLabel } from "@/lib/yearEndAnswer"
 import { formatDate } from "../_components/memberList"
+import ApplyPanel from "./_components/ApplyPanel"
 import PostRetry from "./_components/PostRetry"
 import StartPanel from "./_components/StartPanel"
 import UntargetedMembers from "./_components/UntargetedMembers"
-import { countYearEnd, filterYearEnd, gradeLabel, KIND_LABELS, membershipLabel, type YearEndFilters } from "./_components/yearEndList"
+import { actionLabel, countYearEnd, filterYearEnd, gradeLabel, KIND_LABELS, membershipLabel, type YearEndFilters } from "./_components/yearEndList"
 
 const selectClass = `${inputClass} h-11 cursor-pointer`
 
@@ -90,6 +91,10 @@ export default function YearEndPage() {
 
         {overview?.round?.is_open && !overview.round.posted && <PostRetry onPosted={() => load(overview.fiscal_year)} />}
 
+        {overview?.round && !overview.round.is_open && (
+          <ApplyPanel key={overview.fiscal_year} overview={overview} onApplied={() => load(overview.fiscal_year)} />
+        )}
+
         <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-slate-200 bg-slate-200 lg:grid-cols-4">
           {(
             [
@@ -161,7 +166,7 @@ export default function YearEndPage() {
           </div>
 
           {rows.length > 0 ? (
-            // 狭い画面では、学生番号・区分・回答日・会員種別の列を省く
+            // 狭い画面では、学生番号・学年・区分・回答日・会員種別の列を省く
             <table className="w-full border-t border-slate-200 text-left text-sm">
               <caption className="sr-only">対象者と回答の一覧</caption>
               <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-700">
@@ -172,7 +177,7 @@ export default function YearEndPage() {
                   <th scope="col" className="hidden px-3 py-3.5 font-semibold md:table-cell">
                     学生番号
                   </th>
-                  <th scope="col" className="px-3 py-3.5 font-semibold">
+                  <th scope="col" className="hidden px-3 py-3.5 font-semibold sm:table-cell">
                     学年
                   </th>
                   <th scope="col" className="hidden px-3 py-3.5 font-semibold sm:table-cell">
@@ -183,6 +188,9 @@ export default function YearEndPage() {
                   </th>
                   <th scope="col" className="hidden px-3 py-3.5 font-semibold lg:table-cell">
                     回答日
+                  </th>
+                  <th scope="col" className="px-3 py-3.5 font-semibold">
+                    反映
                   </th>
                   <th scope="col" className="hidden px-3 py-3.5 pr-5 font-semibold lg:table-cell">
                     今の会員種別
@@ -199,10 +207,11 @@ export default function YearEndPage() {
                       {member.name && <span className="block text-xs text-slate-600">{member.discord_name ?? "—"}</span>}
                     </td>
                     <td className="hidden px-3 py-2 font-mono whitespace-nowrap md:table-cell">{member.student_number ?? "—"}</td>
-                    <td className="px-3 py-2 whitespace-nowrap">{gradeLabel(member) || "—"}</td>
+                    <td className="hidden px-3 py-2 whitespace-nowrap sm:table-cell">{gradeLabel(member) || "—"}</td>
                     <td className="hidden px-3 py-2 whitespace-nowrap sm:table-cell">{member.kind ? KIND_LABELS[member.kind] : "—"}</td>
                     <td className={`px-3 py-2 ${member.answer ? "text-slate-900" : ""}`}>{answerLabel(member)}</td>
                     <td className="hidden px-3 py-2 font-mono whitespace-nowrap lg:table-cell">{formatDate(member.answered_at) || "—"}</td>
+                    <td className="px-3 py-2">{actionLabel(member)}</td>
                     <td className="hidden px-3 py-2 pr-5 whitespace-nowrap lg:table-cell">{membershipLabel(member)}</td>
                   </tr>
                 ))}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { countYearEnd, filterYearEnd, gradeLabel, membershipLabel, postErrorMessage, startErrorMessage } from "./yearEndList.ts";
+import { actionLabel, applyErrorMessage, countActions, countYearEnd, filterYearEnd, gradeLabel, membershipLabel, postErrorMessage, startErrorMessage } from "./yearEndList.ts";
 
 const member = (discord_id, kind, answer = null, extra = {}) => ({
   discord_id,
@@ -48,4 +48,23 @@ test("始められない理由ごとに文言を変える", () => {
 test("投稿できない理由ごとに文言を変える", () => {
   const codes = ["already_posting", "closed", "discord_not_configured", "unexpected", null];
   assert.equal(new Set(codes.map(postErrorMessage)).size, 4);
+});
+
+test("一括反映で行うことを表示し、人数を数える", () => {
+  const list = ["obog", "grade_up", "grade_up", "keep", "manual", "applied", null].map((action) => ({ ...members[0], grade: 3, action }));
+  assert.deepEqual(list.map(actionLabel), [
+    "OB/OG に変更",
+    "3 年 → 4 年",
+    "3 年 → 4 年",
+    "変更しない",
+    "管理者が確認",
+    "反映済み",
+    "—",
+  ]);
+  assert.deepEqual(countActions(list), { obog: 1, grade_up: 2, keep: 1, manual: 1, applied: 1 });
+});
+
+test("反映できない理由ごとに文言を変える", () => {
+  const codes = ["plan_changed", "still_open", "obog_role_not_configured", "unexpected", null];
+  assert.equal(new Set(codes.map(applyErrorMessage)).size, 4);
 });
