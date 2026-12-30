@@ -32,7 +32,7 @@ pytestmark = pytest.mark.skipif(not SERVER_URL, reason="MIGRATION_TEST_DATABASE_
 # 列を追加するときは、マイグレーションと合わせてここも更新する
 EXPECTED_COLUMNS = {
 	"role_categories": "id name display_order is_collapsed permissions is_restricted",
-	"role_manifests": "role_id name color hoist mentionable permissions position category_id is_managed_by_app is_our_bot updated_at",
+	"role_manifests": "role_id name color hoist mentionable permissions position category_id is_managed_by_app is_our_bot updated_at is_locked",
 	"role_member_assignments": "role_id user_id",
 	"role_audit_logs": "id occurred_at request_id operation system target_type target_id action before after actor_sub actor_discord_id",
 	"users": "id user_id discord_id created_at updated_at",
