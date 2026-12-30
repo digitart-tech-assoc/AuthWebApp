@@ -12,7 +12,7 @@ import {
 import { useCategoryDnd } from "./useCategoryDnd";
 import RoleList from "./RoleList";
 import MembersPanel from "./MembersPanel";
-import { replaceSyncedAssignments } from "./memberSync";
+import { rebaseAssignments, replaceSyncedAssignments } from "./memberSync";
 import PermissionEditorPanel from "./PermissionEditor";
 import NewRoleModal from "./NewRoleModal";
 import RoleMemberModal from "./RoleMemberModal";
@@ -21,7 +21,7 @@ import SortableCategoryItem from "./SortableCategoryItem";
 import RoleDiffModal from "./RoleDiffModal";
 import { useRoleModals } from "./useRoleModals";
 import { calculateDifferences, buildManifestPatchPayload } from "./roleDiff";
-import { moveToCategory, positionAtBottom, reorderInCategory, sortRoles } from "./roleOrder";
+import { moveToCategory, nextDisplayOrder, positionAtBottom, reorderInCategory, sortRoles } from "./roleOrder";
 import { pushErrorMessage, readSaveErrorCause, saveErrorMessage } from "./saveError";
 import {
   fetchRoleMembers,
@@ -214,6 +214,20 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
     }
   }, []);
 
+  // 保存の後に割当を取り直す。Backend が一緒に外した割当（OB/OG にした人の学年ロールなど。#352）が画面に残ると、
+  // 次の保存で差分に入らず、DB と食い違う
+  const refreshAfterSave = useCallback(async (saved: Record<string, string[]>) => {
+    try {
+      const { assignments: fetched } = await fetchRoleMembers();
+      if (!fetched) return;
+      setMembersByRole((prev) => rebaseAssignments(prev, saved, fetched));
+      setBaseMembersByRole(fetched);
+      initialAssignmentsRef.current = fetched;
+    } catch (e) {
+      console.error("Failed to refresh assignments after save", e);
+    }
+  }, []);
+
   const normalizedQuery = query.trim().toLowerCase();
   const filteredRoles = useMemo(() => {
     const sorted = sortRoles(allRoles, localCategories);
@@ -303,6 +317,7 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
       setSaveState("saved");
       setPendingRoles(null);
       setPendingCats(null);
+      await refreshAfterSave(membersByRole);
 
       // 4. Discord同期（POST /api/roles/push）
       showStatus({ kind: "info", msg: "Discordへ同期中..." });
@@ -325,7 +340,9 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
 
   // ===== Reorder =====
   function reorderGroup(orderedRoleIds: string[]) {
-    setAllRoles(reorderInCategory(allRoles, localCategories, orderedRoleIds));
+    const nextRoles = reorderInCategory(allRoles, localCategories, orderedRoleIds);
+    if (!nextRoles) return;
+    setAllRoles(nextRoles);
     setHasUnsaved(true);
     setSaveState("idle");
   }
@@ -364,7 +381,7 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
     const newCat: Category = {
       id: newCatId,
       name,
-      display_order: localCategories.length,
+      display_order: nextDisplayOrder(localCategories),
       is_collapsed: false,
       permissions: 0,
       is_restricted: newCategoryRestricted,

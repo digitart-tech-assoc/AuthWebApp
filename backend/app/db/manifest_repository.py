@@ -389,6 +389,7 @@ def _locked_role_changes(
 	return {rid: v for rid, v in after.items() if v != (roles[rid]["is_locked"], roles[rid]["position"])}
 
 
+@retry_on_deadlock
 def update_locked_roles(
 	discord_positions: dict[str, int], bot_position: int, audit: AuditContext | None = None,
 ) -> None:
@@ -396,6 +397,7 @@ def update_locked_roles(
 
 	discord_positions は Discord のロール ID -> position、bot_position は Bot の最上位ロールの position。
 	変わった行だけを更新し、同じトランザクションで監査ログに記録する。
+	デッドロックで失敗した場合は、1 回だけ呼び直す（retry_on_deadlock。#264）。
 	"""
 	with _connect() as conn:
 		with conn.cursor() as cur:

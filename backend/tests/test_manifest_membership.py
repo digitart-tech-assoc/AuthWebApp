@@ -341,3 +341,148 @@ def test_put_endpoint_returns_400_on_invalid_membership(client, monkeypatch):
 	res = client.put("/api/v1/manifest", json={"role_assignments": {SUB: [USER]}})
 
 	assert res.status_code == 400
+
+
+# --- 学年のロール（#352） ---
+
+@pytest.mark.parametrize(("changes", "held"), [
+	pytest.param({MEMBER: _remove(USER), OBOG: _add(USER)}, set(), id="obog"),
+	pytest.param({OBOG: _add(USER)}, {"grade-b4"}, id="member and obog"),
+	pytest.param({MEMBER: _remove(USER)}, {"grade-b4"}, id="neither"),
+])
+def test_grade_roles_are_removed_when_saved_as_obog(db, changes, held):
+	db.add_category("c1", "学年")
+	db.add_role("grade-b4", "B4", category_id="c1")
+	db.assign(MEMBER, USER)
+	db.assign("grade-b4", USER)
+	db.add_membership(USER, "member")
+
+	_patch(changes)
+
+	assert {role_id for role_id, user_id in db.assignments if user_id == USER} - {MEMBER, OBOG} == held
+
+
+# --- サブアカウントの追従（#343） ---
+
+@pytest.fixture
+def sub_accounts(db):
+	"""USER（member）に 2 つのサブアカウントがあり、対応のないサブアカウント（300）もいる状態"""
+	db.assign(MEMBER, USER, "200")
+	db.add_membership(USER, "member")
+	db.add_membership("200", "member")
+	for sub_id, owner in (("901", USER), ("902", USER), ("903", "200"), ("300", None)):
+		db.assign(SUB, sub_id)
+		db.add_membership(sub_id, "sub_user", owner=owner)
+	return db
+
+
+def _sub_users(db):
+	return {d for d, t in db.memberships if t == "sub_user"}
+
+
+def test_losing_membership_removes_own_sub_accounts(sub_accounts):
+	db = sub_accounts
+
+	_patch({MEMBER: _remove(USER)})
+
+	assert _sub_users(db) == {"903", "300"}
+	assert db.members_of(SUB) == {"903", "300"}
+	assert db.owners == {"903": "200"}
+	logs = [(log["target_type"], log["target_id"], log["before"], log["after"]) for log in db.audit_logs if log["target_id"] == "901"]
+	assert logs == [
+		("membership", "901", {"owner_discord_id": USER}, {"added": [], "removed": ["sub_user"]}),
+		("member_roles", "901", None, {"added": [], "removed": [SUB]}),
+	]
+	assert {log["request_id"] for log in db.audit_logs} == {"req-1"}
+
+
+def test_member_to_obog_keeps_sub_accounts(sub_accounts):
+	_patch({MEMBER: _remove(USER), OBOG: _add(USER)})
+
+	assert _sub_users(sub_accounts) == {"901", "902", "903", "300"}
+
+
+def test_losing_one_of_member_and_obog_keeps_sub_accounts(sub_accounts):
+	sub_accounts.assign(OBOG, USER)
+	sub_accounts.add_membership(USER, "obog")
+
+	_patch({OBOG: _remove(USER)})
+	assert "901" in _sub_users(sub_accounts)
+
+	_patch({MEMBER: _remove(USER)})
+	assert "901" not in _sub_users(sub_accounts)
+
+
+@pytest.mark.parametrize("env_var", ["MEMBER_ROLE_IDS", "OBOG_ROLE_IDS", "SUB_USER_ROLE_IDS"])
+def test_sub_accounts_are_kept_when_role_ids_are_not_configured(sub_accounts, monkeypatch, caplog, env_var):
+	# 未設定の種別は一般ロールとして扱うため、退会かどうかの判定や sub垢 の割当の削除ができない
+	db = sub_accounts
+	lost = MEMBER
+	if env_var == "MEMBER_ROLE_IDS":
+		lost = OBOG
+		db.memberships.pop((USER, "member"))
+		db.assign(OBOG, USER)
+		db.add_membership(USER, "obog")
+	monkeypatch.setenv(env_var, "")
+
+	_patch({lost: _remove(USER), **({OBOG: _add(USER)} if env_var == "OBOG_ROLE_IDS" else {})})
+
+	assert _sub_users(db) == {"901", "902", "903", "300"}
+	assert db.members_of(SUB) == {"901", "902", "903", "300"}
+	assert db.owners == {"901": USER, "902": USER, "903": "200"}
+	assert [log["target_id"] for log in _membership_logs(db)] == [USER]
+	warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+	assert len(warnings) == 1
+	assert env_var in warnings[0] and USER in warnings[0]
+
+
+def test_no_warning_without_sub_accounts(db, monkeypatch, caplog):
+	db.assign(MEMBER, USER)
+	db.add_membership(USER, "member")
+	monkeypatch.setenv("OBOG_ROLE_IDS", "")
+
+	_patch({MEMBER: _remove(USER)})
+
+	assert [r for r in caplog.records if r.levelname == "WARNING"] == []
+
+
+def test_assignment_without_row_keeps_sub_accounts_until_it_is_removed(sub_accounts):
+	# OB/OG ロールの割当だけがあり、obog の行がない人
+	db = sub_accounts
+	db.assign(OBOG, USER)
+
+	_patch({MEMBER: _remove(USER)})
+	assert _sub_users(db) == {"901", "902", "903", "300"}
+	assert db.members_of(SUB) == {"901", "902", "903", "300"}
+
+	# 割当もなくなれば外す（obog の行の削除は起きない）
+	_patch({OBOG: _remove(USER)})
+	assert _sub_users(db) == {"903", "300"}
+	assert db.members_of(SUB) == {"903", "300"}
+
+
+def test_removing_sub_role_records_owner(sub_accounts):
+	_patch({SUB: _remove("901", "300")})
+
+	assert {log["target_id"]: log["before"] for log in _membership_logs(sub_accounts)} == {
+		"901": {"owner_discord_id": USER}, "300": None,
+	}
+	assert "901" not in sub_accounts.owners
+
+
+def test_sub_account_changed_in_same_save_is_handled_once(sub_accounts):
+	# 本アカウントの失効と同じ保存で、サブアカウントの 1 つを member に変える
+	_patch({MEMBER: {"added": ["901"], "removed": [USER]}, SUB: _remove("901")})
+
+	assert sub_accounts.membership_types_of("901") == {"member"}
+	assert sub_accounts.membership_types_of("902") == set()
+
+
+def test_failed_save_keeps_sub_accounts(sub_accounts):
+	sub_accounts.fail_audit_insert = True
+
+	with pytest.raises(Exception):
+		_patch({MEMBER: _remove(USER)})
+
+	assert _sub_users(sub_accounts) == {"901", "902", "903", "300"}
+	assert sub_accounts.owners["901"] == USER
