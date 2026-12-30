@@ -93,6 +93,21 @@ def test_start_twice_is_rejected(cur):
 	cur.connection_mock.commit.assert_not_called()
 
 
+@pytest.mark.parametrize(
+	("fiscal_year", "started", "expected"),
+	[(2026, True, True), (2025, True, True), (2024, True, False), (2026, False, False)],
+)
+def test_overview_lists_members_joined_after_start(cur, monkeypatch, fiscal_year, started, expected):
+	joined = datetime(2027, 3, 12, 3, 0, tzinfo=timezone.utc)
+	monkeypatch.setattr(repo, "academic_year", lambda: 2026)
+	cur.fetchone.return_value = (date(2027, 3, 25), MARCH) if started else None
+	cur.fetchall.side_effect = [[(fiscal_year,)], [], [("9", "見本 九", "sample_9", "1A124009", 3, joined)]]
+	assert repo.get_overview(fiscal_year)["untargeted"] == ([{
+		"discord_id": "9", "name": "見本 九", "discord_name": "sample_9",
+		"student_number": "1A124009", "grade": 3, "member_since": joined.isoformat(),
+	}] if expected else [])
+
+
 @pytest.fixture
 def client():
 	def login(role):
