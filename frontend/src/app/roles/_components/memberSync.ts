@@ -28,3 +28,22 @@ export function replaceSyncedAssignments(
 	for (const roleId of syncedRoleIds) next[roleId] = [...(fetched[roleId] ?? [])];
 	return next;
 }
+
+/**
+ * 保存の後に取り直した割当（fetched）を画面に反映する。OB/OG にした人の学年ロールなど、Backend が一緒に外した割当も反映される（#352）。
+ * 保存した内容（saved）の後に画面で加えた変更は、消さずに取り直した割当へ載せる
+ */
+export function rebaseAssignments(
+	current: Record<string, string[]>,
+	saved: Record<string, string[]>,
+	fetched: Record<string, string[]>,
+): Record<string, string[]> {
+	const next: Record<string, string[]> = {};
+	for (const roleId of new Set([...Object.keys(fetched), ...Object.keys(current), ...Object.keys(saved)])) {
+		const before = new Set(saved[roleId]);
+		const after = new Set(current[roleId]);
+		const kept = (fetched[roleId] ?? []).filter((id) => !before.has(id) || after.has(id));
+		next[roleId] = [...new Set([...kept, ...[...after].filter((id) => !before.has(id))])];
+	}
+	return next;
+}
