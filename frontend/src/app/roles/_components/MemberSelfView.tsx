@@ -12,7 +12,7 @@ import { panel, panelTitle } from "@/components/site/siteStyles";
 import { fetchMyRoleAssignments, selfBatchRoles, selfCreateRole } from "@/lib/api/roles";
 import { DisplayableError, type StatusMessages, messageForStatus } from "@/lib/errorMessages";
 import NewRoleModal from "./NewRoleModal";
-import StatusBanner, { type Status } from "./StatusBanner";
+import StatusBanner, { BOT_CONTROL_UNKNOWN_MESSAGE, type Status } from "./StatusBanner";
 import {
   btnCompact, btnCompactDanger, btnIcon, chevron, groupCard, groupCount, groupHeader, groupName, roleDot, roleDotColor,
   tagNeutral, unsavedBar, unsavedBarBtn,
@@ -36,12 +36,14 @@ type Role = {
   position: number;
   color: string;
   category_id: string | null;
-  is_our_bot?: boolean;
+  bot_manageable: boolean;
 };
 
 type Props = {
   categories: Category[];
   roles: Role[];
+  /** Bot の操作可能範囲を特定できていないか（#213） */
+  botControlUnknown: boolean;
   myDiscordId: string | null;
   displayName: string;
   avatarUrl: string | null;
@@ -77,7 +79,7 @@ const catRoleItemDisabledClass = `${catRoleItemClass} cursor-not-allowed bg-slat
 const catRoleNameClass = "min-w-0 flex-1 text-sm wrap-break-word";
 const mutedTagClass = "shrink-0 text-xs text-slate-600";
 
-export default function MemberSelfView({ categories, roles, myDiscordId, displayName, avatarUrl }: Props) {
+export default function MemberSelfView({ categories, roles, botControlUnknown, myDiscordId, displayName, avatarUrl }: Props) {
   const router = useRouter();
   const [status, setStatus] = useState<Status | null>(null);
   // ロール作成モーダルを開いているカテゴリ
@@ -93,10 +95,6 @@ export default function MemberSelfView({ categories, roles, myDiscordId, display
 
   // Sort roles by position descending (same as Discord hierarchy)
   const sortedRoles = [...roles].sort((a, b) => b.position - a.position);
-
-  // Determine bot role and botPosition for hierarchy constraints
-  const botRole = roles.find((r) => r.is_our_bot) ?? roles.find((r) => r.name.toLowerCase() === "bot");
-  const botPosition = botRole ? botRole.position : undefined;
 
   // Fetch all member assignments
   const fetchMembers = useCallback(async () => {
@@ -262,11 +260,6 @@ export default function MemberSelfView({ categories, roles, myDiscordId, display
   }
 
   // --- Helpers ---
-  function isAboveBot(role: Role): boolean {
-    return botPosition !== undefined && role.position >= botPosition;
-  }
-
-
   function hasRole(roleId: string): boolean {
     if (!myDiscordId) return false;
     return (membersByRole[roleId] ?? []).includes(myDiscordId);
@@ -299,6 +292,8 @@ export default function MemberSelfView({ categories, roles, myDiscordId, display
 
       {/* Status */}
       {status && <StatusBanner key={status.kind} status={status} />}
+
+      {botControlUnknown && <StatusBanner status={{ kind: "error", msg: BOT_CONTROL_UNKNOWN_MESSAGE }} />}
 
       {/* Action bar - PushButtonは自動実行のため非表示 */}
 
@@ -366,7 +361,7 @@ export default function MemberSelfView({ categories, roles, myDiscordId, display
                   <button
                     type="button"
                     className={btnIcon}
-                    disabled={saveState === "saving"}
+                    disabled={saveState === "saving" || botControlUnknown}
                     onClick={(e) => {
                       e.stopPropagation();
                       openCreateRole(cat.id);
@@ -386,18 +381,18 @@ export default function MemberSelfView({ categories, roles, myDiscordId, display
                   )}
                   {catRoles.map((role) => {
                     const assigned = hasRole(role.role_id);
-                    const aboveBot = isAboveBot(role);
+                    const unmanageable = !role.bot_manageable;
                     // 管理者専用カテゴリ・Discord 権限付きロールはセルフ付与・解除の対象外（Backend でも拒否される）
                     const locked = catRestricted || role.permissions !== 0;
 
                     return (
                       <div
                         key={role.role_id}
-                        className={aboveBot ? catRoleItemDisabledClass : catRoleItemClass}
+                        className={unmanageable ? catRoleItemDisabledClass : catRoleItemClass}
                       >
                         <span className={roleDot} style={{ backgroundColor: roleDotColor(role.color) }} />
                         <span className={catRoleNameClass}>{role.name}</span>
-                        {aboveBot ? (
+                        {unmanageable ? (
                           <span className={mutedTagClass}>編集不可</span>
                         ) : locked ? (
                           <span className={mutedTagClass}>変更不可</span>
@@ -441,11 +436,11 @@ export default function MemberSelfView({ categories, roles, myDiscordId, display
             <div className={catRoleListClass}>
               {sortedRoles.map((role) => {
                 const assigned = hasRole(role.role_id);
-                const aboveBot = isAboveBot(role);
+                const unmanageable = !role.bot_manageable;
                 return (
                   <div
                     key={role.role_id}
-                    className={aboveBot ? catRoleItemDisabledClass : catRoleItemClass}
+                    className={unmanageable ? catRoleItemDisabledClass : catRoleItemClass}
                   >
                     <span className={roleDot} style={{ backgroundColor: roleDotColor(role.color) }} />
                     <span className={catRoleNameClass}>{role.name}</span>
