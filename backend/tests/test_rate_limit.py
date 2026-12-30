@@ -279,6 +279,7 @@ async def test_contact_submit_is_limited_per_forwarded_ip(monkeypatch):
 		return {"id": "message-id"}
 
 	monkeypatch.setattr(contact_api, "DISCORD_BOT_TOKEN", "dummy-token")
+	monkeypatch.setattr(contact_api, "DISCORD_SYSTEM_ADMIN_CHANNEL_ID", "7000")
 	monkeypatch.setattr(contact_api, "send_message_to_channel", fake_send_message_to_channel)
 	payload = contact_api.ContactRequest(email="sender@example.com", name="テスト 太郎", message="本文")
 
