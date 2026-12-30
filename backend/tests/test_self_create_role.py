@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from app.api.v1 import roles as roles_api
 from app.core.auth import require_member
 from app.core.config import MEMBERSHIP_ROLE_NAMES, ROLE_SELF_CREATE_RATE_LIMIT
+from app.core.role_order import sort_roles
 from app.db import audit_repository, guild_repository, manifest_repository
 from app.db.audit_repository import AuditContext
 from app.db.manifest_repository import normalize_role_name
@@ -103,10 +104,8 @@ async def _self_create(db, discord: _Discord | None = None, payload=None, princi
 
 
 def _db_order(db: FakeRoleDB) -> list[str]:
-	"""マニフェストのロール ID を上から順に返す。position の重複がないことも確認する"""
-	positions = [r["position"] for r in db.roles.values()]
-	assert len(set(positions)) == len(positions)
-	return sorted(db.roles, key=lambda rid: -db.roles[rid]["position"])
+	"""マニフェストのロール ID を、全体の並び順で上から順に返す。"""
+	return [r["role_id"] for r in sort_roles(db.categories.values(), db.roles.values())]
 
 
 def _summary(db):
@@ -220,12 +219,11 @@ async def test_creates_role_without_permissions_and_assigns_creator(db):
 	assert (saved["name"], saved["color"], saved["permissions"], saved["category_id"]) == ("Splatoon", "#3498DB", 0, "cat-game")
 	# カテゴリの末尾（11 のすぐ下）に入り、別カテゴリの 12 より上になる
 	assert _db_order(db) == ["11", NEW_ROLE_ID, "12"]
-	assert result["role"]["position"] == saved["position"] == 3
+	assert result["role"]["position"] == saved["position"] == 2
 	discord.add.assert_awaited_once_with(roles_api.DISCORD_GUILD_ID, "500", NEW_ROLE_ID, "token")
 	assert db.members_of(NEW_ROLE_ID) == {"500"}
 	assert _summary(db) == [
 		("self_create", "discord", "role", NEW_ROLE_ID, "create"),
-		("self_create", "db", "role", "11", "update"),
 		("self_create", "db", "role", NEW_ROLE_ID, "create"),
 		("self_create", "discord", "role", NEW_ROLE_ID, "reorder"),
 		("self_create", "discord", "member_roles", "500", "update"),
@@ -358,18 +356,18 @@ async def test_rate_limit(db):
 	assert exc_info.value.status_code == 429
 
 
-# --- 作成位置（規則は frontend の rolePosition.ts と同じ） ---
+# --- 作成位置（規則は app/core/role_order.py） ---
 
 def _set_roles(db: FakeRoleDB, *roles: tuple) -> None:
 	"""(role_id, category_id) を上から順に受け取り、マニフェストのロールを置き換える"""
 	db.roles.clear()
 	for i, (role_id, category_id) in enumerate(roles):
-		db.add_role(role_id, f"name-{role_id}", category_id=category_id, position=len(roles) - i, is_our_bot=role_id == "bot")
+		db.add_role(role_id, f"name-{role_id}", category_id=category_id, position=len(roles) - i, is_our_bot=role_id == "bot", is_locked=role_id in ("bot", "admin"))
 
 
-def _insert(db: FakeRoleDB, category_id: str, locked_role_ids=None) -> tuple[dict, list[str]]:
+def _insert(db: FakeRoleDB, category_id: str) -> tuple[dict, list[str]]:
 	role = {"role_id": NEW_ROLE_ID, "name": "Splatoon", "color": "#3498DB", "permissions": 0, "category_id": category_id}
-	return manifest_repository.insert_member_created_role(role, _audit(), locked_role_ids=locked_role_ids)
+	return manifest_repository.insert_member_created_role(role, _audit())
 
 
 @pytest.fixture
@@ -382,16 +380,15 @@ def ordered_categories(db):
 @pytest.mark.parametrize(("roles", "category_id", "expected"), [
 	# カテゴリの末尾
 	([("bot", None), ("1", "cat-game"), ("2", "cat-game"), ("3", "cat-skill")], "cat-game", ["bot", "1", "2", "900", "3"]),
-	# カテゴリのロールが離れているときは、最も下のロールのすぐ下
-	([("bot", None), ("1", "cat-game"), ("3", "cat-skill"), ("2", "cat-game"), ("4", None)], "cat-game", ["bot", "1", "3", "2", "900", "4"]),
-	# 空のカテゴリは、ロールのある直前のカテゴリの末尾
+	# 前のカテゴリのロールより position が大きくても、カテゴリ順に並ぶ
+	([("bot", None), ("1", "cat-game"), ("3", "cat-skill"), ("2", "cat-game"), ("4", None)], "cat-game", ["bot", "1", "2", "900", "3", "4"]),
+	# 空のカテゴリ
 	([("bot", None), ("1", "cat-game"), ("4", "cat-grade")], "cat-skill", ["bot", "1", "900", "4"]),
-	# 直前にもなければ、ロールのある直後のカテゴリの先頭
-	([("bot", None), ("5", None), ("3", "cat-skill"), ("4", "cat-grade")], "cat-game", ["bot", "5", "900", "3", "4"]),
-	# どのカテゴリにもロールがなければ最下位
-	([("bot", None), ("5", None)], "cat-game", ["bot", "5", "900"]),
-	# カテゴリのロールがすべて Bot より上にあるときは、Bot のすぐ下
-	([("1", "cat-game"), ("6", None), ("bot", None), ("5", None)], "cat-game", ["1", "6", "bot", "900", "5"]),
+	([("bot", None), ("5", None), ("3", "cat-skill"), ("4", "cat-grade")], "cat-game", ["bot", "900", "3", "4", "5"]),
+	# どのカテゴリにもロールがなければ、未分類のロールより上
+	([("bot", None), ("5", None)], "cat-game", ["bot", "900", "5"]),
+	# カテゴリに Bot より上のロールしかないときは、Bot のすぐ下
+	([("admin", "cat-game"), ("bot", None), ("5", None)], "cat-game", ["admin", "bot", "900", "5"]),
 	([], "cat-game", ["900"]),
 ])
 def test_new_role_is_placed_by_category(ordered_categories, roles, category_id, expected):
@@ -404,60 +401,42 @@ def test_new_role_is_placed_by_category(ordered_categories, roles, category_id, 
 	assert above == list(reversed(expected[:expected.index(NEW_ROLE_ID)]))
 
 
-@pytest.mark.parametrize(("roles", "locked", "expected"), [
-	# Bot が統合ロール（bot）より上のロール（tool）を持つときは、tool が基準になる
-	(
-		[("tool", None), ("1", "cat-game"), ("2", "cat-game"), ("bot", None)], {"tool"},
-		["tool", "1", "2", "900", "bot"],
-	),
-	([("1", "cat-game"), ("tool", None), ("bot", None), ("5", None)], {"1", "tool"}, ["1", "tool", "900", "bot", "5"]),
-	([("1", "cat-game"), ("tool", None)], {"1", "tool"}, ["1", "tool", "900"]),
-	# Discord で削除されたロール（old）が上に残っていても、Bot より上には入れない
-	(
-		[("old", None), ("1", "cat-game"), ("bot", None), ("5", None)], {"1", "bot"},
-		["old", "1", "bot", "900", "5"],
-	),
-])
-def test_new_role_is_placed_below_top_role_of_bot(ordered_categories, roles, locked, expected):
-	"""画面の rolePosition.test.mjs と同じ例・同じ結果にする（#213）"""
+def test_new_role_is_placed_below_top_role_of_bot(ordered_categories):
+	# Bot が統合ロール（bot）より上のロール（admin）を持つときは、統合ロールではなく admin が基準になる（#213）
 	db = ordered_categories
-	_set_roles(db, *roles)
-
-	_insert(db, "cat-game", frozenset(locked))
-
-	assert _db_order(db) == expected
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(("bot_member", "expected"), [
-	({"role_ids": ["role-bot", "role-tool"]}, ["role-tool", "11", NEW_ROLE_ID, "role-bot", "12"]),
-	# Bot の最上位ロールを特定できないときは、統合ロールより上に入れない
-	(None, ["role-tool", "11", "role-bot", NEW_ROLE_ID, "12"]),
-])
-async def test_self_create_uses_top_role_of_bot(db, bot_member, expected):
-	db.add_role("role-tool", "Bot 管理用", position=9)
-	db.add_role("role-bot", "Digitart", position=3, is_our_bot=True)
-	db.roles["11"]["position"] = 4
-	discord = _Discord(roles=_discord_roles(NEW_ROLE_ID, "12", "role-bot", "11", "role-tool"))
-	discord.fetch_bot.return_value = bot_member
-
-	await _self_create(db, discord)
-
-	assert _db_order(db) == expected
-
-
-def test_only_roles_above_new_role_are_shifted(ordered_categories):
-	db = ordered_categories
-	_set_roles(db, ("bot", None), ("1", "cat-game"), ("3", "cat-skill"), ("4", None))
+	_set_roles(db, ("admin", None), ("1", "cat-game"), ("bot", None))
+	db.roles["bot"]["is_locked"] = False
 
 	_insert(db, "cat-game")
 
-	assert {rid: r["position"] for rid, r in db.roles.items()} == {"4": 1, "3": 2, NEW_ROLE_ID: 3, "1": 4, "bot": 5}
-	assert {log["target_id"]: log["action"] for log in db.audit_logs} == {"1": "update", "bot": "update", NEW_ROLE_ID: "create"}
+	assert _db_order(db) == ["admin", "1", "900", "bot"]
 
 
-def test_duplicate_positions_are_separated_in_displayed_order(ordered_categories):
-	# 以前の実装では、最下位のロールが同じ position になることがあった。画面には名前順に並ぶ
+def test_new_role_is_not_placed_above_bot_when_deleted_role_remains(ordered_categories):
+	# Discord で削除されたロール（old）が上に残っていても、Bot より上には入れない（#213）
+	db = ordered_categories
+	_set_roles(db, ("old", None), ("admin", "cat-game"), ("bot", None), ("5", None))
+
+	_insert(db, "cat-game")
+
+	assert _db_order(db) == ["admin", "bot", "900", "old", "5"]
+
+
+def test_existing_positions_are_not_changed(ordered_categories):
+	# 新しいロールは、カテゴリの最小値より 1 小さい position にする（0 以下になってもよい。#327）
+	db = ordered_categories
+	_set_roles(db, ("bot", None), ("3", "cat-skill"), ("4", None), ("1", "cat-game"))
+	before = {rid: r["position"] for rid, r in db.roles.items()}
+
+	_insert(db, "cat-game")
+
+	assert db.roles.pop(NEW_ROLE_ID)["position"] == 0
+	assert {rid: r["position"] for rid, r in db.roles.items()} == before
+	assert {log["target_id"]: log["action"] for log in db.audit_logs} == {NEW_ROLE_ID: "create"}
+
+
+def test_duplicate_positions_keep_displayed_order(ordered_categories):
+	# position が同じロールは名前順に並ぶ。値は変えない
 	db = ordered_categories
 	_set_roles(db, ("bot", None), ("1", "cat-game"), ("2", "cat-game"), ("3", "cat-skill"))
 	for role_id in ("1", "2", "3"):
