@@ -15,8 +15,6 @@ from app.core.config import MembershipType
 from app.core.errors import describe_exception
 from app.core.exceptions import YearEndError
 from app.core.membership_roles import membership_role_ids
-from app.core.profile_roles import grade_only_role_ids
-from app.core.year_end import GRADUATING_KEYS
 from app.db import year_end_repository
 from app.services.discord_client import send_message_to_channel
 
@@ -37,12 +35,12 @@ class PostSettings(NamedTuple):
 
 
 def load_settings() -> PostSettings:
-	"""投稿に必要な設定を読む。足りなければ YearEndError。"""
+	"""投稿に必要な設定と、DB の学年ロールを読む。足りなければ YearEndError。"""
 	settings = PostSettings(
 		os.getenv("YEAR_END_CHANNEL_ID", "").strip(),
 		os.getenv("DISCORD_TOKEN") or os.getenv("DISCORD_BOT_TOKEN") or "",
 		sorted(membership_role_ids()[MembershipType.MEMBER]),
-		grade_only_role_ids(GRADUATING_KEYS),
+		year_end_repository.fetch_graduating_role_ids(),
 	)
 	if not all(settings):
 		raise YearEndError("discord_not_configured")

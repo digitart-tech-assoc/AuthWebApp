@@ -10,8 +10,16 @@ from typing import Any, Literal
 from app.core.config import MembershipType
 from app.core.exceptions import YearEndError
 from app.core.membership_roles import membership_role_ids
-from app.core.profile_roles import grade_role_plan
-from app.core.year_end import ACTION_GRADE_UP, ACTION_OBOG, KIND_GRADUATING, classify, decide_action, is_open
+from app.core.profile_roles import grade_only_role_ids, grade_role_plan
+from app.core.year_end import (
+	ACTION_GRADE_UP,
+	ACTION_OBOG,
+	GRADUATING_KEYS,
+	KIND_GRADUATING,
+	classify,
+	decide_action,
+	is_open,
+)
 from app.db.audit_repository import (
 	ACTION_UPDATE,
 	SYSTEM_DB,
@@ -23,11 +31,19 @@ from app.db.audit_repository import (
 from app.db.connection import _connect, _log_db_access, retry_on_deadlock
 from app.db.guild_repository import member_roles_audit_logs
 from app.db.membership_assignment_repository import apply_membership_changes, lock_memberships
-from app.db.profile_role_repository import apply_role_plans
+from app.db.profile_role_repository import apply_role_plans, fetch_grade_roles
 
 
 def _isoformat(value: date | datetime | None) -> str | None:
 	return value.isoformat() if value else None
+
+
+def fetch_graduating_role_ids() -> list[str]:
+	"""卒業の対象の学年（学部 4 年・修士 2 年）だけに付くロールを返す。どちらかの学年のロールがなければ空。"""
+	_log_db_access("fetch_graduating_role_ids")
+	with _connect() as conn:
+		with conn.cursor() as cur:
+			return grade_only_role_ids(GRADUATING_KEYS, fetch_grade_roles(cur))
 
 
 def start_round(fiscal_year: int, closes_on: date, started_by: str | None) -> int:
@@ -390,6 +406,7 @@ def apply_round(fiscal_year: int, plan_token: str, audit: AuditContext) -> dict[
 			grade_up = [discord_id for discord_id, action in actions.items() if action == ACTION_GRADE_UP]
 			if obog:
 				_convert_to_obog(cur, obog, audit)
+			grade_roles = fetch_grade_roles(cur)
 			for discord_id in grade_up:
 				_, _, _, student_number, _, grade = members[discord_id]
 				cur.execute(
@@ -402,7 +419,7 @@ def apply_round(fiscal_year: int, plan_token: str, audit: AuditContext) -> dict[
 				insert_audit_logs(cur, audit, [AuditLog(
 					SYSTEM_DB, TARGET_STUDENT_PROFILE, discord_id, ACTION_UPDATE, {"grade": grade}, {"grade": grade + 1},
 				)])
-				plan = grade_role_plan(student_number, grade + 1)
+				plan = grade_role_plan(student_number, grade + 1, grade_roles)
 				if plan is not None:
 					apply_role_plans(cur, discord_id, [plan], audit)
 			cur.execute(

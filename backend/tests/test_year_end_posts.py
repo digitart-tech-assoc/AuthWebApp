@@ -15,11 +15,12 @@ from app.api.v1 import year_end as api
 from app.core import shared_secret
 from app.core.auth import get_current_principal
 from app.core.exceptions import YearEndError
-from app.core.profile_roles import grade_only_role_ids
+from app.core.profile_roles import ResolvedRoles, grade_only_role_ids
 from app.db import year_end_repository as repo
 from app.services import discord_client, year_end_posts
 
-GRADE_ROLES = {"B3": "13", "B4": "14", "M1": "20", "M2": ["20", "22"]}
+GRADE_ROLES = {"B3": "13", "B4": "14", "院生": "20", "M2": "22"}
+GRADUATING = frozenset({"B4", "M2"})
 SETTINGS = year_end_posts.PostSettings("7000", "token", ["1"], ["14", "22"])
 SECRET = "test-shared-secret-0123456789"
 
@@ -29,23 +30,30 @@ def configured(monkeypatch):
 	monkeypatch.setenv("YEAR_END_CHANNEL_ID", "7000")
 	monkeypatch.setenv("DISCORD_TOKEN", "token")
 	monkeypatch.setenv("MEMBER_ROLE_IDS", "1")
-	monkeypatch.setenv("GRADE_ROLE_IDS", json.dumps(GRADE_ROLES))
+	monkeypatch.setattr(repo, "fetch_graduating_role_ids", lambda: ["14", "22"])
 
 
 def test_mentions_only_roles_of_graduating_grades(configured):
+	assert grade_only_role_ids(GRADUATING, ResolvedRoles(GRADE_ROLES, ())) == ["14", "22"]
 	assert year_end_posts.load_settings() == SETTINGS
 
 
-@pytest.mark.parametrize("roles", [{}, {"B4": "14"}, {"B4": "14", "M1": "20", "M2": "20"}])
-def test_no_role_when_a_grade_cannot_be_mentioned(monkeypatch, roles):
-	monkeypatch.setenv("GRADE_ROLE_IDS", json.dumps(roles))
-	assert grade_only_role_ids(frozenset({"B4", "M2"})) == []
+@pytest.mark.parametrize("roles", [{}, {"B4": "14"}, {"B4": "14", "院生": "20"}, {**GRADE_ROLES, "M2": "draft-1"}])
+def test_no_role_when_a_grade_cannot_be_mentioned(roles):
+	assert grade_only_role_ids(GRADUATING, ResolvedRoles(roles, ())) == []
 
 
-@pytest.mark.parametrize("name", ["YEAR_END_CHANNEL_ID", "DISCORD_TOKEN", "MEMBER_ROLE_IDS", "GRADE_ROLE_IDS"])
+@pytest.mark.parametrize("name", ["YEAR_END_CHANNEL_ID", "DISCORD_TOKEN", "MEMBER_ROLE_IDS"])
 def test_missing_setting_is_rejected(configured, monkeypatch, name):
 	monkeypatch.setenv(name, "")
 	monkeypatch.delenv("DISCORD_BOT_TOKEN", raising=False)
+	with pytest.raises(YearEndError) as error:
+		year_end_posts.load_settings()
+	assert error.value.code == "discord_not_configured"
+
+
+def test_missing_grade_role_is_rejected(configured, monkeypatch):
+	monkeypatch.setattr(repo, "fetch_graduating_role_ids", lambda: [])
 	with pytest.raises(YearEndError) as error:
 		year_end_posts.load_settings()
 	assert error.value.code == "discord_not_configured"
@@ -133,6 +141,7 @@ def test_start_keeps_the_round_even_if_posting_fails(admin, configured, monkeypa
 
 def test_start_is_rejected_before_saving_when_not_configured(admin, monkeypatch):
 	monkeypatch.delenv("YEAR_END_CHANNEL_ID", raising=False)
+	monkeypatch.setattr(repo, "fetch_graduating_role_ids", lambda: ["14", "22"])
 	start = MagicMock()
 	monkeypatch.setattr(repo, "start_round", start)
 	response = admin.post("/api/v1/year-end/start", json={"closes_on": "2027-03-25"})
