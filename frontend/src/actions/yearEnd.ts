@@ -27,12 +27,24 @@ export interface YearEndMember {
 	membership_types: string[];
 }
 
+/** 確認を始めた後に会員になり、対象に入っていない人 */
+export interface UntargetedMember {
+	discord_id: string;
+	name: string | null;
+	discord_name: string | null;
+	student_number: string | null;
+	grade: number | null;
+	/** 会員になった日時 */
+	member_since: string | null;
+}
+
 export interface YearEndOverview {
 	fiscal_year: number;
 	years: number[];
 	can_start: boolean;
 	round: { closes_on: string; started_at: string; is_open: boolean } | null;
 	members: YearEndMember[];
+	untargeted: UntargetedMember[];
 }
 
 /** 失敗したときの code は Backend のエラーの種類（分からないときは null） */
