@@ -15,7 +15,7 @@ from app.services.discord_client import send_message_to_channel
 logger = logging.getLogger(__name__)
 
 # 未設定なら通知しない（開発環境から誤って投稿しないよう、既定値は持たない）
-ROLE_NOTIFY_CHANNEL_ID = os.getenv("ROLE_NOTIFY_CHANNEL_ID", "").strip()
+DISCORD_SYSTEM_MEMBER_CHANNEL_ID = os.getenv("DISCORD_SYSTEM_MEMBER_CHANNEL_ID", "").strip()
 # 1 通に並べるロールの数。Discord の本文の上限（2000 文字）を超えないように分ける
 MAX_ROLES_PER_MESSAGE = 50
 
@@ -25,13 +25,13 @@ async def notify_roles_created(role_ids: list[str], token: str) -> None:
 
 	通知はロール作成の付随処理のため、失敗してもログに残すだけで、例外は送出しない。
 	"""
-	if not ROLE_NOTIFY_CHANNEL_ID:
+	if not DISCORD_SYSTEM_MEMBER_CHANNEL_ID:
 		return
 	for start in range(0, len(role_ids), MAX_ROLES_PER_MESSAGE):
 		chunk = role_ids[start:start + MAX_ROLES_PER_MESSAGE]
 		try:
 			await send_message_to_channel(
-				ROLE_NOTIFY_CHANNEL_ID,
+				DISCORD_SYSTEM_MEMBER_CHANNEL_ID,
 				token,
 				content=ROLE_CREATED_MESSAGE.format(roles=" ".join(f"<@&{role_id}>" for role_id in chunk)),
 				silent=True,

@@ -60,9 +60,9 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
 | `BREVO_API_KEY` | ○ | Brevo メール送信 API キー |
 | `BREVO_SENDER_EMAIL` | ○ | 送信元メールアドレス |
 | `BREVO_SENDER_NAME` | ○ | 送信元表示名 |
-| `CONTACT_CHANNEL_ID` | - | お問い合わせと、退学・転出の届け出の通知先 Discord チャンネル ID |
-| `ROLE_NOTIFY_CHANNEL_ID` | - | 新規ロールの作成を知らせる Discord チャンネル ID。未設定の場合は通知しない（[api/v1/roles.md](./api/v1/roles.md#新規ロールの作成の通知)） |
-| `YEAR_END_CHANNEL_ID` | - | 進級・卒業の確認のお知らせと回答ボタンを投稿する Discord チャンネル ID。お知らせに載せる届け出ページの URL には、`FRONTEND_ORIGIN` の先頭の値を使う。未設定の場合は確認を始められない（[api/v1/year-end.md](./api/v1/year-end.md)） |
+| `DISCORD_ANNOUNCEMENT_CHANNEL_ID` | - | 全体へのお知らせを投稿する Discord チャンネル ID。進級・卒業の確認のお知らせと回答ボタンに使う。お知らせに載せる届け出ページの URL には、`FRONTEND_ORIGIN` の先頭の値を使う。未設定の場合は確認を始められない（[api/v1/year-end.md](./api/v1/year-end.md)） |
+| `DISCORD_SYSTEM_MEMBER_CHANNEL_ID` | - | member が見られる、システムのメッセージを投稿する Discord チャンネル ID。新規ロールの作成を知らせる。未設定の場合は通知しない（[api/v1/roles.md](./api/v1/roles.md#新規ロールの作成の通知)） |
+| `DISCORD_SYSTEM_ADMIN_CHANNEL_ID` | ○ | admin だけが見られる、システムのメッセージを投稿する Discord チャンネル ID。お問い合わせ（個人情報を含む）と、退学・転出の届け出を知らせる。未設定の場合、お問い合わせの送信は 500 になり、届け出は警告ログだけを残す |
 | `FASTAPI_ENV` | - | 稼働環境（`production`, `development`, `local` 等）。`production` では `ADMIN_ROLE_IDS` / `MEMBER_ROLE_IDS` / `PRE_MEMBER_ROLE_ID` が未設定だと起動しない（それ以外の環境では警告のみ） |
 
 ---

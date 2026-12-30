@@ -6,7 +6,7 @@
 
 ## POST `/api/v1/contact/submit`
 
-問い合わせフォームの内容を受け付け、運営の Discord サーバー（環境変数 `CONTACT_CHANNEL_ID`）に Embed メッセージとして即時通知します。
+問い合わせフォームの内容を受け付け、運営の Discord サーバー（環境変数 `DISCORD_SYSTEM_ADMIN_CHANNEL_ID`）に Embed メッセージとして即時通知します。
 
 * **認可レベル**: `Public`（未認証でアクセス可能）
 * **レート制限**: クライアント IP ごとに 5 回 / 時間（[README](../README.md#レート制限)）。

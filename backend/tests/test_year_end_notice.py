@@ -159,10 +159,10 @@ def test_new_leave_is_notified(client, monkeypatch, is_new):
 
 
 @pytest.mark.asyncio
-async def test_notification_has_no_personal_information_and_never_fails(monkeypatch):
+async def test_notification_has_no_personal_information_and_never_fails(monkeypatch, caplog):
 	send = AsyncMock(side_effect=httpx.ConnectError("down"))
 	monkeypatch.setattr(year_end_posts, "send_message_to_channel", send)
-	monkeypatch.setenv("CONTACT_CHANNEL_ID", "7000")
+	monkeypatch.setenv("DISCORD_SYSTEM_ADMIN_CHANNEL_ID", "7000")
 	monkeypatch.setenv("DISCORD_TOKEN", "token")
 	monkeypatch.setenv("FRONTEND_ORIGIN", "https://a.example.com")
 	await year_end_posts.notify_leave()
@@ -170,9 +170,11 @@ async def test_notification_has_no_personal_information_and_never_fails(monkeypa
 		"7000", "token",
 		content="退学・転出の届け出がありました。会員管理で確認してください。\nhttps://a.example.com/members",
 	)
-	monkeypatch.delenv("CONTACT_CHANNEL_ID")
+	monkeypatch.delenv("DISCORD_SYSTEM_ADMIN_CHANNEL_ID")
+	caplog.clear()
 	await year_end_posts.notify_leave()
 	assert send.await_count == 1
+	assert "DISCORD_SYSTEM_ADMIN_CHANNEL_ID" in caplog.text
 
 
 def test_pending_leaves_is_admin_only(client, monkeypatch):

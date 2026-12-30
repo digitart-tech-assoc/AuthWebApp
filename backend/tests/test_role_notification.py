@@ -20,7 +20,7 @@ AUDIT = AuditContext(request_id="req-push", actor_sub="sub-1", actor_discord_id=
 @pytest.fixture
 def send(monkeypatch):
 	mock = AsyncMock(return_value={"id": "1"})
-	monkeypatch.setattr(role_notification, "ROLE_NOTIFY_CHANNEL_ID", CHANNEL_ID)
+	monkeypatch.setattr(role_notification, "DISCORD_SYSTEM_MEMBER_CHANNEL_ID", CHANNEL_ID)
 	monkeypatch.setattr(role_notification, "send_message_to_channel", mock)
 	return mock
 
@@ -75,7 +75,7 @@ async def test_many_roles_are_split_within_discord_content_limit(send):
 @pytest.mark.asyncio
 async def test_nothing_is_sent_without_channel_or_roles(send, monkeypatch):
 	await role_notification.notify_roles_created([], "token")
-	monkeypatch.setattr(role_notification, "ROLE_NOTIFY_CHANNEL_ID", "")
+	monkeypatch.setattr(role_notification, "DISCORD_SYSTEM_MEMBER_CHANNEL_ID", "")
 	await role_notification.notify_roles_created(["11"], "token")
 
 	send.assert_not_called()

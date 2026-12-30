@@ -67,12 +67,12 @@ DB のマニフェスト（`role_manifests`）を Desired State として読み�
 * `502 Bad Gateway`: 処理の開始時に Discord からロール一覧を取得できなかった場合（`"Failed to fetch roles from Discord"`）。この場合、Discord には何も反映しません。
 
 ### 新規ロールの作成の通知
-新規ロールを作成すると、Backend が Bot として、環境変数 `ROLE_NOTIFY_CHANNEL_ID` のチャンネルにメッセージを投稿します。`POST /api/v1/roles/self-create` でも同じ通知を行います。
+新規ロールを作成すると、Backend が Bot として、環境変数 `DISCORD_SYSTEM_MEMBER_CHANNEL_ID` のチャンネルにメッセージを投稿します。`POST /api/v1/roles/self-create` でも同じ通知を行います。
 
 * 文面は `backend/app/core/constants.py` の `ROLE_CREATED_MESSAGE` で定義します。Embed は使わず、通常のメッセージとして投稿します。
 * 作成したロールをメンションします。@silent と同じフラグ（`SUPPRESS_NOTIFICATIONS`）を付けるため、プッシュ通知・デスクトップ通知は出ません。割り当ての反映後に投稿するため、作成と同時に付与されたメンバーはメンションの対象になります。
 * push で対象になるのは、メンバーが自分で付けられるロール（`is_restricted: false` かつ予約カテゴリ以外のカテゴリにあり、`permissions` が `0`）だけです。Discord で消えていたため作り直したロールは、新規ロールではないため通知しません。複数作成した場合は 1 通にまとめます（50 個を超える分は次のメッセージに分けます）。
-* `ROLE_NOTIFY_CHANNEL_ID` が未設定の場合は投稿しません。投稿に失敗した場合は警告ログだけを残し、レスポンス（`ok`・`errors` を含む）は変えません。
+* `DISCORD_SYSTEM_MEMBER_CHANNEL_ID` が未設定の場合は投稿しません。投稿に失敗した場合は警告ログだけを残し、レスポンス（`ok`・`errors` を含む）は変えません。
 
 ### Discord への反映方式
 * **ロール定義**: マニフェストにないロールの削除を先に行い、そのあとでロールの作成・更新を行います（#235）。ロール数が Discord の上限ちょうどのときに、1 つ削除して 1 つ追加する保存を、削除前の作成が上限（`30005`）で失敗せずに反映するためです。

@@ -37,7 +37,7 @@ class PostSettings(NamedTuple):
 def load_settings() -> PostSettings:
 	"""投稿に必要な設定と、DB の学年ロールを読む。足りなければ YearEndError。"""
 	settings = PostSettings(
-		os.getenv("YEAR_END_CHANNEL_ID", "").strip(),
+		os.getenv("DISCORD_ANNOUNCEMENT_CHANNEL_ID", "").strip(),
 		os.getenv("DISCORD_TOKEN") or os.getenv("DISCORD_BOT_TOKEN") or "",
 		sorted(membership_role_ids()[MembershipType.MEMBER]),
 		year_end_repository.fetch_graduating_role_ids(),
@@ -123,14 +123,15 @@ async def post_round(fiscal_year: int, settings: PostSettings) -> None:
 
 
 async def notify_leave() -> None:
-	"""退学・転出の届け出があったことを、お問い合わせの通知先のチャンネルに知らせる（#357）。
+	"""退学・転出の届け出があったことを、admin 向けのチャンネルに知らせる（#357）。
 
 	だれが届け出たかは個人情報のため書かず、管理者の画面で確認してもらう。
 	届け出は保存済みのため、失敗してもログに残すだけで、例外は送出しない。
 	"""
-	channel_id = os.getenv("CONTACT_CHANNEL_ID", "").strip()
+	channel_id = os.getenv("DISCORD_SYSTEM_ADMIN_CHANNEL_ID", "").strip()
 	token = os.getenv("DISCORD_TOKEN") or os.getenv("DISCORD_BOT_TOKEN")
 	if not channel_id or not token:
+		logger.warning("Leave notice is not posted because DISCORD_SYSTEM_ADMIN_CHANNEL_ID or DISCORD_TOKEN is not set")
 		return
 	try:
 		await send_message_to_channel(
