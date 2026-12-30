@@ -120,6 +120,22 @@ def grade_role_key(student_number: str, grade: int | None) -> str | None:
 	return None if grade is None or prefix is None else f"{prefix}{grade}"
 
 
+def grade_only_role_ids(keys: frozenset[str], roles: ResolvedRoles) -> list[str]:
+	"""keys の学年だけに付くロールを返す。ほかの学年にも付くロール（院生など）と、まだ Discord にないロールは除く。
+
+	付くロールがない学年が 1 つでもあれば、空のリストを返す（その学年にだけ知らせ損ねないため）。
+	"""
+	shared = {name for key, names in GRADE_ROLE_NAMES.items() if key not in keys for name in names}
+	own = [
+		{
+			roles.role_ids[name] for name in GRADE_ROLE_NAMES.get(key, ())
+			if name not in shared and not roles.role_ids.get(name, "draft-").startswith("draft-")
+		}
+		for key in sorted(keys)
+	]
+	return sorted(set().union(*own)) if all(own) else []
+
+
 def grade_role_plan(
 	student_number: str, grade: int | None, roles: ResolvedRoles, *, is_obog: bool = False,
 ) -> RolePlan | None:
