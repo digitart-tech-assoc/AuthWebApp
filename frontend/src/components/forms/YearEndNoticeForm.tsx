@@ -4,7 +4,7 @@
 
 import { useState } from "react";
 import { CircleAlert, CircleCheck } from "lucide-react";
-import { saveOwnYearEnd, type OwnYearEnd } from "@/actions/yearEnd";
+import { getOwnYearEnd, saveOwnYearEnd, type OwnYearEnd } from "@/actions/yearEnd";
 import { alertError, alertNeutral, alertVerified, btnPrimary, btnSecondary, formActions } from "@/components/site/siteStyles";
 import { ANSWER_LABELS, answerLabel, saveErrorMessage } from "@/lib/yearEndAnswer";
 import { FieldBadge, choiceClass } from "./FormField";
@@ -78,12 +78,14 @@ export default function YearEndNoticeForm({ initial, leaveOnly = false }: YearEn
     setSending(true);
     setResult(null);
     const response = await saveOwnYearEnd(answer, after).catch(() => ({ ok: false as const, code: null }));
+    // 締め切り後の取り消しでは、締め切りまでに出した回答に戻ることがある
+    const restored = response.ok && answer === null ? await getOwnYearEnd().catch(() => null) : null;
     setSending(false);
     if (!response.ok) {
       setResult({ ok: false, message: saveErrorMessage(response.code) });
       return;
     }
-    setSaved({ answer, after_leaving: after });
+    setSaved(restored ?? { answer, after_leaving: after });
     if (answer === null) {
       setNotice(null);
       setAfterLeaving(null);
