@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any, Literal
 
 from app.core.exceptions import YearEndError
@@ -240,52 +240,115 @@ def _is_member(cur: Any, discord_id: str) -> bool:
 	return cur.fetchone() is not None
 
 
-def get_own_answer(fiscal_year: int, discord_id: str) -> dict[str, Any]:
-	"""本人の回答と、その年度の受付の状況を返す。"""
-	_log_db_access("get_own_answer", {"fiscal_year": fiscal_year})
+def _own_round(cur: Any, discord_id: str, review_year: int, leave_year: int) -> tuple[int, date | None, bool]:
+	"""本人の回答を扱う年度と、締め切り、受付中かを返す。
+
+	受付中ならその年度とする。受付期間の外で扱うのは退学・転出の届け出だけで、すでに届け出ていれば、
+	年度が変わっても取り消せるようその年度（複数あれば新しいほう）、なければ今日の年度（leave_year）とする。
+	"""
+	cur.execute("SELECT closes_on FROM year_end_rounds WHERE fiscal_year = %s", (review_year,))
+	row = cur.fetchone()
+	closes_on = row[0] if row else None
+	opened = is_open(closes_on)
+	if opened:
+		return review_year, closes_on, True
+	cur.execute(
+		"""
+		SELECT fiscal_year FROM year_end_responses WHERE discord_id = %s AND answer = 'leave'
+		ORDER BY fiscal_year DESC LIMIT 1
+		""",
+		(discord_id,),
+	)
+	row = cur.fetchone()
+	return (row[0] if row else leave_year), closes_on, False
+
+
+def get_own_answer(review_year: int, leave_year: int, discord_id: str) -> dict[str, Any]:
+	"""本人の回答と、受付の状況を返す。"""
+	_log_db_access("get_own_answer", {"review_year": review_year, "leave_year": leave_year})
 	with _connect() as conn:
 		with conn.cursor() as cur:
 			is_member = _is_member(cur, discord_id)
-			cur.execute("SELECT closes_on FROM year_end_rounds WHERE fiscal_year = %s", (fiscal_year,))
-			round_row = cur.fetchone()
+			fiscal_year, closes_on, opened = _own_round(cur, discord_id, review_year, leave_year)
 			cur.execute(
 				"SELECT answer, after_leaving FROM year_end_responses WHERE fiscal_year = %s AND discord_id = %s",
 				(fiscal_year, discord_id),
 			)
 			answer = cur.fetchone() or (None, None)
-	closes_on = round_row[0] if round_row else None
 	return {
 		"fiscal_year": fiscal_year,
 		"is_member": is_member,
 		"closes_on": _isoformat(closes_on),
-		"is_open": is_open(closes_on),
+		"is_open": opened,
 		"answer": answer[0],
 		"after_leaving": answer[1],
 	}
 
 
-def save_own_answer(fiscal_year: int, discord_id: str, answer: str | None, after_leaving: str | None) -> None:
+def save_own_answer(
+	review_year: int, leave_year: int, discord_id: str, answer: str | None, after_leaving: str | None,
+) -> bool:
 	"""本人の届け出を保存する。answer が None なら、出した回答を取り消して未回答に戻す。
 
-	受付期間の外と、会員でない人の届け出は YearEndError にする。
-	確認を始めた後に会員になった人も出せるよう、行がなければ作る（区分は付かず、一括反映の対象にもならない）。
+	締め切り後の退学・転出の届け出は、締め切りまでに出した回答を残しておき、取り消したらその回答に戻す。
+	受付期間の外で出せるのは、退学・転出（leave）とその取り消しだけ。ほかの届け出と、会員でない人の届け出は YearEndError にする。
+	確認を始めた後に会員になった人や、確認を始めていない年度にも出せるよう、行がなければ作る（区分は付けない）。
+	退学・転出を新しく届け出たか、今後の扱いを変えたときに True を返す（管理者に知らせるため）。
 	"""
-	_log_db_access("save_own_answer", {"fiscal_year": fiscal_year})
+	_log_db_access("save_own_answer", {"review_year": review_year, "leave_year": leave_year})
 	with _connect() as conn:
 		with conn.cursor() as cur:
 			if not _is_member(cur, discord_id):
 				raise YearEndError("not_member")
-			cur.execute("SELECT closes_on FROM year_end_rounds WHERE fiscal_year = %s", (fiscal_year,))
-			row = cur.fetchone()
-			if row is None or not is_open(row[0]):
-				raise YearEndError("closed")
+			fiscal_year, _, opened = _own_round(cur, discord_id, review_year, leave_year)
 			cur.execute(
 				"""
-				INSERT INTO year_end_responses (fiscal_year, discord_id, answer, after_leaving, answered_at)
-				VALUES (%s, %s, %s, %s, CASE WHEN %s THEN now() END)
-				ON CONFLICT (fiscal_year, discord_id) DO UPDATE
-				SET answer = EXCLUDED.answer, after_leaving = EXCLUDED.after_leaving, answered_at = EXCLUDED.answered_at
+				SELECT answer, after_leaving, answered_at, answer_before_leave, answered_at_before_leave
+				FROM year_end_responses WHERE fiscal_year = %s AND discord_id = %s FOR UPDATE
 				""",
-				(fiscal_year, discord_id, answer, after_leaving, answer is not None),
+				(fiscal_year, discord_id),
+			)
+			before = cur.fetchone() or (None,) * 5
+			if not opened and (answer or before[0]) != "leave":
+				raise YearEndError("closed")
+			new_answer, answered_at = answer, datetime.now(timezone.utc) if answer else None
+			kept = (None, None)
+			if not opened:
+				original = before[3:] if before[0] == "leave" else (before[0], before[2])
+				if answer == "leave":
+					kept = original
+				else:
+					new_answer, answered_at = original
+			cur.execute(
+				"""
+				INSERT INTO year_end_responses (
+					fiscal_year, discord_id, answer, after_leaving, answered_at, answer_before_leave, answered_at_before_leave
+				)
+				VALUES (%s, %s, %s, %s, %s, %s, %s)
+				ON CONFLICT (fiscal_year, discord_id) DO UPDATE
+				SET answer = EXCLUDED.answer, after_leaving = EXCLUDED.after_leaving, answered_at = EXCLUDED.answered_at,
+				    answer_before_leave = EXCLUDED.answer_before_leave,
+				    answered_at_before_leave = EXCLUDED.answered_at_before_leave
+				""",
+				(fiscal_year, discord_id, new_answer, after_leaving, answered_at, *kept),
 			)
 			conn.commit()
+	return answer == "leave" and before[:2] != (answer, after_leaving)
+
+
+def count_pending_leaves() -> list[dict[str, int]]:
+	"""退学・転出を届け出て、まだ会員のままの人の数を、年度ごとに返す。"""
+	_log_db_access("count_pending_leaves")
+	with _connect() as conn:
+		with conn.cursor() as cur:
+			cur.execute(
+				"""
+				SELECT r.fiscal_year, count(*) FROM year_end_responses r
+				WHERE r.answer = 'leave' AND EXISTS (
+					SELECT 1 FROM user_memberships m
+					WHERE m.discord_id = r.discord_id AND m.membership_type = 'member'
+				)
+				GROUP BY r.fiscal_year ORDER BY r.fiscal_year DESC
+				"""
+			)
+			return [{"fiscal_year": row[0], "count": row[1]} for row in cur.fetchall()]

@@ -4,6 +4,7 @@
 
 import { useState, useCallback, useEffect } from "react"
 import Link from "next/link"
+import PendingLeaves from "./_components/PendingLeaves"
 import { CircleAlert, CircleCheck, Lock } from "lucide-react"
 import {
   getPreMemberList,
@@ -15,7 +16,7 @@ import ModalFrame from "@/components/site/ModalFrame"
 import { alertError, alertVerified, btnCompact, btnPrimary, btnSecondary, formActions, panelTitle } from "@/components/site/siteStyles"
 import { JoinBadge, MemberDetail, PaymentBadge } from "./_components/MemberInfo"
 import ReceptionSearch from "./_components/ReceptionSearch"
-import { discordName, exportTargetsOf, filterMembers, fiscalYear, formatDate, formTypeLabel, memberName, NO_FILTERS, paginate, sortByNewest, toCsv, type MemberFilters } from "./_components/memberList"
+import { discordName, exportTargetsOf, filterMembers, fiscalYear, formatDate, formTypeLabel, memberName, NO_FILTERS, paginate, paymentStatus, sortByNewest, toCsv, type MemberFilters } from "./_components/memberList"
 import { settlePayment } from "./_components/settlePayment"
 
 const REGISTER_PAID_ERROR_MESSAGE = "支払いを記録できませんでした。時間をおいて再度お試しください。"
@@ -203,6 +204,8 @@ export default function MembersPage() {
           </div>
         </div>
 
+        <PendingLeaves />
+
         {/* 清算のエラーは、モーダルを開いているあいだはモーダルの中に出す */}
         {error && !(selectedMember && registerFailed) && <ErrorAlert>{error}</ErrorAlert>}
 
@@ -289,6 +292,7 @@ export default function MembersPage() {
               <tbody className="divide-y divide-slate-200">
                 {rows.map((member) => {
                   const name = memberName(member) || "名前を取得できないメンバー"
+                  const unpaid = paymentStatus(member) === "unpaid"
                   return (
                     <tr key={member.discord_id} className="h-14">
                       <td>
@@ -304,7 +308,7 @@ export default function MembersPage() {
                       </td>
                       <td className="px-2 py-2 break-all sm:px-3">
                         <span className="block font-semibold text-slate-900">{memberName(member) || "—"}</span>
-                        {/* 申請と結び付いていない人は、上の行が Discord 名になる */}
+                        {/* 氏名が分からない人は、上の行が Discord 名になる */}
                         {member.name && <span className="block text-xs text-slate-600">{discordName(member) || "—"}</span>}
                       </td>
                       <td className="hidden px-3 py-2 font-mono whitespace-nowrap text-slate-700 sm:table-cell">
@@ -315,7 +319,7 @@ export default function MembersPage() {
                         {formatDate(member.assigned_at) || "—"}
                       </td>
                       <td className="px-2 py-2 whitespace-nowrap sm:px-3">
-                        <PaymentBadge isPaid={member.is_paid} />
+                        <PaymentBadge member={member} />
                       </td>
                       <td className="hidden px-3 py-2 whitespace-nowrap md:table-cell">
                         <JoinBadge status={member.join_status} />
@@ -324,16 +328,16 @@ export default function MembersPage() {
                         <button
                           type="button"
                           onClick={() => selectMember(member)}
-                          aria-label={member.is_paid ? `${name} の詳細` : `${name} の支払いを記録`}
+                          aria-label={unpaid ? `${name} の支払いを記録` : `${name} の詳細`}
                           className={btnCompact}
                         >
-                          {member.is_paid ? (
-                            "詳細"
-                          ) : (
+                          {unpaid ? (
                             // 狭い画面では、名前の列の幅を確保するため短くする
                             <span>
                               <span className="hidden sm:inline">支払いを</span>記録
                             </span>
+                          ) : (
+                            "詳細"
                           )}
                         </button>
                       </td>
@@ -383,7 +387,7 @@ export default function MembersPage() {
         </section>
 
         {/* Modal for member actions */}
-        {selectedMember?.is_paid && (
+        {selectedMember && paymentStatus(selectedMember) !== "unpaid" && (
           <ModalFrame labelledBy="detail-title" onBackdropClick={() => setSelectedMember(null)}>
             <div className="flex flex-col gap-5.5 overflow-y-auto p-6">
               <h2 id="detail-title" className={panelTitle}>
@@ -398,7 +402,7 @@ export default function MembersPage() {
             </div>
           </ModalFrame>
         )}
-        {selectedMember && !selectedMember.is_paid && (
+        {selectedMember && paymentStatus(selectedMember) === "unpaid" && (
           <ModalFrame labelledBy="settle-title">
             <div className="flex flex-col gap-5.5 overflow-y-auto p-6">
               <h2 id="settle-title" className={panelTitle}>

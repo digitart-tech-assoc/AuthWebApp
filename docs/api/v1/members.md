@@ -36,7 +36,8 @@
 ```
 
 * `name`・`student_number`・`form_type`: 「Discord で参加」で結び付いた申請（[join.md](join.md#post-apiv1joindiscord)）の内容。結び付きがない人は `null`。複数の申請に結び付いている人は、最後に結び付けた申請を使う
-* `student_number`: 在学生向けフォーム（`aoyama-student`）の大学メールから求める。ほかの区分は `null`
+* 本入会を終えた人（`join_status` が `completed`）の `name`・`student_number` は、登録済みのプロフィール（`student_profiles`）の値を優先し、なければ申請の値を使う（#422）
+* `student_number`: 在学生向けフォーム（`aoyama-student`）の大学メールから求める。ほかの区分は、プロフィールの値がなければ `null`
 * `join_status`: `not_applied`（仮入会のまま）または `completed`（本入会を終えた）。申請だけして完了していない状態は、本入会の処理にないため設けていない
 * `assigned_at` は仮入会日、`joined_at` は本入会日。本入会で `pre_member` の行を消すため、本入会を終えた人の `assigned_at` は `null` になる
 

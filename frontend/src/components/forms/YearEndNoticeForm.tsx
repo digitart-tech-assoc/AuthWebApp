@@ -4,7 +4,7 @@
 
 import { useState } from "react";
 import { CircleAlert, CircleCheck } from "lucide-react";
-import { saveOwnYearEnd, type OwnYearEnd } from "@/actions/yearEnd";
+import { getOwnYearEnd, saveOwnYearEnd, type OwnYearEnd } from "@/actions/yearEnd";
 import { alertError, alertNeutral, alertVerified, btnPrimary, btnSecondary, formActions } from "@/components/site/siteStyles";
 import { ANSWER_LABELS, answerLabel, saveErrorMessage } from "@/lib/yearEndAnswer";
 import { FieldBadge, choiceClass } from "./FormField";
@@ -56,24 +56,36 @@ function Choices<T extends string>(props: {
   );
 }
 
-export default function YearEndNoticeForm({ initial }: { initial: Pick<OwnYearEnd, "answer" | "after_leaving"> }) {
-  const [saved, setSaved] = useState(initial);
-  const [notice, setNotice] = useState<Notice | null>(initial.answer === "stay" || initial.answer === "leave" ? initial.answer : null);
+type YearEndNoticeFormProps = {
+  initial: Pick<OwnYearEnd, "answer" | "after_leaving" | "is_open">;
+  /** 退学・転出だけを届け出る（/profile） */
+  leaveOnly?: boolean;
+};
+
+export default function YearEndNoticeForm({ initial, leaveOnly = false }: YearEndNoticeFormProps) {
+  const [saved, setSaved] = useState<Pick<OwnYearEnd, "answer" | "after_leaving">>(initial);
+  const [selected, setNotice] = useState<Notice | null>(initial.answer === "stay" || initial.answer === "leave" ? initial.answer : null);
   const [afterLeaving, setAfterLeaving] = useState<AfterLeaving | null>(initial.after_leaving);
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const notice = leaveOnly ? "leave" : selected;
+  // 受付期間の外で取り消せるのは、退学・転出の届け出だけ
+  const cancellable = saved.answer === "leave" || (saved.answer !== null && initial.is_open);
 
   const save = async (answer: Notice | null) => {
     const after = answer === "leave" ? afterLeaving : null;
     setSending(true);
     setResult(null);
     const response = await saveOwnYearEnd(answer, after).catch(() => ({ ok: false as const, code: null }));
+    // 締め切り後の取り消しでは、締め切りまでに出した回答に戻ることがある
+    const restored = response.ok && answer === null ? await getOwnYearEnd().catch(() => null) : null;
     setSending(false);
     if (!response.ok) {
       setResult({ ok: false, message: saveErrorMessage(response.code) });
       return;
     }
-    setSaved({ answer, after_leaving: after });
+    setSaved(restored ?? { answer, after_leaving: after });
     if (answer === null) {
       setNotice(null);
       setAfterLeaving(null);
@@ -100,12 +112,12 @@ export default function YearEndNoticeForm({ initial }: { initial: Pick<OwnYearEn
         </div>
       )}
       {saved.answer && <p className={alertNeutral}>今の回答: {answerLabel(saved)}</p>}
-      <Choices name="year-end-notice" legend="届け出の内容" options={NOTICES} value={notice} onChange={setNotice} />
+      {!leaveOnly && <Choices name="year-end-notice" legend="届け出の内容" options={NOTICES} value={notice} onChange={setNotice} />}
       {notice === "leave" && (
         <Choices name="after-leaving" legend="今後について" options={AFTER_LEAVING} value={afterLeaving} onChange={setAfterLeaving} />
       )}
       <div className={formActions}>
-        {saved.answer ? (
+        {cancellable ? (
           <button type="button" onClick={() => save(null)} disabled={sending} className={btnSecondary}>
             {saved.answer === "stay" || saved.answer === "leave" ? "届け出を取り消す" : "回答を取り消す"}
           </button>

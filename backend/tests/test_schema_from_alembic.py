@@ -21,8 +21,9 @@ import pytest
 from app.db import connection
 from app.db.guild_repository import fetch_guild_members, save_guild_members
 from app.db.manifest_repository import fetch_manifest, update_role_id
-from app.db.membership_repository import cleanup_expired_prospective_members
+from app.db.membership_repository import cleanup_expired_prospective_members, get_pre_member_list_with_users
 from app.db.student_repository import upsert_student_profile_and_promote
+from app.db.year_end_repository import count_pending_leaves, get_own_answer, save_own_answer
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 SERVER_URL = os.getenv("MIGRATION_TEST_DATABASE_URL", "")
@@ -55,7 +56,9 @@ EXPECTED_COLUMNS = {
 	),
 	"pre_member_removal_log": "id discord_id source_flow expired_at removed_at reason created_at",
 	"year_end_rounds": "fiscal_year closes_on started_by started_at notice_message_id question_message_id posting_at",
-	"year_end_responses": "fiscal_year discord_id kind grade_before answer after_leaving answered_at",
+	"year_end_responses": (
+		"fiscal_year discord_id kind grade_before answer after_leaving answered_at answer_before_leave answered_at_before_leave"
+	),
 	"alembic_version": "version_num",
 	"v_users_with_app_role": "id user_id discord_id app_role created_at updated_at",
 }
@@ -308,6 +311,37 @@ def test_backend_works_on_db_built_by_alembic(db_url, monkeypatch):
 	assert _query(db_url, "SELECT discord_id, source_flow FROM pre_member_removal_log") == [("100", "P")]
 
 
+def test_member_list_prefers_profile_only_for_joined_members(db_url, monkeypatch):
+	"""本入会を終えた人だけ、氏名と学生番号をプロフィールから取る（#422）"""
+	_alembic(db_url, "upgrade", "head")
+	_query(
+		db_url,
+		"""
+		INSERT INTO user_memberships (discord_id, membership_type, assigned_at) VALUES
+			('1', 'member', now()), ('2', 'member', now()), ('3', 'pre_member', now());
+		INSERT INTO join_requests (id, name, email, form_type, discord_id) VALUES
+			('j1', '申請 一', 'sample@example.com', 'prospective-student', '1'),
+			('j2', '申請 二', 'aa125002@aoyama.ac.jp', 'aoyama-student', '2'),
+			('j3', '申請 三', 'aa125003@aoyama.ac.jp', 'aoyama-student', '3');
+		INSERT INTO student_profiles (id, discord_id, student_number, name, furigana, department, phone) VALUES
+			('p1', '1', '1A125901', '登録 一', '', '', ''),
+			('p3', '3', '1A125903', '登録 三', '', '', '');
+		""",
+	)
+	connection.dispose_pool()
+	monkeypatch.setattr(connection, "DATABASE_URL", db_url)
+	try:
+		members = get_pre_member_list_with_users(include_joined=True)
+	finally:
+		connection.dispose_pool()
+
+	assert {m["discord_id"]: (m["name"], m["student_number"]) for m in members} == {
+		"1": ("登録 一", "1A125901"),
+		"2": ("申請 二", "1A125002"),
+		"3": ("申請 三", "1A125003"),
+	}
+
+
 @pytest.mark.parametrize(
 	("memberships", "expected"),
 	[
@@ -543,3 +577,51 @@ def test_grade_roles_follow_replaced_role_ids(db_url, monkeypatch):
 		assert save(None) == [("13",)]
 	finally:
 		connection.dispose_pool()
+
+
+@pytest.fixture
+def year_end_db(db_url, monkeypatch):
+	"""会員 100 がいて、2026 年度の確認を締め切った DB"""
+	_alembic(db_url, "upgrade", "head")
+	_query(
+		db_url,
+		"""
+		INSERT INTO user_memberships (discord_id, membership_type) VALUES ('100', 'member');
+		INSERT INTO year_end_rounds (fiscal_year, closes_on) VALUES (2026, '2000-01-01');
+		INSERT INTO year_end_responses (fiscal_year, discord_id, kind) VALUES (2026, '100', 'continuing');
+		""",
+	)
+	connection.dispose_pool()
+	monkeypatch.setattr(connection, "DATABASE_URL", db_url)
+	yield db_url
+	connection.dispose_pool()
+
+
+def test_leave_can_be_cancelled_after_fiscal_year_changes(year_end_db):
+	"""前の年度に出した退学・転出を、年度が変わった後も本人が変更・取り消しでき、二重に数えない（#357）"""
+	assert save_own_answer(2026, 2026, "100", "leave", "obog") is True
+
+	own = get_own_answer(2026, 2027, "100")
+	assert (own["fiscal_year"], own["answer"], own["after_leaving"]) == (2026, "leave", "obog")
+	assert save_own_answer(2026, 2027, "100", "leave", "withdraw") is True
+	assert count_pending_leaves() == [{"fiscal_year": 2026, "count": 1}]
+
+	save_own_answer(2026, 2027, "100", None, None)
+	assert count_pending_leaves() == []
+	own = get_own_answer(2026, 2027, "100")
+	assert (own["fiscal_year"], own["answer"]) == (2027, None)
+
+
+@pytest.mark.parametrize("answer", ["stay", "graduate", None])
+def test_cancelling_leave_after_closing_restores_answer(year_end_db, answer):
+	"""締め切り後の退学・転出を取り消すと、締め切りまでに出した回答と回答日時に戻る（#357）"""
+	if answer:
+		_query(year_end_db, f"UPDATE year_end_responses SET answer = '{answer}', answered_at = '2027-03-05T03:00:00Z'")
+	before = _rows(year_end_db, ["year_end_responses"])
+
+	save_own_answer(2026, 2026, "100", "leave", "obog")
+	save_own_answer(2026, 2026, "100", "leave", "withdraw")
+	assert get_own_answer(2026, 2026, "100")["answer"] == "leave"
+	save_own_answer(2026, 2026, "100", None, None)
+
+	assert _rows(year_end_db, ["year_end_responses"]) == before

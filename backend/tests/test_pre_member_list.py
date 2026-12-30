@@ -72,18 +72,22 @@ def rows(monkeypatch):
 def test_list_adds_application_and_join_status(rows):
 	day = datetime(2026, 4, 10, tzinfo=timezone.utc)
 	rows.fetchall.return_value = [
-		("1", day, True, "pre_member", "見本 一", "aa125001@aoyama.ac.jp", "aoyama-student"),
-		("2", day, False, "pre_member", None, None, None),
-		("3", day, True, "pre_member", None, None, None),
-		("3", day, True, "member", None, None, None),
+		("1", day, True, "pre_member", "見本 一", "aa125001@aoyama.ac.jp", "aoyama-student", None),
+		("2", day, False, "pre_member", None, None, None, None),
+		("3", day, True, "pre_member", None, None, None, None),
+		("3", day, True, "member", None, None, None, None),
+		("4", day, True, "member", "見本 四", "aa125004@aoyama.ac.jp", "aoyama-student", "1A125999"),
+		("5", day, True, "member", "見本 五", "aa125005@aoyama.ac.jp", "aoyama-student", None),
 	]
 
-	one, two, three = repo.get_pre_member_list_with_users(include_joined=True)
+	one, two, three, four, five = repo.get_pre_member_list_with_users(include_joined=True)
 
 	assert (one["name"], one["student_number"], one["form_type"]) == ("見本 一", "1A125001", "aoyama-student")
 	assert (one["join_status"], one["assigned_at"], one["joined_at"]) == ("not_applied", day.isoformat(), None)
 	assert (two["name"], two["student_number"], two["form_type"]) == (None, None, None)
 	assert (three["join_status"], three["assigned_at"], three["joined_at"]) == ("completed", None, day.isoformat())
+	# 本入会を終えた人は、プロフィールの学生番号を優先し、なければ申請から求める
+	assert (four["student_number"], five["student_number"]) == ("1A125999", "1A125005")
 	assert "email" not in one
 
 
@@ -113,7 +117,7 @@ def test_only_admin_can_get_the_list(client, monkeypatch, role):
 def test_personal_information_is_not_logged(client, rows, caplog):
 	main.app.dependency_overrides[get_current_principal] = lambda: {"sub": "s", "app_role": "admin"}
 	rows.fetchall.return_value = [
-		("1", None, False, "pre_member", "見本 一", "aa125001@aoyama.ac.jp", "aoyama-student"),
+		("1", None, False, "pre_member", "見本 一", "aa125001@aoyama.ac.jp", "aoyama-student", None),
 	]
 	with caplog.at_level("DEBUG"):
 		ok = client.get("/api/v1/members/pre_member/list?include_joined=true")

@@ -24,10 +24,18 @@ export function discordName(member: PreMember): string {
   return member.discord_display_name || member.discord_username || "";
 }
 
-/** 一覧の見出しに出す名前。申請の氏名を優先し、申請と結び付いていない人は Discord 名にする */
+/** 一覧の見出しに出す名前。氏名を優先し、氏名が分からない人は Discord 名にする */
 export function memberName(member: PreMember): string {
   return member.name || discordName(member);
 }
+
+/** 入会費の状態。本入会を終えた人は、支払いの記録の有無によらず対象外（null）とする（#422） */
+export function paymentStatus(member: PreMember): "paid" | "unpaid" | null {
+  if (member.join_status === "completed") return null;
+  return member.is_paid ? "paid" : "unpaid";
+}
+
+export const PAYMENT_LABELS = { paid: "支払済み", unpaid: "未払い" } as const;
 
 /** 申請の区分。申請と結び付いていない人は空文字 */
 export function formTypeLabel(member: PreMember): string {
@@ -37,7 +45,7 @@ export function formTypeLabel(member: PreMember): string {
 /** 全角と半角、大文字と小文字、空白の有無の違いをなくす */
 const normalize = (value: string) => value.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
 
-/** 学生番号・氏名・Discord の表示名とユーザー名の部分一致で探す。支払いを記録していない人を先に出す */
+/** 学生番号・氏名・Discord の表示名とユーザー名の部分一致で探す。未払いの人を先に出す */
 export function searchMembers(members: PreMember[], query: string): PreMember[] {
   const keyword = normalize(query);
   if (!keyword) return [];
@@ -47,13 +55,13 @@ export function searchMembers(members: PreMember[], query: string): PreMember[] 
         normalize(value ?? "").includes(keyword),
       ),
     )
-    .sort((a, b) => Number(a.is_paid) - Number(b.is_paid));
+    .sort((a, b) => Number(paymentStatus(b) === "unpaid") - Number(paymentStatus(a) === "unpaid"));
 }
 
 /** 入会費・区分・本入会の状態で絞り込む */
 export function filterMembers(members: PreMember[], { payment, formType, joinStatus }: MemberFilters): PreMember[] {
   return members.filter((member) => {
-    if (payment !== "all" && member.is_paid !== (payment === "paid")) return false;
+    if (payment !== "all" && paymentStatus(member) !== payment) return false;
     if (formType !== "all" && (member.form_type ?? "none") !== formType) return false;
     if (joinStatus !== "all" && member.join_status !== joinStatus) return false;
     return true;
@@ -96,15 +104,18 @@ function csvCell(value: string): string {
 
 /** 一覧に出している項目の CSV。Excel で文字化けしないよう BOM を付ける */
 export function toCsv(members: PreMember[]): string {
-  const lines = members.map((member) => [
-    member.name ?? "",
-    member.student_number ?? "",
-    formTypeLabel(member),
-    discordName(member),
-    formatDate(member.assigned_at),
-    member.is_paid ? "支払済み" : "未払い",
-    JOIN_STATUS_LABELS[member.join_status],
-  ]);
+  const lines = members.map((member) => {
+    const payment = paymentStatus(member);
+    return [
+      member.name ?? "",
+      member.student_number ?? "",
+      formTypeLabel(member),
+      discordName(member),
+      formatDate(member.assigned_at),
+      payment ? PAYMENT_LABELS[payment] : "—",
+      JOIN_STATUS_LABELS[member.join_status],
+    ];
+  });
   return "\uFEFF" + [["氏名", "学生番号", "区分", "Discord 名", "仮入会日", "入会費", "本入会"], ...lines].map((line) => line.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }
 

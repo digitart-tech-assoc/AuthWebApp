@@ -7,34 +7,36 @@ import type { PreMember } from "@/actions/members"
 import { inputClass } from "@/components/forms/FormField"
 import { btnPrimary, btnSecondary, panel, panelTitle } from "@/components/site/siteStyles"
 import { PaymentBadge } from "./MemberInfo"
-import { discordName, formTypeLabel, memberName, searchMembers } from "./memberList"
+import { discordName, formTypeLabel, memberName, paymentStatus, searchMembers } from "./memberList"
 
 /** カードで出す人数。多いときは検索語を足してもらう */
 const MAX_CARDS = 6
 
 function MemberCard({ member, onSelect }: { member: PreMember; onSelect: (member: PreMember) => void }) {
   const name = memberName(member) || "名前を取得できないメンバー"
+  const status = paymentStatus(member)
+  const action = status === "unpaid" ? "支払いを記録" : "詳細"
   return (
     <li className="flex flex-col gap-4 rounded-lg border border-slate-300 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
       <div className="flex min-w-0 flex-col gap-1.5">
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <span className="text-xl leading-snug font-bold break-all text-heading">{name}</span>
-          <PaymentBadge isPaid={member.is_paid} />
+          {status && <PaymentBadge member={member} />}
         </p>
         <p className="font-mono text-lg text-slate-900">
           {member.student_number ?? <span className="font-sans text-sm text-slate-600">学生番号なし</span>}
         </p>
         <p className="text-sm break-all text-slate-600">
-          {member.name ? `Discord 名: ${discordName(member) || "—"} · ${formTypeLabel(member)}` : "申請と結び付いていないため、Discord 名で表示しています"}
+          {member.name ? [`Discord 名: ${discordName(member) || "—"}`, formTypeLabel(member)].filter(Boolean).join(" · ") : "申請と結び付いていないため、Discord 名で表示しています"}
         </p>
       </div>
       <button
         type="button"
         onClick={() => onSelect(member)}
-        aria-label={`${name} の${member.is_paid ? "詳細" : "支払いを記録"}`}
-        className={`${member.is_paid ? btnSecondary : btnPrimary} shrink-0`}
+        aria-label={`${name} の${action}`}
+        className={`${status === "unpaid" ? btnPrimary : btnSecondary} shrink-0`}
       >
-        {member.is_paid ? "詳細" : "支払いを記録"}
+        {action}
       </button>
     </li>
   )
