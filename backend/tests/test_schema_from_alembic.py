@@ -398,13 +398,16 @@ def test_year_end_apply_changes_only_confirmed_members(db_url, monkeypatch):
 	"""進級・卒業の一括反映（#358）。会員種別・割当・学年・監査ログを、実際の DB で確認する"""
 	for name, value in {
 		"MEMBER_ROLE_IDS": "m1,m2", "OBOG_ROLE_IDS": "ob", "SUB_USER_ROLE_IDS": "sub", "PRE_MEMBER_ROLE_ID": "pre",
-		"GRADE_ROLE_IDS": '{"B3": "103", "B4": "104"}',
 	}.items():
 		monkeypatch.setenv(name, value)
 	_alembic(db_url, "upgrade", "head")
 	# Discord ID -> (学年, 回答)。5 はロールの割当がない人（会員種別の行だけがある）
 	people = {"1": (4, "graduate"), "2": (4, None), "3": (3, None), "4": (3, "stay"), "5": (4, "graduate")}
-	_query(db_url, "INSERT INTO role_manifests (role_id, name, position) SELECT r, r, 1 FROM unnest(ARRAY['m1','m2','ob','103','104','dep']) r")
+	_query(db_url, "INSERT INTO role_manifests (role_id, name, position) SELECT r, r, 1 FROM unnest(ARRAY['m1','m2','ob','dep']) r")
+	_query(db_url, """
+		INSERT INTO role_categories (id, name) VALUES ('c1', '学年');
+		INSERT INTO role_manifests (role_id, name, category_id, position) VALUES ('103', 'B3', 'c1', 1), ('104', 'B4', 'c1', 1);
+	""")
 	for discord_id, (grade, _) in people.items():
 		_query(db_url, f"""
 			INSERT INTO user_memberships (discord_id, membership_type) VALUES ('{discord_id}', 'member');
@@ -521,5 +524,40 @@ def test_department_roles_follow_replaced_role_ids(db_url, monkeypatch):
 		assert save("文学部 英米文学科") == [("11",), ("13",)]
 		update_role_id("12", "22")
 		assert save("理工学部 情報テクノロジー学科") == [("13",), ("22",)]
+	finally:
+		connection.dispose_pool()
+
+
+def test_grade_roles_follow_replaced_role_ids(db_url, monkeypatch):
+	"""学年のロールも「学年」カテゴリの名前で引くため、push がロール ID を置き換えても付け外しできる（#352）"""
+	_alembic(db_url, "upgrade", "head")
+	_query(
+		db_url,
+		"""
+		INSERT INTO role_categories (id, name) VALUES ('c1', '学年'), ('c2', 'その他');
+		INSERT INTO role_manifests (role_id, name, category_id, position)
+		VALUES ('11', 'B1', 'c1', 1), ('12', 'B2', 'c1', 2), ('13', 'B1', 'c2', 3);
+		INSERT INTO user_memberships (discord_id, membership_type) VALUES ('100', 'member');
+		INSERT INTO role_member_assignments (role_id, user_id) VALUES ('13', '100');
+		""",
+	)
+
+	def save(grade):
+		upsert_student_profile_and_promote(
+			"p1", "100", "1A124001", "見本 太郎", "ミホン タロウ", "見本学部", None, "0",
+			"a@example.com", [], False, sub_user_role_ids=[], grade=grade, grade_specified=True,
+		)
+		return _query(db_url, "SELECT role_id FROM role_member_assignments ORDER BY 1")
+
+	connection.dispose_pool()
+	monkeypatch.setattr(connection, "DATABASE_URL", db_url)
+	try:
+		assert save(1) == [("11",), ("13",)]
+		update_role_id("11", "21")
+		assert save(2) == [("12",), ("13",)]
+		update_role_id("12", "22")
+		assert save(1) == [("13",), ("21",)]
+		_query(db_url, "UPDATE user_memberships SET membership_type = 'obog'")
+		assert save(None) == [("13",)]
 	finally:
 		connection.dispose_pool()
