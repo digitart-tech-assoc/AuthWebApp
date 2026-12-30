@@ -1,7 +1,7 @@
 """add year_end_rounds and year_end_responses
 
-Revision ID: 0012_year_end
-Revises: 0011_student_grade
+Revision ID: 0013_year_end
+Revises: 0012_sub_account_invites
 Create Date: 2026-12-25
 
 3 月の進級・卒業の確認で、年度ごとの対象者と回答を保存する（#354）。
@@ -13,8 +13,8 @@ from __future__ import annotations
 from alembic import op
 
 
-revision = "0012_year_end"
-down_revision = "0011_student_grade"
+revision = "0013_year_end"
+down_revision = "0012_sub_account_invites"
 branch_labels = None
 depends_on = None
 
