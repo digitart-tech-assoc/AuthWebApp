@@ -17,6 +17,12 @@ test("空白（全角を含む）で区切った語をすべて含むものに�
   assert.deepEqual(filterDepartments("理工学部　情報"), ["理工学部 情報テクノロジー学科"]);
 });
 
+test("物理科学科は正式名と読みで見つかる", () => {
+  const expected = ["理工学部 物理科学科"];
+  assert.deepEqual(filterDepartments("物理科学"), expected);
+  assert.deepEqual(filterDepartments("ぶつりかがっか"), expected);
+});
+
 test("全角・半角と大文字・小文字の違いを無視する", () => {
   assert.deepEqual(filterDepartments("ｍｂａ"), ["国際マネジメント研究科 国際マネジメント専攻（MBA）"]);
 });
