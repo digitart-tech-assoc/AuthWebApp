@@ -233,6 +233,9 @@ Discord のロールと Bot のメンバー情報を読み、push・`POST /api/v
 - 新しく追加する行の `assigned_by` は、保存した管理者の Discord ID です。既存の行の `assigned_by` / `assigned_at` は変更しません。
 - `admin` の行は保存では変更しません（admin ロールは Discord で直接付け外しし、`POST /api/v1/roles/members/sync` で取り込みます）。
 - 変更は監査ログ（`role_audit_logs`、`target_type = 'membership'`）に同じトランザクションで記録します。
+- `member` と `obog` の両方を失った人に紐づくサブアカウント（`owner_discord_id` がその人の行）は、`sub_user` の行と sub垢 ロールの割当も同じトランザクションで削除します（#343）。`member` から `obog` への付け替えでは外しません。手作業で sub垢 を付けた、本アカウントとの対応がない人は対象外です。
+  - 行がなくても、`member` か `obog` のロールの割当が残っている人のサブアカウントは外しません。
+  - `MEMBER_ROLE_IDS` / `OBOG_ROLE_IDS` / `SUB_USER_ROLE_IDS` のどれかが未設定の場合は、サブアカウントを外さず、Backend のログに警告を出します（退会と付け替えを区別できない、または sub垢 の割当を外せないため）。設定した後に自動では外れないので、管理画面で sub垢 を外してください。
 
 次の状態になる保存は `400 Bad Request` を返し、何も保存しません（マニフェストの変更も含めてロールバックします）。判定は、その種別のロールの割当が変わった人だけに行います。
 
@@ -258,6 +261,7 @@ Discord のロールと Bot のメンバー情報を読み、push・`POST /api/v
 同時に持てない組の判定では、保存で割当が変わる種別は保存後の割当で、変わらない種別は割当または `user_memberships` の行で、その種別を持つかを判断します（行だけあり割当がない人に、同時に持てない種別を付けさせないため）。会員種別のロールの割当を送る保存は、トランザクションの最初に、会員種別を変える全経路（保存・`/members/member/add`・本会員化）で共通のアドバイザリーロックを取り、これらの経路と直列化します（[db.md](../../db.md) の `user_memberships`。#264）。
 
 注意点:
+- 保存によって OB/OG（obog の行があり member の行がない状態）になった人からは、学年のロール（[student.md](student.md) の対応表にあるもの）の割当も外します。Discord には次の push で反映します（#352）。学部学科のロールは残します。
 - `SUB_USER_ROLE_IDS` / `OBOG_ROLE_IDS` が未設定の場合、そのロールは一般ロールとして扱い、種別の更新も上の判定も行いません。
 - 既存のデータで member と sub垢 の両方の割当を持つ人の sub垢 だけを外すと、member の割当が残ります。この状態で push すると Discord の member ロールが残るため、先に member の割当を外してください（#251 段階 6 より前は、sync で member の行も作られていました）（既存データの整理は `python -m app.scripts.fix_membership_assignments`。[backend.md](../../backend.md) の「保守用スクリプト」）。
 - 管理画面は、PATCH で追加・削除したメンバーだけを送ります（#228）。画面を開いたあとに別の経路（入会フロー・`/members/member/add` など）で割当が増えた人は、管理者がそのロールを保存しても外れず、会員種別も失効しません。`PUT` は送った一覧に置き換えるため、送らなかった人の割当は外れます。
