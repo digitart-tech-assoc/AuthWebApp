@@ -91,6 +91,26 @@ class RoleLimitExceededError(Exception):
 		return f"追加するとロール数が上限（{self.limit} 個）を超えるため、ロールを追加できません"
 
 
+class SubAccountError(Exception):
+	"""サブアカウントの招待・登録の条件を満たさない（#339）
+
+	レスポンスの detail には code と response_detail（固定文言）を使う。画面は code で文言を出し分ける。
+	"""
+
+	ISSUER_NOT_ELIGIBLE = "issuer_not_eligible"
+	LIMIT_REACHED = "limit_reached"
+
+	_RESPONSES: dict[str, tuple[int, str]] = {
+		ISSUER_NOT_ELIGIBLE: (403, "サブアカウントを招待できるのは member と OB/OG だけです"),
+		LIMIT_REACHED: (409, "紐づけられるサブアカウントの数の上限に達しています"),
+	}
+
+	def __init__(self, code: str) -> None:
+		self.code = code
+		self.status_code, self.response_detail = self._RESPONSES[code]
+		super().__init__(self.response_detail)
+
+
 class YearEndError(Exception):
 	"""進級・卒業の確認で、操作や回答を受け付けられない（#353）
 
