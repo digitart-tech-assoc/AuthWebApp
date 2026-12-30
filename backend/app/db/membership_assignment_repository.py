@@ -30,6 +30,7 @@ from app.db.audit_repository import (
 	assignment_diff,
 	insert_audit_logs,
 )
+from app.db.profile_role_repository import remove_grade_roles_from_obog
 
 logger = logging.getLogger(__name__)
 
@@ -253,4 +254,6 @@ def apply_membership_changes(
 		result[sub_id] = (added_types, [*removed_types, MembershipType.SUB_USER])
 
 	insert_audit_logs(cur, audit, [*logs, *orphan_logs])
+	# OB/OG になった人から学年のロールを外す（Discord には次の push で反映する。#352）
+	remove_grade_roles_from_obog(cur, result, audit)
 	return result
