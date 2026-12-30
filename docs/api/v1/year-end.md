@@ -57,6 +57,16 @@
       "answered_at": "2027-03-05T03:00:00+00:00",
       "membership_types": ["member"]
     }
+  ],
+  "untargeted": [
+    {
+      "discord_id": "123456789012345679",
+      "name": "見本 花子",
+      "discord_name": "sample_user2",
+      "student_number": "1A124002",
+      "grade": 3,
+      "member_since": "2027-03-12T03:00:00+00:00"
+    }
   ]
 }
 ```
@@ -66,6 +76,7 @@
 * `can_start`: 今、この年度の確認を始められるか
 * `kind`・`grade_before`: 確認を始める前の届け出では `null`
 * `membership_types`: 今の会員種別
+* `untargeted`: 確認を始めた後に会員になり、`members` に入っていない今の会員（会員になった順）。区分も回答もなく、学年は自動では変わらない。確認を始めていない年度と、前の年度より古い年度では空
 
 氏名・学生番号は個人情報のため、ログ・エラーには出しません。
 
