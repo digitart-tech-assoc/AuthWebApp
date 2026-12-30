@@ -5,13 +5,13 @@
 import { useState } from "react"
 import { CircleAlert, CircleCheck } from "lucide-react"
 import { applyYearEnd, type YearEndOverview } from "@/actions/yearEnd"
-import ModalFrame from "@/components/site/ModalFrame"
-import { alertError, alertVerified, btnPrimary, btnSecondary, formActions, panel, panelTitle } from "@/components/site/siteStyles"
+import { alertError, alertVerified, btnPrimary, btnSecondary, panel, panelTitle } from "@/components/site/siteStyles"
 import { pushRolesToDiscord } from "@/lib/api/roles"
+import ApplyConfirmModal from "./ApplyConfirmModal"
 import { applyErrorMessage, countActions } from "./yearEndList"
 
 export default function ApplyPanel({ overview, onApplied }: { overview: YearEndOverview; onApplied: () => void }) {
-  const [confirming, setConfirming] = useState(false)
+  const [confirming, setConfirming] = useState<"apply" | "push" | null>(null)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
@@ -26,6 +26,7 @@ export default function ApplyPanel({ overview, onApplied }: { overview: YearEndO
       .then((body) => body.ok)
       .catch(() => false)
     setSending(false)
+    setConfirming(null)
     if (pushed) setDone(`${applied}Discord のロールも変更しました。`)
     else setError(`${applied}Discord のロールの変更に失敗しました。時間をおいて「Discord に反映し直す」を押してください。`)
   }
@@ -37,7 +38,7 @@ export default function ApplyPanel({ overview, onApplied }: { overview: YearEndO
     if (result.ok) await push(`OB/OG への変更 ${counts.obog} 名、進級 ${counts.grade_up} 名を反映しました。`)
     else setError(applyErrorMessage(result.code))
     setSending(false)
-    setConfirming(false)
+    setConfirming(null)
     // 内容が変わっていて反映できなかったときも、最新の一覧を確認できるようにする
     onApplied()
   }
@@ -67,34 +68,34 @@ export default function ApplyPanel({ overview, onApplied }: { overview: YearEndO
       </ul>
       <p className="text-sm text-slate-700">だれがどう変わるかは、下の一覧の「反映」で確認できます。</p>
       <div className="flex flex-col gap-3 sm:flex-row">
-        <button type="button" onClick={() => setConfirming(true)} disabled={sending || changes === 0} className={btnPrimary}>
+        <button type="button" onClick={() => setConfirming("apply")} disabled={sending || changes === 0} className={btnPrimary}>
           反映へ進む
         </button>
         {counts.applied > 0 && (
-          <button type="button" onClick={() => push("")} disabled={sending} className={btnSecondary}>
-            {sending ? "処理中..." : "Discord に反映し直す"}
+          <button type="button" onClick={() => setConfirming("push")} disabled={sending} className={btnSecondary}>
+            Discord に反映し直す
           </button>
         )}
       </div>
-      {confirming && (
-        <ModalFrame labelledBy="apply-confirm-title">
-          <div className="flex flex-col gap-5.5 overflow-y-auto p-6">
-            <h2 id="apply-confirm-title" className={panelTitle}>
-              {overview.fiscal_year}年度の回答を反映しますか？
-            </h2>
-            <p className="text-sm leading-relaxed text-slate-700">
-              {counts.obog} 名を OB/OG に変更し、{counts.grade_up} 名の学年を 1 つ上げます。Discord のロールも変わります。まとめて元に戻す操作はありません。
-            </p>
-            <div className={formActions}>
-              <button type="button" onClick={() => setConfirming(false)} disabled={sending} className={btnSecondary}>
-                キャンセル
-              </button>
-              <button type="button" onClick={apply} disabled={sending} className={btnPrimary}>
-                {sending ? "処理中..." : "反映する"}
-              </button>
-            </div>
-          </div>
-        </ModalFrame>
+      {confirming === "apply" && (
+        <ApplyConfirmModal
+          title={`${overview.fiscal_year}年度の回答を反映しますか？`}
+          description={`${counts.obog} 名を OB/OG に変更し、${counts.grade_up} 名の学年を 1 つ上げます。Discord のロールも変わります。まとめて元に戻す操作はありません。`}
+          confirmLabel="反映する"
+          sending={sending}
+          onClose={() => setConfirming(null)}
+          onConfirm={apply}
+        />
+      )}
+      {confirming === "push" && (
+        <ApplyConfirmModal
+          title="Discord に反映し直しますか？"
+          description="保存済みのロールの内容を、もう一度 Discord に送信します。"
+          confirmLabel="反映し直す"
+          sending={sending}
+          onClose={() => setConfirming(null)}
+          onConfirm={() => push("")}
+        />
       )}
     </section>
   )
