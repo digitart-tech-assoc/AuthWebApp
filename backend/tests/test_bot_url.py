@@ -63,7 +63,7 @@ async def test_push_reconcile_posts_to_bot_internal_url(monkeypatch):
 	monkeypatch.setenv("BOT_INTERNAL_URL", K8S_URL)
 	client, ctx = _fake_client()
 	with patch.object(roles_api.httpx, "AsyncClient", return_value=ctx):
-		assert await roles_api._notify_bot_to_reconcile() is True
+		assert await roles_api._notify_bot_to_reconcile("req-1") is True
 	assert client.post.await_args.args[0] == K8S_URL
 
 

@@ -228,3 +228,29 @@ Discord Bot が admin ロールの変更、またはサーバーからの退出�
 どの場合も行は変更しません。
 * `401 Unauthorized`: `SHARED_SECRET` がない、または誤っている場合
 * `502 Bad Gateway`: Discord API の取得（メンバーが 0 件の場合を含む）、または DB の更新に失敗した場合（`"Failed to reconcile admin memberships"`）
+
+---
+
+## POST `/api/v1/members/internal/role-audit-logs`
+
+Discord Bot が Discord で付け外ししたロールを、監査ログ（`role_audit_logs`）に記録する内部エンドポイント（#229）。
+
+* **認可レベル**: `Internal`（`SHARED_SECRET`）
+* **リクエストボディ**:
+```json
+{
+  "operation": "bot_reconcile",
+  "request_id": "00000000-0000-4000-8000-000000000001",
+  "changes": [{ "discord_id": "123456789012345678", "added": ["1111"], "removed": [] }]
+}
+```
+
+* `operation` は `bot_member_join`（サーバー参加時の付与）か `bot_reconcile` です。
+* `request_id` は、push から起動された reconcile では push と同じ値、それ以外では Bot が作った UUID を送ります。省略すると新しい値で記録します。
+* 同じ `request_id`・`operation` の記録がすでにあれば、何も書かずに `recorded: 0` を返します。Bot は通信エラーと 5xx のときに同じ内容を送り直すため、記録した後に応答だけが失われても二重になりません。
+* 1 人につき 1 行を `system = 'discord'`、`target_type = 'member_roles'` で記録します。付け外しのない人は記録しません。
+
+### レスポンス (200 OK)
+```json
+{ "ok": true, "recorded": 1 }
+```
