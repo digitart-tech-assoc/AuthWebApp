@@ -123,6 +123,7 @@ async def _push(manifest: dict, created_real_ids: set[str], apply_diffs: AsyncMo
 	with patch.object(roles_api, "_get_token", return_value="token"), \
 		patch.object(roles_api, "fetch_manifest", return_value=manifest), \
 		patch.object(roles_api, "fetch_guild_roles", new=AsyncMock(return_value=[])), \
+		patch.object(roles_api, "_refresh_locked_roles", new=AsyncMock()), \
 		patch.object(roles_api, "_sync_role_definitions", new=AsyncMock(return_value=sync_result)), \
 		patch.object(roles_api, "_reorder_roles", new=AsyncMock(return_value=(0, []))), \
 		patch.object(roles_api, "_apply_role_assignment_diffs", new=apply_diffs), \

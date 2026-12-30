@@ -503,6 +503,7 @@ class TestPushRolesResponse:
 			patch.object(roles_api, "DISCORD_GUILD_ID", GUILD_ID), \
 			patch.object(roles_api, "fetch_manifest", return_value={"roles": []}), \
 			patch.object(roles_api, "fetch_guild_roles", new_callable=AsyncMock, return_value=[]), \
+			patch.object(roles_api, "_refresh_locked_roles", new_callable=AsyncMock), \
 			patch.object(
 				roles_api, "_sync_role_definitions",
 				new_callable=AsyncMock,
@@ -527,6 +528,7 @@ class TestPushRolesResponse:
 			patch.object(roles_api, "DISCORD_GUILD_ID", GUILD_ID), \
 			patch.object(roles_api, "fetch_manifest", return_value={"roles": []}), \
 			patch.object(roles_api, "fetch_guild_roles", new_callable=AsyncMock, return_value=[]), \
+			patch.object(roles_api, "_refresh_locked_roles", new_callable=AsyncMock), \
 			patch.object(
 				roles_api, "_sync_role_definitions",
 				new_callable=AsyncMock,
