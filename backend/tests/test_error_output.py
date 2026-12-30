@@ -181,7 +181,7 @@ async def test_add_member_failure_does_not_log_exception_message(monkeypatch, ca
 async def test_register_paid_invitation_failure_does_not_log_exception_message(monkeypatch, caplog):
 	note = "applicant" + "@example.com"
 
-	def _raise(discord_id, note_value, assigned_by):
+	def _raise(discord_id, note_value, assigned_by, audit):
 		raise RuntimeError(f"Key (note)=({note_value}) violates constraint")
 
 	monkeypatch.setattr(members_api, "register_paid_invitation", _raise)
@@ -191,6 +191,7 @@ async def test_register_paid_invitation_failure_does_not_log_exception_message(m
 			await members_api.register_paid_invitation_endpoint(
 				members_api.PaidInvitationRequest(discord_id="123", note=note),
 				_principal={"sub": "user_1"},
+				audit=TEST_AUDIT,
 			)
 
 	assert exc_info.value.status_code == 400

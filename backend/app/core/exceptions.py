@@ -123,6 +123,28 @@ class SubAccountError(Exception):
 		super().__init__(self.response_detail)
 
 
+class PaymentRecordError(Exception):
+	"""入会費の支払いを記録・取り消しできない（#349）
+
+	レスポンスの detail には、code と response_detail（固定文言）を使う。
+	"""
+
+	MESSAGES = {
+		"already_recorded": "支払いはすでに記録されています",
+		"not_recorded": "支払いの記録がありません",
+		"not_recorder": "記録を取り消せるのは、その支払いを記録した管理者だけです",
+		"already_joined": "本入会が済んでいるため、記録を取り消せません",
+	}
+
+	def __init__(self, code: str) -> None:
+		self.code = code
+		super().__init__(self.response_detail)
+
+	@property
+	def response_detail(self) -> str:
+		return self.MESSAGES[self.code]
+
+
 class YearEndError(Exception):
 	"""進級・卒業の確認で、操作や回答を受け付けられない（#353）
 

@@ -90,13 +90,23 @@ export interface AddMemberResponse {
 	};
 }
 
-export interface PaidInvitationResponse {
-	ok: boolean;
-	data: {
-		discord_id: string;
-		created: boolean;
-		created_at: string | null;
-	};
+/** 支払いの記録・取り消しの結果。code は Backend のエラーの種類（分からないときは null） */
+export type PaymentResult = { ok: true } | { ok: false; code: string | null };
+
+export interface PaymentHistoryItem {
+	occurred_at: string;
+	action: "recorded" | "canceled";
+	/** 記録したときのメモ。取り消しの行では、取り消した記録のメモ */
+	note: string | null;
+	reason: string | null;
+	/** 操作した管理者の Discord 名。取得できないときは null */
+	actor_name: string | null;
+}
+
+export interface PaymentHistoryData {
+	/** 操作中の管理者が、今の記録を取り消せるか */
+	can_cancel: boolean;
+	history: PaymentHistoryItem[];
 }
 
 /**
@@ -225,42 +235,53 @@ export async function addMember(
 	return (await res.json()) as AddMemberResponse;
 }
 
-/**
- * 入会費支払い済みユーザーを paid_invitations に登録
- */
-export async function registerPaidInvitation(
-	discordId: string,
-	note?: string
-): Promise<PaidInvitationResponse> {
+async function postPayment(path: "register" | "cancel", body: Record<string, string | null>): Promise<PaymentResult> {
 	const authorization = await getBackendAuthorizationHeader();
 	if (!authorization) {
 		throw new Error("unauthorized");
 	}
 
-	const res = await fetch(
-		`${BACKEND_URL}/api/v1/members/paid_invitation/register`,
-		{
-			method: "POST",
-			headers: {
-				Authorization: authorization,
-				"Content-Type": "application/json",
-			},
-			body: JSON.stringify({
-				discord_id: discordId,
-				note: note || null,
-			}),
-			cache: "no-store",
-		}
-	);
+	const res = await fetch(`${BACKEND_URL}/api/v1/members/paid_invitation/${path}`, {
+		method: "POST",
+		headers: { Authorization: authorization, "Content-Type": "application/json" },
+		body: JSON.stringify(body),
+		cache: "no-store",
+	});
+	if (res.ok) return { ok: true };
 
-	if (res.status === 401 || res.status === 403) {
-		throw new Error(`auth-error-${res.status}`);
+	const error = (await res.json().catch(() => null)) as { detail?: { code?: unknown } } | null;
+	const code = error?.detail?.code;
+	return { ok: false, code: typeof code === "string" ? code : null };
+}
+
+/**
+ * 入会費の支払いを記録する
+ */
+export async function registerPaidInvitation(discordId: string, note?: string): Promise<PaymentResult> {
+	return postPayment("register", { discord_id: discordId, note: note || null });
+}
+
+/**
+ * 入会費の支払い記録を取り消す（記録した管理者本人だけ）
+ */
+export async function cancelPaidInvitation(discordId: string, reason: string): Promise<PaymentResult> {
+	return postPayment("cancel", { discord_id: discordId, reason });
+}
+
+/**
+ * 入会費の支払いの記録と取り消しの履歴を取得する。取得できないときは null
+ */
+export async function getPaymentHistory(discordId: string): Promise<PaymentHistoryData | null> {
+	const authorization = await getBackendAuthorizationHeader();
+	if (!authorization) return null;
+
+	try {
+		const res = await fetch(
+			`${BACKEND_URL}/api/v1/members/paid_invitation/${encodeURIComponent(discordId)}/history`,
+			{ headers: { Authorization: authorization }, cache: "no-store" },
+		);
+		return res.ok ? ((await res.json()) as { data: PaymentHistoryData }).data : null;
+	} catch {
+		return null;
 	}
-
-	if (!res.ok) {
-		// 応答本文（Backend のエラー詳細）は含めない
-		throw new Error(`registration failed: ${res.status}`);
-	}
-
-	return (await res.json()) as PaidInvitationResponse;
 }

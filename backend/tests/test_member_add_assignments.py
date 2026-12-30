@@ -32,12 +32,13 @@ def test_member_add_creates_member_assignment_and_removes_pre_member(member_db):
 	member_db.add_membership("1", "pre_member")
 	member_db.assign(PRE, "1")
 
-	result = membership_repository.add_to_member_list("1", "111", None, AUDIT)
+	result = membership_repository.add_to_member_list("1", "111", "memo", AUDIT)
 
 	assert result["added_to_member_list"] is True
 	assert member_db.membership_types_of("1") == {"member"}
 	assert member_db.assignments == {(MEMBER, "1")}
 	assert [(log["target_type"], log["after"], log["operation"]) for log in member_db.audit_logs] == [
+		("paid_invitation", {"note": "memo"}, "member_add"),
 		("member_roles", {"added": [MEMBER], "removed": [PRE]}, "member_add"),
 	]
 
@@ -54,6 +55,7 @@ def test_member_add_with_multiple_member_roles(member_db, monkeypatch):
 def test_member_add_with_existing_assignment_records_nothing(member_db):
 	member_db.add_membership("1", "pre_member")
 	member_db.assign(MEMBER, "1")
+	member_db.paid_invitations.add("1")
 
 	membership_repository.add_to_member_list("1", "111", None, AUDIT)
 
