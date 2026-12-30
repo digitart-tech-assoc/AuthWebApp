@@ -1,12 +1,43 @@
 // 役割: 進級・卒業の確認の一覧の表示と絞り込み
 
-import type { YearEndAnswer, YearEndKind, YearEndMember } from "@/actions/yearEnd";
+import type { YearEndAction, YearEndAnswer, YearEndKind, YearEndMember } from "@/actions/yearEnd";
 
 export const KIND_LABELS: Record<YearEndKind, string> = {
   graduating: "卒業の対象",
   continuing: "進級",
   review: "要確認",
 };
+
+const ACTION_LABELS: Record<YearEndAction, string> = {
+  obog: "OB/OG に変更",
+  grade_up: "進級",
+  keep: "変更しない",
+  manual: "管理者が確認",
+  applied: "反映済み",
+};
+
+/** 一括反映で行うこと。進級では変わる学年も示す */
+export function actionLabel(member: YearEndMember): string {
+  if (!member.action) return "—";
+  if (member.action === "grade_up" && member.grade !== null) return `${member.grade} 年 → ${member.grade + 1} 年`;
+  return ACTION_LABELS[member.action];
+}
+
+export function countActions(members: YearEndMember[]): Record<YearEndAction, number> {
+  const counts = { obog: 0, grade_up: 0, keep: 0, manual: 0, applied: 0 };
+  for (const { action } of members) if (action) counts[action] += 1;
+  return counts;
+}
+
+const APPLY_ERRORS: Record<string, string> = {
+  plan_changed: "確認した後に、反映する内容が変わりました。何も変更していません。最新の一覧を確認して、もう一度反映してください。",
+  still_open: "締め切りの前は反映できません。",
+  obog_role_not_configured: "OB/OG のロールが設定されていないため、反映できません。システムの担当者に連絡してください。",
+};
+
+export function applyErrorMessage(code: string | null): string {
+  return (code && APPLY_ERRORS[code]) || "反映できませんでした。何も変更していません。時間をおいて再度お試しください。";
+}
 
 export type YearEndFilters = {
   kind: "all" | YearEndKind;

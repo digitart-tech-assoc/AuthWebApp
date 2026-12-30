@@ -17,6 +17,7 @@ from app.core.grade import academic_year
 from app.core.year_end import is_valid_closing_date, review_year, startable_year
 from app.core.shared_secret import verify_internal_authorization
 from app.db import year_end_repository
+from app.db.audit_repository import OP_YEAR_END_APPLY, AuditContext, get_audit_context
 from app.services import year_end_posts
 
 logger = logging.getLogger(__name__)
@@ -25,6 +26,11 @@ router = APIRouter(prefix="/api/v1/year-end", tags=["year-end"])
 
 class StartRequest(BaseModel):
 	closes_on: date
+
+
+class ApplyRequest(BaseModel):
+	fiscal_year: int
+	plan_token: str
 
 
 class ButtonAnswerRequest(BaseModel):
@@ -114,6 +120,32 @@ async def post_year_end(_principal: dict = Depends(require_admin)) -> dict:
 		log_exception_without_message(logger, "post_year_end", e)
 		raise HTTPException(status_code=502, detail="Failed to post to Discord")
 	return {"ok": True}
+
+
+@router.post("/apply")
+async def apply_year_end(
+	payload: ApplyRequest,
+	principal: dict = Depends(require_admin),
+	audit: AuditContext = Depends(get_audit_context),
+) -> dict:
+	"""締め切った確認の回答を、DB の会員種別・学年・ロールの割当に反映する（admin のみ）
+
+	Discord のロールには、次の push（POST /api/v1/roles/push）で反映する。
+	"""
+	try:
+		result = await asyncio.to_thread(
+			year_end_repository.apply_round,
+			payload.fiscal_year,
+			payload.plan_token,
+			audit.with_operation(OP_YEAR_END_APPLY),
+		)
+	except YearEndError as e:
+		raise _http_error(e)
+	except Exception as e:
+		log_exception_without_message(logger, "apply_year_end", e)
+		raise HTTPException(status_code=500, detail="Failed to apply year-end responses")
+	logger.info("year-end applied: fiscal_year=%s %s user=%s", payload.fiscal_year, result, principal.get("sub"))
+	return {"ok": True, **result}
 
 
 @router.post("/internal/answer")

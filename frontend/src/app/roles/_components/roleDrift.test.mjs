@@ -33,3 +33,16 @@ test("会員種別のロールは、作り直されないことを示す", () =>
   const result = summarizeDrift(drift({ removed }), [role("1"), role("2")]);
   assert.deepEqual(result.removed.map((r) => r.details.length), [0, 1]);
 });
+
+test("保存済みのロールをそのまま送るときは、失われる変更をすべて出す", () => {
+  const result = summarizeDrift(
+    drift({
+      changed: [{ role_id: "1", name: "a", discord: { name: "b" } }],
+      added: [{ role_id: "9", name: "new" }],
+      removed: [{ role_id: "2", name: "c", recreated: true }],
+    }),
+    [role("1", { name: "a" }), role("2")],
+  );
+  assert.deepEqual([result.changed, result.added, result.removed].map((items) => items.map((r) => r.roleId)), [["1"], ["9"], ["2"]]);
+  assert.deepEqual(result.changed[0].details, ["名前: b → a"]);
+});
