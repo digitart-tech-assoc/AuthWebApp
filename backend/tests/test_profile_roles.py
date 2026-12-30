@@ -74,16 +74,42 @@ def test_no_plan_without_roles_in_category():
 	assert _plan("手入力した学科", []) is None
 
 
-def test_department_table_covers_undergraduate_departments():
-	"""画面の学部の学科は、すべて対応表から引ける（研究科と、ロールがまだない学環は対象外）"""
+def test_department_table_covers_departments():
+	"""画面の学部の学科と研究科の専攻は、すべて対応表から引ける（ロールがまだない学環は対象外）"""
 	source = (Path(__file__).resolve().parents[2] / "frontend/src/lib/validation.ts").read_text(encoding="utf-8")
 	names = re.findall(r'^  "([^"]+)",', source.split("ALL_DEPARTMENTS = [")[1].split("];")[0], re.M)
-	undergraduate = [name for name in names if name.split()[0].endswith("学部")]
-	assert undergraduate
+	targets = [name for name in names if name.split()[0].endswith(("学部", "研究科"))]
+	assert targets
 	table = REAL_ROLE_NAMES
-	assert [n for n in undergraduate if n not in table and n.split()[0] not in table] == []
+	assert [n for n in targets if n not in table and n.split()[0] not in table] == []
 	# 使われない行（学科名の書き間違いなど）がない
-	assert [key for key in table if not any(key in (n, n.split()[0]) for n in undergraduate)] == []
+	assert [key for key in table if not any(key in (n, n.split()[0]) for n in targets)] == []
+
+
+@pytest.mark.parametrize(("department", "role_name"), [
+	("理工学研究科 理工学専攻（電気電子工学コース）", "理工院-電気電子"),
+	("理工学研究科 理工学専攻（知能情報コース）", "理工院-知能情報"),
+	("国際マネジメント研究科 国際マネジメント専攻（MBA）", "国際マネジメント研究科"),
+	("法務研究科", "法務研究科"),
+	("理工学部 電気電子工学科", "理工-電気電子"),
+])
+def test_graduate_school_role_names(monkeypatch, department, role_name):
+	"""大学院のロールは学部のロールと分ける"""
+	monkeypatch.setattr(profile_roles, "DEPARTMENT_ROLE_NAMES", REAL_ROLE_NAMES)
+	assert profile_roles.department_role_name(department) == role_name
+
+
+def test_graduate_role_replaces_undergraduate_role(monkeypatch):
+	"""大学院のロールがあれば学部のロールと入れ替え、まだなければ今のロールを変えない"""
+	monkeypatch.setattr(profile_roles, "DEPARTMENT_ROLE_NAMES", REAL_ROLE_NAMES)
+	department = "理工学研究科 理工学専攻（知能情報コース）"
+	undergraduate, graduate = ("1", "理工-情報テクノロジー"), ("2", "理工院-知能情報")
+
+	def plan(category_roles):
+		return department_role_plan(department, resolve_roles("学部学科", REAL_ROLE_NAMES.values(), category_roles))
+
+	assert plan([undergraduate, graduate]) == RolePlan(frozenset({"1", "2"}), frozenset({"2"}))
+	assert plan([undergraduate]) is None
 
 
 # --- DB の割当 ---
