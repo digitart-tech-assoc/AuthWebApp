@@ -87,3 +87,15 @@ export interface ManifestPatchPayload {
 }
 
 
+
+/** push で Discord に反映するロールの値 */
+export type RoleDriftFields = Pick<Role, "name" | "color" | "hoist" | "mentionable" | "permissions">;
+
+/** 最後の push の後に Discord で直接行われた変更（GET /api/v1/roles/push/preview。#323） */
+export type RoleDrift = {
+  /** discord には、変わったフィールドの Discord の値だけが入る */
+  changed: { role_id: string; name: string; discord: Partial<RoleDriftFields> }[];
+  added: { role_id: string; name: string }[];
+  /** recreated が false のロール（会員種別）は、push で作り直されない */
+  removed: { role_id: string; name: string; recreated: boolean }[];
+};
