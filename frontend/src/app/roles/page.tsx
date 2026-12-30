@@ -106,7 +106,7 @@ export default async function RolesPage({ searchParams }: RolesPageProps) {
 		if (error instanceof Error && error.message === "forbidden") {
 			accessError =
 				"このアカウントは現在メンバー権限として認識されていません。管理者に権限を確認してください。";
-			manifest = { categories: [], roles: [] };
+			manifest = { categories: [], roles: [], bot_permissions: null };
 		} else {
 			throw error;
 		}
@@ -131,6 +131,7 @@ export default async function RolesPage({ searchParams }: RolesPageProps) {
 				<RoleAccordion
 					categories={manifest.categories}
 					roles={manifest.roles}
+					botPermissions={manifest.bot_permissions}
 					accessRole={role}
 					pushResult={pushResult}
 				/>
@@ -139,6 +140,7 @@ export default async function RolesPage({ searchParams }: RolesPageProps) {
 					<MemberSelfView
 						categories={manifest.categories}
 						roles={manifest.roles}
+						botControlUnknown={manifest.bot_permissions === null}
 						myDiscordId={myDiscordId}
 						displayName={displayName}
 						avatarUrl={avatarUrl}

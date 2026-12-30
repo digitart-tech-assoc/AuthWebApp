@@ -24,3 +24,11 @@ def reset_rate_limiters():
 	yield
 	for limiter in limiters:
 		limiter.reset()
+
+
+@pytest.fixture(autouse=True)
+def reset_bot_role_control_cache():
+	"""Bot が操作できるロールの範囲もモジュール変数に残るため、テストごとに消す"""
+	roles.clear_bot_role_control_cache()
+	yield
+	roles.clear_bot_role_control_cache()

@@ -1,7 +1,7 @@
 """add posting state to year_end_rounds
 
-Revision ID: 0013_year_end_posts
-Revises: 0012_year_end
+Revision ID: 0014_year_end_posts
+Revises: 0013_year_end
 Create Date: 2026-12-25
 
 進級・卒業の確認で Discord に投稿したメッセージを記録し、二重の投稿を防ぐ（#355）。
@@ -12,8 +12,8 @@ from __future__ import annotations
 from alembic import op
 
 
-revision = "0013_year_end_posts"
-down_revision = "0012_year_end"
+revision = "0014_year_end_posts"
+down_revision = "0013_year_end"
 branch_labels = None
 depends_on = None
 
