@@ -80,7 +80,7 @@ async def start_year_end(payload: StartRequest, principal: dict = Depends(requir
 		if not is_valid_closing_date(payload.closes_on):
 			raise YearEndError("invalid_closing_date")
 		# 始めてから投稿できないと分かることがないよう、先に設定を確かめる
-		settings = year_end_posts.load_settings()
+		settings = await asyncio.to_thread(year_end_posts.load_settings)
 		count = await asyncio.to_thread(
 			year_end_repository.start_round,
 			fiscal_year,
@@ -107,7 +107,7 @@ async def post_year_end(_principal: dict = Depends(require_admin)) -> dict:
 	"""始めた確認のうち、まだ Discord に投稿していないお知らせ・回答ボタンを投稿する（admin のみ）"""
 	fiscal_year = review_year()
 	try:
-		await year_end_posts.post_round(fiscal_year, year_end_posts.load_settings())
+		await year_end_posts.post_round(fiscal_year, await asyncio.to_thread(year_end_posts.load_settings))
 	except YearEndError as e:
 		raise _http_error(e)
 	except Exception as e:
