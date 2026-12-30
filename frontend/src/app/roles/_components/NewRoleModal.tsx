@@ -43,6 +43,8 @@ type Props = {
   editingRole?: RoleData | null;
   /** member のロール作成: 作成先のカテゴリを固定し、権限設定を出さない（permissions は 0 固定） */
   memberCategoryId?: string;
+  /** 編集モードで、カテゴリだけを変えられるようにする（連携サービス用のロール。ほかの項目は push で反映されない） */
+  categoryOnly?: boolean;
 };
 
 // ===== Preset palette (Discord-like) =====
@@ -70,6 +72,7 @@ export default function NewRoleModal({
   categories, botPermissions, onSaved, onClose,
   editingRole = null,
   memberCategoryId,
+  categoryOnly = false,
 }: Props) {
   const isEditMode = !!editingRole;
   const isMemberMode = memberCategoryId !== undefined;
@@ -149,19 +152,21 @@ export default function NewRoleModal({
       {/* Header */}
       <div className={modalHeader}>
         <div>
-          <h2 id="role-modal-title" className={modalTitle}>{isEditMode ? "ロールを編集" : "新規ロールを作成"}</h2>
+          <h2 id="role-modal-title" className={modalTitle}>{categoryOnly ? "カテゴリを変更" : isEditMode ? "ロールを編集" : "新規ロールを作成"}</h2>
           <p className={modalSubtitle}>
             {isMemberMode
               ? "作成するとDiscordにロールが作られ、あなたに付与されます。ロールはサーバー全体で共有され、他のメンバーも付与できます（編集・削除は管理者のみ）"
-              : isEditMode
-                ? "変更を確定すると、DBへの保存とDiscordへの同期が自動で行われます"
-                : "作成を確定すると、DBへの保存とDiscordへの同期が自動で行われます"}
+              : categoryOnly
+                ? "連携サービス用のロールは、カテゴリと並び順だけを変更できます"
+                : isEditMode
+                  ? "変更を確定すると、DBへの保存とDiscordへの同期が自動で行われます"
+                  : "作成を確定すると、DBへの保存とDiscordへの同期が自動で行われます"}
           </p>
         </div>
       </div>
 
-      {/* Tabs（member の作成では権限を設定しないため出さない） */}
-      <div className={`${isMemberMode ? "hidden" : "flex"} shrink-0 gap-0.5 border-b border-slate-200 px-6 pt-3`}>
+      {/* Tabs（member の作成とカテゴリだけの変更では、権限を設定しないため出さない） */}
+      <div className={`${isMemberMode || categoryOnly ? "hidden" : "flex"} shrink-0 gap-0.5 border-b border-slate-200 px-6 pt-3`}>
         <button
           type="button"
           className={tabClass(step === "basic")}
@@ -192,6 +197,7 @@ export default function NewRoleModal({
             </div>
 
             {/* Name */}
+            {!categoryOnly && (<>
             <label htmlFor="role-name" className={fieldLabel}>
               ロール名
               <FieldBadge kind="required" />
@@ -206,6 +212,7 @@ export default function NewRoleModal({
               maxLength={isMemberMode ? 100 : undefined}
               autoFocus
             />
+            </>)}
 
             {/* Category */}
             {isMemberMode ? (
@@ -233,6 +240,7 @@ export default function NewRoleModal({
               </>
             )}
 
+            {!categoryOnly && (<>
             {/* Color palette */}
             <div className={fieldLabel}>カラー</div>
             <div className="flex flex-wrap gap-2">
@@ -290,6 +298,7 @@ export default function NewRoleModal({
                 ariaLabel="Mentionable"
               />
             </div>
+            </>)}
           </div>
         )}
 
