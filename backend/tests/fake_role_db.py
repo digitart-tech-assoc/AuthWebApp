@@ -35,6 +35,10 @@ class FakeRoleDB:
 		self.assignments: set[tuple[str, str]] = set()
 		# (discord_id, membership_type) -> assigned_by
 		self.memberships: dict[tuple[str, str], str | None] = {}
+		# サブアカウントの Discord ID -> 本アカウントの Discord ID（sub_user の行の owner_discord_id）
+		self.owners: dict[str, str] = {}
+		# sub_account_invites。token_hash -> 行
+		self.invites: dict[str, dict[str, Any]] = {}
 		self.paid_invitations: set[str] = set()
 		# discord_id -> profile_id
 		self.student_profiles: dict[str, str] = {}
@@ -67,8 +71,12 @@ class FakeRoleDB:
 		for user_id in user_ids:
 			self.assignments.add((role_id, user_id))
 
-	def add_membership(self, discord_id: str, membership_type: str, assigned_by: str | None = None) -> None:
+	def add_membership(
+		self, discord_id: str, membership_type: str, assigned_by: str | None = None, owner: str | None = None,
+	) -> None:
 		self.memberships[(discord_id, membership_type)] = assigned_by
+		if owner is not None:
+			self.owners[discord_id] = owner
 
 	def membership_types_of(self, discord_id: str) -> set[str]:
 		return {t for d, t in self.memberships if d == discord_id}
@@ -86,12 +94,13 @@ class FakeRoleDB:
 		return (
 			copy.deepcopy(self.categories), copy.deepcopy(self.roles), set(self.assignments),
 			dict(self.memberships), set(self.paid_invitations), dict(self.student_profiles), list(self.audit_logs),
+			dict(self.owners), copy.deepcopy(self.invites),
 		)
 
 	def _restore(self, state) -> None:
 		(
 			self.categories, self.roles, self.assignments, self.memberships, self.paid_invitations,
-			self.student_profiles, self.audit_logs,
+			self.student_profiles, self.audit_logs, self.owners, self.invites,
 		) = state
 
 
@@ -300,6 +309,19 @@ class FakeCursor:
 			if key in db.memberships:
 				del db.memberships[key]
 				self.rowcount = 1
+				owner = db.owners.pop(params[0], None) if params[1] == "sub_user" else None
+				if "RETURNING owner_discord_id" in q:
+					self._rows = [(owner,)]
+		elif q.startswith("DELETE FROM sub_account_invites WHERE issuer_discord_id = %s AND used_at IS NULL"):
+			db.invites = {
+				h: r for h, r in db.invites.items() if r["issuer_discord_id"] != params[0] or r["used_at"] is not None
+			}
+		elif q.startswith("INSERT INTO sub_account_invites"):
+			db.invites[params[0]] = {
+				"issuer_discord_id": params[1], "expires_at": params[2], "used_at": None, "used_by_discord_id": None,
+			}
+		elif q.startswith("SELECT discord_id FROM user_memberships WHERE owner_discord_id = %s"):
+			self._rows = [(d,) for d, owner in sorted(db.owners.items()) if owner == params[0]]
 		else:
 			raise AssertionError(f"unexpected SQL: {q}")
 
