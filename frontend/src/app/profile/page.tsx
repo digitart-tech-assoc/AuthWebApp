@@ -5,8 +5,10 @@ import { createSupabaseServer } from "@/lib/supabase";
 import { getBackendAuthorizationHeader } from "@/lib/backendAuth";
 import { canEditStudentProfile, hasMemberPrivilege } from "@/lib/permissions";
 import { getStudentProfile } from "@/actions/studentRegistration";
+import { getSubAccounts } from "@/actions/subAccounts";
 import { alertNeutral } from "@/components/site/siteStyles";
 import ProfileForm from "./_components/ProfileForm";
+import SubAccountPanel from "./_components/SubAccountPanel";
 import { redirect } from "next/navigation";
 
 export const metadata: Metadata = {
@@ -64,7 +66,7 @@ export default async function ProfilePage() {
   }
 
   // Fetch existing profile (may be null)
-  const profile = await getStudentProfile();
+  const [profile, subAccounts] = await Promise.all([getStudentProfile(), getSubAccounts()]);
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-7 px-6 pt-12 pb-18">
@@ -75,6 +77,7 @@ export default async function ProfilePage() {
 
       <div className="grid items-start gap-6 lg:grid-cols-3">
         <ProfileForm initial={profile} />
+        {subAccounts?.eligible && <SubAccountPanel list={subAccounts} />}
       </div>
     </main>
   );
