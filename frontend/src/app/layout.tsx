@@ -30,6 +30,7 @@ const REFRESHED_PATHS = [
   "/privacy",
   "/profile",
   "/roles",
+  "/sub-account",
   "/year-end",
 ] as const;
 
