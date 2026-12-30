@@ -6,12 +6,22 @@ from datetime import date, datetime
 from typing import Any, Literal
 
 from app.core.exceptions import YearEndError
-from app.core.year_end import KIND_GRADUATING, classify, is_open
+from app.core.profile_roles import grade_only_role_ids
+from app.core.year_end import GRADUATING_KEYS, KIND_GRADUATING, classify, is_open
 from app.db.connection import _connect, _log_db_access
+from app.db.profile_role_repository import fetch_grade_roles
 
 
 def _isoformat(value: date | datetime | None) -> str | None:
 	return value.isoformat() if value else None
+
+
+def fetch_graduating_role_ids() -> list[str]:
+	"""卒業の対象の学年（学部 4 年・修士 2 年）だけに付くロールを返す。どちらかの学年のロールがなければ空。"""
+	_log_db_access("fetch_graduating_role_ids")
+	with _connect() as conn:
+		with conn.cursor() as cur:
+			return grade_only_role_ids(GRADUATING_KEYS, fetch_grade_roles(cur))
 
 
 def start_round(fiscal_year: int, closes_on: date, started_by: str | None) -> int:

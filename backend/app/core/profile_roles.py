@@ -1,17 +1,13 @@
 """役割: 学生プロフィールの内容と Discord ロールの対応（#351・#352）
 
-学部学科の対応はロール名で持ち、ロール ID は DB の「学部学科」カテゴリから引く（app/db/profile_role_repository.py）。
+対応はロール名で持ち、ロール ID は DB の「学部学科」「学年」カテゴリから引く（app/db/profile_role_repository.py）。
 push がロールを作り直して ID が変わっても、対応を直さずに済む。
 対応に含まれ、かつカテゴリにあるロールだけを操作し、ほかのロールには触れない。
-
-学年の対応は環境変数の JSON（ロール ID）で指定する。環境変数はテストや設定変更に追従できるよう、呼び出しのたびに読む。
 """
 
 from __future__ import annotations
 
-import json
 import logging
-import os
 from collections import defaultdict
 from typing import Iterable, NamedTuple
 
@@ -19,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 # ロールを探すカテゴリの名前。予約カテゴリ（app.core.config.RESTRICTED_CATEGORY_NAMES）のため、一般メンバーはロールを作れない
 DEPARTMENT_CATEGORY_NAME = "学部学科"
+GRADE_CATEGORY_NAME = "学年"
 
 # 画面の学部学科名（frontend/src/lib/validation.ts の ALL_DEPARTMENTS）-> 管理画面のロール名。
 # キーは「学部 学科」または「学部」。「学部 学科」の行を優先する。
@@ -44,8 +41,18 @@ DEPARTMENT_ROLE_NAMES: dict[str, str] = {
 	"コミュニティ人間科学部": "コミュニティ人間科学部",
 }
 
-# {"B1": "<ロール ID>", "M2": ["<院生のロール ID>", "<M2 のロール ID>"], ...}。キーは grade_role_key を参照
-GRADE_ROLE_IDS_ENV = "GRADE_ROLE_IDS"
+# 課程と学年（grade_role_key）-> 管理画面のロール名。1 つの学年に複数のロールを付けられる
+GRADE_ROLE_NAMES: dict[str, tuple[str, ...]] = {
+	"B1": ("B1",),
+	"B2": ("B2",),
+	"B3": ("B3",),
+	"B4": ("B4",),
+	"M1": ("院生",),
+	"M2": ("院生", "M2"),
+	"D1": ("院生",),
+	"D2": ("院生",),
+	"D3": ("院生",),
+}
 
 # 学生番号の先頭の文字 -> 学年のキーの先頭（学部・修士・博士）
 _COURSE_PREFIXES = {"1": "B", "3": "M", "4": "D"}
@@ -103,58 +110,41 @@ def department_role_plan(department: str, roles: ResolvedRoles) -> RolePlan | No
 	return RolePlan(frozenset(roles.role_ids.values()), desired)
 
 
-def _load_role_map(env_var: str) -> dict[str, tuple[str, ...]]:
-	"""環境変数の JSON（値はロール ID、またはその配列）を読む。未設定や形式の誤りでは空の辞書を返す。"""
-	raw = os.getenv(env_var, "").strip()
-	if not raw:
-		return {}
-	try:
-		parsed = json.loads(raw)
-		role_map = {
-			key: tuple(value) if isinstance(value, list) else (value,)
-			for key, value in parsed.items()
-		}
-	except (ValueError, AttributeError):
-		role_map = None
-	if role_map is None or not all(
-		isinstance(role_id, str) and role_id.isascii() and role_id.isdigit()
-		for role_ids in role_map.values() for role_id in role_ids
-	):
-		# 一部だけ使うと、読めなかったロールを外し損ねるため、全体を使わない
-		logger.error("%s is not a valid JSON object of role IDs; these roles are not changed", env_var)
-		return {}
-	return role_map
-
-
-def _role_plan(env_var: str, key: str) -> RolePlan | None:
-	role_map = _load_role_map(env_var)
-	if not role_map:
-		return None
-	managed = frozenset(role_id for role_ids in role_map.values() for role_id in role_ids)
-	return RolePlan(managed, frozenset(role_map.get(key, ())))
-
-
 def grade_role_key(student_number: str, grade: int | None) -> str | None:
-	"""学年のロールの対応のキー（学部 3 年なら "B3"、修士 1 年なら "M1"）。学年が空欄か、課程が分からなければ None。"""
-	prefix = _COURSE_PREFIXES.get(student_number.strip()[:1])
+	"""学年のロールの対応のキー（学部 3 年なら "B3"、修士 1 年なら "M1"）。学年が空欄か、課程が分からなければ None。
+
+	課程が分かるのは 8 桁の学生番号だけ（core/grade.py と同じ）。
+	"""
+	number = student_number.strip()
+	prefix = _COURSE_PREFIXES.get(number[:1]) if len(number) == 8 else None
 	return None if grade is None or prefix is None else f"{prefix}{grade}"
 
 
-def grade_only_role_ids(keys: frozenset[str]) -> list[str]:
-	"""keys の学年だけに付くロールを返す。ほかの学年にも付くロール（院生など）は除く。
+def grade_only_role_ids(keys: frozenset[str], roles: ResolvedRoles) -> list[str]:
+	"""keys の学年だけに付くロールを返す。ほかの学年にも付くロール（院生など）と、まだ Discord にないロールは除く。
 
 	付くロールがない学年が 1 つでもあれば、空のリストを返す（その学年にだけ知らせ損ねないため）。
 	"""
-	role_map = _load_role_map(GRADE_ROLE_IDS_ENV)
-	shared = {role_id for key, role_ids in role_map.items() if key not in keys for role_id in role_ids}
-	own = [set(role_map.get(key, ())) - shared for key in sorted(keys)]
+	shared = {name for key, names in GRADE_ROLE_NAMES.items() if key not in keys for name in names}
+	own = [
+		{
+			roles.role_ids[name] for name in GRADE_ROLE_NAMES.get(key, ())
+			if name not in shared and not roles.role_ids.get(name, "draft-").startswith("draft-")
+		}
+		for key in sorted(keys)
+	]
 	return sorted(set().union(*own)) if all(own) else []
 
 
-def grade_role_plan(student_number: str, grade: int | None, *, is_obog: bool = False) -> RolePlan | None:
-	"""学年のロールの付け外しを返す。OB/OG では、すべて外す。
+def grade_role_plan(
+	student_number: str, grade: int | None, roles: ResolvedRoles, *, is_obog: bool = False,
+) -> RolePlan | None:
+	"""学年のロールの付け外しを返す。OB/OG では、学年が空欄でもすべて外す。
 
-	未設定のときと、学年が空欄・課程が分からないときは None（今のロールを変えない）。
+	学年が空欄・課程が分からないときと、付けるロールが 1 つでも決まらないときは None（今のロールを変えない）。
 	"""
-	key = "" if is_obog else grade_role_key(student_number, grade)
-	return None if key is None else _role_plan(GRADE_ROLE_IDS_ENV, key)
+	key = grade_role_key(student_number, grade)
+	names = () if is_obog else GRADE_ROLE_NAMES.get(key) if key is not None else None
+	if not roles.role_ids or names is None or any(name not in roles.role_ids for name in names):
+		return None
+	return RolePlan(frozenset(roles.role_ids.values()), frozenset(roles.role_ids[name] for name in names))
