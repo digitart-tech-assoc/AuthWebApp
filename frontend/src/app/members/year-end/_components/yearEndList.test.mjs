@@ -26,6 +26,8 @@ test("区分と回答で絞り込む", () => {
   assert.deepEqual(ids(filterYearEnd(members, { kind: "all", answer: "all" })).length, 6);
   assert.deepEqual(ids(filterYearEnd(members, { kind: "graduating", answer: "none" })), ["2"]);
   assert.deepEqual(ids(filterYearEnd(members, { kind: "all", answer: "leave" })), ["4", "6"]);
+  const waiting = [...members, member("7", "graduating", "graduate_school", { needs_new_student_number: true })];
+  assert.deepEqual(ids(filterYearEnd(waiting, { kind: "all", answer: "needs_number" })), ["7"]);
 });
 
 test("人数を数える", () => {

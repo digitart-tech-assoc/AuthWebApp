@@ -11,7 +11,7 @@ import GenderSelect from "@/components/forms/GenderSelect";
 import PhoneInput, { normalizePhoneNumber } from "@/components/forms/PhoneInput";
 import { alertError, alertVerified, btnPrimary, btnSecondary, formActions } from "@/components/site/siteStyles";
 import { displayMessage } from "@/lib/errorMessages";
-import { validateFullName, getDepartmentsFromStudentId, validateFurigana } from "@/lib/validation";
+import { validateFullName, departmentForNumber, getDepartmentsFromStudentId, validateFurigana } from "@/lib/validation";
 import type { StudentProfile } from "@/types/join";
 
 interface Props {
@@ -41,6 +41,7 @@ export default function StudentProfileForm({ initialData, onSubmit, onBack, subm
   // 学年は選び直したときだけ送る。undefined は選び直していない状態
   const [savedProfile, setSavedProfile] = useState({
     student_number: initialData?.student_number ?? "",
+    department: initialData?.department ?? "",
     grade: initialData?.grade ?? null,
   });
   const [selectedGrade, setSelectedGrade] = useState<number | null | undefined>(undefined);
@@ -99,7 +100,11 @@ export default function StudentProfileForm({ initialData, onSubmit, onBack, subm
         selectedGrade === undefined ? normalizedFormData : { ...normalizedFormData, grade: selectedGrade },
       );
       if (saved) {
-        setSavedProfile({ student_number: normalizedFormData.student_number, grade: saved.grade });
+        setSavedProfile({
+          student_number: normalizedFormData.student_number,
+          department: normalizedFormData.department,
+          grade: saved.grade,
+        });
         setSelectedGrade(undefined);
       }
       setMessage({ kind: "success", text: "保存しました" });
@@ -126,12 +131,11 @@ export default function StudentProfileForm({ initialData, onSubmit, onBack, subm
       <StudentNumberInput
         value={formData.student_number}
         onChange={(value) => {
-          const newData = { ...formData, student_number: value };
-          const autoDepts = getDepartmentsFromStudentId(value);
-          if (autoDepts) {
-            newData.department = autoDepts.length === 1 ? autoDepts[0] : newData.department;
-          }
-          setFormData(newData);
+          setFormData({
+            ...formData,
+            student_number: value,
+            department: departmentForNumber(value, formData.department, savedProfile),
+          });
           // 課程が変わると選べる学年も変わるため、選び直してもらう
           setSelectedGrade(undefined);
         }}

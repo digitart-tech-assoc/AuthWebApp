@@ -20,6 +20,7 @@ from app.core.year_end import (
 	classify,
 	decide_action,
 	is_open,
+	needs_new_student_number,
 )
 from app.db.audit_repository import (
 	ACTION_UPDATE,
@@ -175,6 +176,9 @@ def get_overview(fiscal_year: int) -> dict[str, Any]:
 			"after_leaving": row[8],
 			"answered_at": _isoformat(row[9]),
 			"membership_types": row[11],
+			"needs_new_student_number": MembershipType.MEMBER in row[11] and needs_new_student_number(
+				answer=row[7], student_number=row[3], grade_before=row[6], grade=row[4],
+			),
 			# 反映していない人のうち、会員でなくなった人は反映の対象にならない
 			"action": decide_action(
 				kind=row[5], answer=row[7], student_number=row[3], grade_before=row[6], grade=row[4], is_applied=row[10],

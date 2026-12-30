@@ -56,7 +56,8 @@
       "after_leaving": null,
       "answered_at": "2027-03-05T03:00:00+00:00",
       "membership_types": ["member"],
-      "action": "obog"
+      "action": "obog",
+      "needs_new_student_number": false
     }
   ],
   "untargeted": [
@@ -79,6 +80,7 @@
 * `kind`・`grade_before`: 確認を始める前の届け出では `null`
 * `membership_types`: 今の会員種別
 * `action`: 一括反映で行うこと（[POST `/apply`](#post-apiv1year-endapply)）。反映していない人のうち、会員でなくなった人は `null`
+* `needs_new_student_number`: 「本学の大学院に進学」と回答した会員が、まだ新しい学生番号を登録していないか。区分が卒業の対象のままで、学年も確認を始めたときから変わっていなければ `true`
 * `plan_token`: 反映する内容（変更する人・変更の種類・今の学年）を表す値。反映するときに送る
 * `untargeted`: 確認を始めた後に会員になり、`members` に入っていない今の会員（会員になった順）。区分も回答もなく、学年は自動では変わらない。確認を始めていない年度と、前の年度より古い年度では空
 

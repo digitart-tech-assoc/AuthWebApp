@@ -22,7 +22,7 @@ CUSTOM_ID_PATTERN = re.compile(r"year_end:(\d{4}):(graduate|graduate_school|othe
 
 SAVED_MESSAGES = {
 	"graduate": "「卒業して抜ける」で受け付けました。",
-	"graduate_school": "「本学の大学院に進学」で受け付けました。",
+	"graduate_school": "「本学の大学院に進学」で受け付けました。4 月に新しい学生番号が決まったら、プロフィールの画面で登録してください。",
 	"other": "「その他」で受け付けました。運営が確認のため連絡することがあります。",
 }
 CHANGE_NOTE = "\n締め切りまでは、ボタンを押し直すと変更できます。"

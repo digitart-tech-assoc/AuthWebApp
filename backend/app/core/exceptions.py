@@ -19,6 +19,13 @@ class StudentEmailNotVerifiedError(Exception):
 	pass
 
 
+class StudentNumberBeforeEntranceError(Exception):
+	"""登録済みの人が、入学年度がまだ始まっていない学生番号に変えようとした（#359）"""
+
+	def __init__(self, message: str = "入学する年度が始まる 4 月より前に、新しい学生番号は登録できません") -> None:
+		super().__init__(message)
+
+
 class MembershipAssignmentError(ValueError):
 	"""管理画面の割当の保存で、会員種別として成り立たない状態になる（#251）
 

@@ -323,6 +323,29 @@ export function getDepartmentsFromStudentId(studentId: string): string[] | null 
   return deduped;
 }
 
+/** 学生番号の課程（先頭の文字）を返す。旧形式（A + 7 桁、7 桁の数字）は学部とみなす。空なら null */
+function courseOf(studentNumber: string): string | null {
+  const number = studentNumber.trim().toUpperCase();
+  return /^A|^\d{7}$/.test(number) ? "1" : number[0] ?? null;
+}
+
+/**
+ * 学生番号を入力したときの学部学科を返す。番号から 1 つに決まればその学部学科、
+ * 保存済みの番号と課程が変わり、学部学科が保存済みのままなら空（選び直してもらう）、それ以外は今の値（#359）。
+ */
+export function departmentForNumber(
+  studentNumber: string,
+  current: string,
+  saved: { student_number: string; department: string },
+): string {
+  const candidates = getDepartmentsFromStudentId(studentNumber);
+  if (candidates?.length === 1) return candidates[0];
+  const course = courseOf(studentNumber);
+  const savedCourse = courseOf(saved.student_number);
+  const courseChanged = course !== null && savedCourse !== null && course !== savedCourse;
+  return courseChanged && current === saved.department ? "" : current;
+}
+
 // 全角・半角と大文字・小文字の違いを無視して比べる
 const normalizeForSearch = (value: string) => value.normalize("NFKC").toLowerCase();
 

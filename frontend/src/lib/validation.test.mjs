@@ -1,6 +1,34 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ALL_DEPARTMENTS, filterDepartments, getDepartmentReadings } from "./validation.ts";
+import { ALL_DEPARTMENTS, departmentForNumber, filterDepartments, getDepartmentReadings } from "./validation.ts";
+
+test("学生番号の課程が変わったら、保存済みの学部学科を空にする", () => {
+  const department = "理工学部 情報テクノロジー学科";
+  const saved = { student_number: "15823001", department };
+  for (const number of ["3", "35627001", "4", "S"]) {
+    assert.equal(departmentForNumber(number, department, saved), "", number);
+  }
+  // 選び直した学部学科は、続けて番号を入力しても残す
+  const selected = "理工学研究科 理工学専攻（知能情報コース）";
+  assert.equal(departmentForNumber("35627001", selected, saved), selected);
+});
+
+test("課程が変わらなければ、学部学科を残す", () => {
+  const saved = { student_number: "1ZZ23001", department: "手入力の学科" };
+  for (const number of ["", "1", "1ZZ23002", "A1234567", "1234567"]) {
+    assert.equal(departmentForNumber(number, "手入力の学科", saved), "手入力の学科", number);
+  }
+  const legacy = { student_number: "2345678", department: "手入力の学科" };
+  assert.equal(departmentForNumber("1ZZ23001", "手入力の学科", legacy), "手入力の学科");
+  // 新しく入力するフォームでは、保存済みの番号がない
+  assert.equal(departmentForNumber("3", "手入力の学科", { student_number: "", department: "" }), "手入力の学科");
+});
+
+test("番号から 1 つに決まる学部学科は、自動で入れる", () => {
+  const saved = { student_number: "15823001", department: "理工学部 情報テクノロジー学科" };
+  assert.equal(departmentForNumber("181", saved.department, saved), "社会情報学部 社会情報学科");
+  assert.equal(departmentForNumber("4E2", "", saved), "国際マネジメント研究科 国際マネジメントサイエンス専攻（Ph.D., D.B.A.）");
+});
 
 test("空の入力ではすべての学部学科を返す", () => {
   assert.deepEqual(filterDepartments(""), ALL_DEPARTMENTS);

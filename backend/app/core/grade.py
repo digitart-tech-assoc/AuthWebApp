@@ -28,11 +28,25 @@ def academic_year(now: datetime | None = None) -> int:
 	return current.year if current.month >= 4 else current.year - 1
 
 
-def calculate_grade(student_number: str, now: datetime | None = None) -> int | None:
-	"""学生番号から今の学年を計算する。計算できない番号や、課程の学年の範囲を外れる場合は None を返す。"""
+def _entrance_year(student_number: str) -> int | None:
+	"""学生番号の入学年度を返す。課程か入学年度が分からない番号では None を返す。"""
 	number = student_number.strip()
 	entrance = number[3:5]
 	if len(number) != 8 or number[0] not in _MAX_GRADE_BY_COURSE or not (entrance.isascii() and entrance.isdigit()):
 		return None
-	grade = academic_year(now) - (2000 + int(entrance)) + 1
-	return grade if 1 <= grade <= max_grade(number) else None
+	return 2000 + int(entrance)
+
+
+def is_before_entrance(student_number: str, now: datetime | None = None) -> bool:
+	"""入学年度がまだ始まっていない学生番号か。入学年度が分からない番号では False を返す。"""
+	entrance = _entrance_year(student_number)
+	return entrance is not None and entrance > academic_year(now)
+
+
+def calculate_grade(student_number: str, now: datetime | None = None) -> int | None:
+	"""学生番号から今の学年を計算する。計算できない番号や、課程の学年の範囲を外れる場合は None を返す。"""
+	entrance = _entrance_year(student_number)
+	if entrance is None:
+		return None
+	grade = academic_year(now) - entrance + 1
+	return grade if 1 <= grade <= max_grade(student_number) else None
