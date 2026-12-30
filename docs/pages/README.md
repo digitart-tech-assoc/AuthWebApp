@@ -14,6 +14,7 @@
 | `/privacy` | プライバシーポリシー | 全員 | [privacy/index.md](./privacy/index.md) |
 | `/non-member` | 対象外案内 | 入会対象外者 | [non-member/index.md](./non-member/index.md) |
 | `/profile` | プロフィール確認・編集 | 認証済みメンバー | [profile/index.md](./profile/index.md) |
+| `/sub-account` | サブアカウントの登録 | 招待リンクを受け取った人 | [sub-account/index.md](./sub-account/index.md) |
 | `/roles` | ロール確認・マニフェスト管理 | メンバー / 管理者 | [roles/index.md](./roles/index.md)<br>・[一般メンバー表示](./roles/member-view.md)<br>・[管理者表示](./roles/admin-view.md) |
 | `/members` | 会員管理・入会費照合 | 管理者 | [members/index.md](./members/index.md) |
 | `/members/year-end` | 進級・卒業の確認 | 管理者 | [members/year-end/index.md](./members/year-end/index.md) |
@@ -36,6 +37,7 @@
 ├─ /privacy : プライバシーポリシー。個人情報の取扱いを掲載（認証不要）
 ├─ /non-member : 入会対象外向け案内ページ。問い合わせや仮入会へ誘導
 ├─ /profile : メンバー向けプロフィール編集ページ。未認証時はログインへ
+├─ /sub-account : サブアカウントの招待リンクの行き先。招待した人を確認して登録
 ├─ /roles : ロール管理ページ。member は自分の権限、admin は編集画面
 ├─ /members : 仮入会者一覧と入会費清算の管理ページ（管理者限定）
 │   └─ /members/year-end : 進級・卒業の確認（管理者限定）
