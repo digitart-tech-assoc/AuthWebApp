@@ -341,3 +341,22 @@ def test_put_endpoint_returns_400_on_invalid_membership(client, monkeypatch):
 	res = client.put("/api/v1/manifest", json={"role_assignments": {SUB: [USER]}})
 
 	assert res.status_code == 400
+
+
+# --- 学年のロール（#352） ---
+
+@pytest.mark.parametrize(("changes", "held"), [
+	pytest.param({MEMBER: _remove(USER), OBOG: _add(USER)}, set(), id="obog"),
+	pytest.param({OBOG: _add(USER)}, {"grade-b4"}, id="member and obog"),
+	pytest.param({MEMBER: _remove(USER)}, {"grade-b4"}, id="neither"),
+])
+def test_grade_roles_are_removed_when_saved_as_obog(db, changes, held):
+	db.add_category("c1", "学年")
+	db.add_role("grade-b4", "B4", category_id="c1")
+	db.assign(MEMBER, USER)
+	db.assign("grade-b4", USER)
+	db.add_membership(USER, "member")
+
+	_patch(changes)
+
+	assert {role_id for role_id, user_id in db.assignments if user_id == USER} - {MEMBER, OBOG} == held
