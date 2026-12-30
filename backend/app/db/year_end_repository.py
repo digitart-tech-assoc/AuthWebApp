@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 from app.core.config import MembershipType
 from app.core.exceptions import YearEndError
+from app.core.grade import academic_year
 from app.core.membership_roles import membership_role_ids
 from app.core.profile_roles import grade_only_role_ids, grade_role_plan
 from app.core.year_end import (
@@ -95,10 +96,40 @@ def _plan_token(actions: list[tuple[str, str | None, int | None]]) -> str:
 	return hashlib.sha256(json.dumps(changes).encode()).hexdigest()
 
 
+def _fetch_untargeted(cur: Any, fiscal_year: int) -> list[dict[str, Any]]:
+	"""確認を始めた後に会員になり、対象者にも届け出をした人にも入っていない、今の会員を返す。会員になった順。"""
+	cur.execute(
+		"""
+		SELECT m.discord_id, p.name, COALESCE(g.display_name, g.username), p.student_number, p.grade, m.assigned_at
+		FROM user_memberships m
+		LEFT JOIN student_profiles p ON p.discord_id = m.discord_id
+		LEFT JOIN guild_members g ON g.user_id = m.discord_id
+		WHERE m.membership_type = 'member' AND NOT EXISTS (
+			SELECT 1 FROM year_end_responses r WHERE r.fiscal_year = %s AND r.discord_id = m.discord_id
+		)
+		ORDER BY m.assigned_at, m.discord_id
+		""",
+		(fiscal_year,),
+	)
+	return [
+		{
+			"discord_id": row[0],
+			"name": row[1],
+			"discord_name": row[2],
+			"student_number": row[3],
+			"grade": row[4],
+			"member_since": _isoformat(row[5]),
+		}
+		for row in cur.fetchall()
+	]
+
+
 def get_overview(fiscal_year: int) -> dict[str, Any]:
 	"""その年度の確認の状況と、対象者・届け出をした人の一覧（未回答を含む）を返す。
 
 	名前は guild_members の値で、サーバーを抜けた人は None になる。
+	untargeted（対象に入っていない会員）は、確認を始めた、今の年度と前の年度だけで調べる。それより古い年度では、
+	後の年度に入会した人ばかりになるため空にする。
 	"""
 	_log_db_access("get_year_end_overview", {"fiscal_year": fiscal_year})
 	with _connect() as conn:
@@ -130,6 +161,8 @@ def get_overview(fiscal_year: int) -> dict[str, Any]:
 				(fiscal_year,),
 			)
 			rows = cur.fetchall()
+			has_untargeted = round_row is not None and fiscal_year >= academic_year() - 1
+			untargeted = _fetch_untargeted(cur, fiscal_year) if has_untargeted else []
 	members = [
 		{
 			"discord_id": row[0],
@@ -164,6 +197,7 @@ def get_overview(fiscal_year: int) -> dict[str, Any]:
 			"posted": round_row[2],
 		},
 		"members": members,
+		"untargeted": untargeted,
 	}
 
 

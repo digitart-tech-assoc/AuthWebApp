@@ -49,7 +49,7 @@ export type YearEndFilters = {
 const COURSE_LABELS: Record<string, string> = { "1": "学部", "3": "修士", "4": "博士" };
 
 /** 「学部 4 年」のような学年。課程が分からないときは「4 年」、学年がないときは空文字 */
-export function gradeLabel(member: YearEndMember): string {
+export function gradeLabel(member: Pick<YearEndMember, "grade" | "student_number">): string {
   if (member.grade === null) return "";
   return `${COURSE_LABELS[member.student_number?.[0] ?? ""] ?? ""} ${member.grade} 年`.trim();
 }

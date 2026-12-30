@@ -14,6 +14,7 @@ import { formatDate } from "../_components/memberList"
 import ApplyPanel from "./_components/ApplyPanel"
 import PostRetry from "./_components/PostRetry"
 import StartPanel from "./_components/StartPanel"
+import UntargetedMembers from "./_components/UntargetedMembers"
 import { actionLabel, countYearEnd, filterYearEnd, gradeLabel, KIND_LABELS, membershipLabel, type YearEndFilters } from "./_components/yearEndList"
 
 const selectClass = `${inputClass} h-11 cursor-pointer`
@@ -111,6 +112,8 @@ export default function YearEndPage() {
             </div>
           ))}
         </dl>
+
+        {overview && <UntargetedMembers members={overview.untargeted} />}
 
         <section className="min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-white" aria-label="対象者と回答の一覧">
           <div className="flex flex-wrap gap-3 p-4 sm:px-5">

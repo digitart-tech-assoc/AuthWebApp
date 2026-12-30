@@ -60,6 +60,16 @@
       "needs_new_student_number": false
     }
   ],
+  "untargeted": [
+    {
+      "discord_id": "123456789012345679",
+      "name": "見本 花子",
+      "discord_name": "sample_user2",
+      "student_number": "1A124002",
+      "grade": 3,
+      "member_since": "2027-03-12T03:00:00+00:00"
+    }
+  ],
   "plan_token": "3f1c..."
 }
 ```
@@ -72,6 +82,7 @@
 * `action`: 一括反映で行うこと（[POST `/apply`](#post-apiv1year-endapply)）。反映していない人のうち、会員でなくなった人は `null`
 * `needs_new_student_number`: 「本学の大学院に進学」と回答した会員が、まだ新しい学生番号を登録していないか。区分が卒業の対象のままで、学年も確認を始めたときから変わっていなければ `true`
 * `plan_token`: 反映する内容（変更する人・変更の種類・今の学年）を表す値。反映するときに送る
+* `untargeted`: 確認を始めた後に会員になり、`members` に入っていない今の会員（会員になった順）。区分も回答もなく、学年は自動では変わらない。確認を始めていない年度と、前の年度より古い年度では空
 
 氏名・学生番号は個人情報のため、ログ・エラーには出しません。
 

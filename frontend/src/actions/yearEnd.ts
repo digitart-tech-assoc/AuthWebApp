@@ -33,12 +33,24 @@ export interface YearEndMember {
 	needs_new_student_number: boolean;
 }
 
+/** 確認を始めた後に会員になり、対象に入っていない人 */
+export interface UntargetedMember {
+	discord_id: string;
+	name: string | null;
+	discord_name: string | null;
+	student_number: string | null;
+	grade: number | null;
+	/** 会員になった日時 */
+	member_since: string | null;
+}
+
 export interface YearEndOverview {
 	fiscal_year: number;
 	years: number[];
 	can_start: boolean;
 	round: { closes_on: string; started_at: string; is_open: boolean; posted: boolean } | null;
 	members: YearEndMember[];
+	untargeted: UntargetedMember[];
 	/** 反映する内容を表す値。確認した内容から変わっていないかを Backend が確かめる */
 	plan_token: string;
 }
