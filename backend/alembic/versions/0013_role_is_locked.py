@@ -1,7 +1,7 @@
 """add is_locked to role_manifests
 
-Revision ID: 0011_role_is_locked
-Revises: 0010_consolidate_schema
+Revision ID: 0013_role_is_locked
+Revises: 0012_sub_account_invites
 Create Date: 2026-12-25
 
 position をカテゴリ内の順序として扱うため、Bot の最上位ロール以上のロールかどうかを列で持つ（#327）。
@@ -13,8 +13,8 @@ from __future__ import annotations
 from alembic import op
 
 
-revision = "0011_role_is_locked"
-down_revision = "0010_consolidate_schema"
+revision = "0013_role_is_locked"
+down_revision = "0012_sub_account_invites"
 branch_labels = None
 depends_on = None
 
