@@ -53,7 +53,7 @@ CREATE TABLE role_member_assignments (
 ```
 
 ### `role_push_baselines`
-最後の push の後に Discord にあったロールの値（基準値）。Discord の現在の値と比べ、Discord で直接変更されたロールを検出するために使います（Alembic `0012_role_push_baselines`、#323）。行は push のときに Backend だけが書き換えます。
+最後の push の後に Discord にあったロールの値（基準値）。Discord の現在の値と比べ、Discord で直接変更されたロールを検出するために使います（Alembic `0014_role_push_baselines`、#323）。行は push のときに Backend だけが書き換えます。
 
 ```sql
 CREATE TABLE role_push_baselines (
