@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { discordName, exportTargetsOf, filterMembers, fiscalYear, formatDate, formTypeLabel, memberName, NO_FILTERS, paginate, sortByNewest, toCsv } from "./memberList.ts";
+import { discordName, exportTargetsOf, filterMembers, fiscalYear, formatDate, formTypeLabel, memberName, NO_FILTERS, paginate, paymentStatus, sortByNewest, toCsv } from "./memberList.ts";
 
 const member = (discord_id, discord_username, discord_display_name, is_paid, assigned_at = null, extra = {}) => ({
   discord_id,
@@ -50,6 +50,15 @@ test("入会費の状態で絞り込み、検索語と組み合わせられる",
   assert.deepEqual(ids(filter(members, { query: "sample", payment: "unpaid" })), ["1002"]);
 });
 
+test("本入会を終えた人は、支払いの記録の有無によらず入会費の対象外にする", () => {
+  const unrecorded = { ...joined, discord_id: "5002", is_paid: false };
+  assert.deepEqual([student, members[1], joined, unrecorded].map(paymentStatus), ["paid", "unpaid", null, null]);
+  const list = [...members, joined, unrecorded];
+  assert.deepEqual(ids(filter(list, { payment: "paid" })), ["1001"]);
+  assert.deepEqual(ids(filter(list, { payment: "unpaid" })), ["1002", "2003"]);
+  assert.deepEqual(ids(filter(list, { payment: "all" })), ["1001", "1002", "2003", "5001", "5002"]);
+});
+
 test("区分と本入会の状態で絞り込む", () => {
   const list = [members[0], student, joined];
   assert.deepEqual(ids(filter(list, { formType: "aoyama-student" })), ["4001"]);
@@ -94,7 +103,7 @@ test("CSV は引用符を重ね、数式になる値を無効にする", () => {
   const csv = toCsv([student, member("3001", "x", '=1+"a"', false), joined]);
   assert.equal(
     csv,
-    '\uFEFF"氏名","学生番号","区分","Discord 名","仮入会日","入会費","本入会"\r\n"見本 四","1A125001","在学生","sample_four","2026-04-02","支払済み","未申請"\r\n"","","","\'=1+""a""","","未払い","未申請"\r\n"","","入学見込み","sample_five","","支払済み","完了"\r\n',
+    '\uFEFF"氏名","学生番号","区分","Discord 名","仮入会日","入会費","本入会"\r\n"見本 四","1A125001","在学生","sample_four","2026-04-02","支払済み","未申請"\r\n"","","","\'=1+""a""","","未払い","未申請"\r\n"","","入学見込み","sample_five","","—","完了"\r\n',
   );
 });
 
