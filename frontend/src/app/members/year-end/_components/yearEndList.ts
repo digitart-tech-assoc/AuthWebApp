@@ -66,7 +66,18 @@ const START_ERRORS: Record<string, string> = {
   not_in_season: "確認を始められるのは 2 月と 3 月だけです。",
   invalid_closing_date: "締め切りは、今日から 4 月 30 日までの日付にしてください。",
   already_started: "この年度の確認は、すでに始まっています。画面を読み込み直してください。",
+  discord_not_configured: "Discord への投稿に必要な設定が足りないため、確認を始められません。システムの担当者に連絡してください。",
 };
+
+const POST_ERRORS: Record<string, string> = {
+  already_posting: "Discord に投稿しています。5 分ほど待ってから、もう一度お試しください。",
+  closed: "受付が終了したため、投稿できません。",
+  discord_not_configured: "Discord への投稿に必要な設定が足りません。システムの担当者に連絡してください。",
+};
+
+export function postErrorMessage(code: string | null): string {
+  return (code && POST_ERRORS[code]) || "Discord に投稿できませんでした。時間をおいて再度お試しください。";
+}
 
 export function startErrorMessage(code: string | null): string {
   return (code && START_ERRORS[code]) || "確認を始められませんでした。時間をおいて再度お試しください。";
