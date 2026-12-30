@@ -207,7 +207,7 @@
 
 ## 4. 刷新済み画面のトークン
 
-[ui-design-policy.md](./ui-design-policy.md) に沿って刷新した画面（現在は `/contact`、`/join`、`/join/form`、`/join/form/aoyama-student`、`/join/form/prospective-student`、`/join/form/other`、`/join/member`、`/login`、`/members`、`/non-member`、`/privacy`、`/profile`、`/roles`）で使うトークンです。Tailwind の標準色・標準サイズで表せない値だけを `globals.css` の `@theme` に定義し、任意値（`[...]`）は使いません。刷新していない画面では使いません。
+[ui-design-policy.md](./ui-design-policy.md) に沿って刷新した画面（現在は `/contact`、`/join`、`/join/form`、`/join/form/aoyama-student`、`/join/form/prospective-student`、`/join/form/other`、`/join/member`、`/login`、`/members`、`/non-member`、`/privacy`、`/profile`、`/roles`、`/sub-account`）で使うトークンです。Tailwind の標準色・標準サイズで表せない値だけを `globals.css` の `@theme` に定義し、任意値（`[...]`）は使いません。刷新していない画面では使いません。
 
 | トークン | クラス例 | 値 | 用途 |
 | :--- | :--- | :--- | :--- |
