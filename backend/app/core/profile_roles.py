@@ -1,6 +1,6 @@
-"""役割: 学生プロフィールの内容と Discord ロールの対応（#351）
+"""役割: 学生プロフィールの内容と Discord ロールの対応（#351・#352）
 
-対応はロール名で持ち、ロール ID は DB の「学部学科」カテゴリから引く（app/db/profile_role_repository.py）。
+対応はロール名で持ち、ロール ID は DB の「学部学科」「学年」カテゴリから引く（app/db/profile_role_repository.py）。
 push がロールを作り直して ID が変わっても、対応を直さずに済む。
 対応に含まれ、かつカテゴリにあるロールだけを操作し、ほかのロールには触れない。
 """
@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 # ロールを探すカテゴリの名前。予約カテゴリ（app.core.config.RESTRICTED_CATEGORY_NAMES）のため、一般メンバーはロールを作れない
 DEPARTMENT_CATEGORY_NAME = "学部学科"
+GRADE_CATEGORY_NAME = "学年"
 
 # 画面の学部学科名（frontend/src/lib/validation.ts の ALL_DEPARTMENTS）-> 管理画面のロール名。
 # キーは「学部 学科」または「学部」。「学部 学科」の行を優先する。
@@ -39,6 +40,22 @@ DEPARTMENT_ROLE_NAMES: dict[str, str] = {
 	"地球社会共生学部": "地球社会共生学部",
 	"コミュニティ人間科学部": "コミュニティ人間科学部",
 }
+
+# 課程と学年（grade_role_key）-> 管理画面のロール名。1 つの学年に複数のロールを付けられる
+GRADE_ROLE_NAMES: dict[str, tuple[str, ...]] = {
+	"B1": ("B1",),
+	"B2": ("B2",),
+	"B3": ("B3",),
+	"B4": ("B4",),
+	"M1": ("M1",),
+	"M2": ("M2",),
+	"D1": ("院生",),
+	"D2": ("院生",),
+	"D3": ("院生",),
+}
+
+# 学生番号の先頭の文字 -> 学年のキーの先頭（学部・修士・博士）
+_COURSE_PREFIXES = {"1": "B", "3": "M", "4": "D"}
 
 
 class RolePlan(NamedTuple):
@@ -91,3 +108,27 @@ def department_role_plan(department: str, roles: ResolvedRoles) -> RolePlan | No
 		return None
 	desired = frozenset() if name is None else frozenset({roles.role_ids[name]})
 	return RolePlan(frozenset(roles.role_ids.values()), desired)
+
+
+def grade_role_key(student_number: str, grade: int | None) -> str | None:
+	"""学年のロールの対応のキー（学部 3 年なら "B3"、修士 1 年なら "M1"）。学年が空欄か、課程が分からなければ None。
+
+	課程が分かるのは 8 桁の学生番号だけ（core/grade.py と同じ）。
+	"""
+	number = student_number.strip()
+	prefix = _COURSE_PREFIXES.get(number[:1]) if len(number) == 8 else None
+	return None if grade is None or prefix is None else f"{prefix}{grade}"
+
+
+def grade_role_plan(
+	student_number: str, grade: int | None, roles: ResolvedRoles, *, is_obog: bool = False,
+) -> RolePlan | None:
+	"""学年のロールの付け外しを返す。OB/OG では、学年が空欄でもすべて外す。
+
+	学年が空欄・課程が分からないときと、付けるロールが 1 つでも決まらないときは None（今のロールを変えない）。
+	"""
+	key = grade_role_key(student_number, grade)
+	names = () if is_obog else GRADE_ROLE_NAMES.get(key) if key is not None else None
+	if not roles.role_ids or names is None or any(name not in roles.role_ids for name in names):
+		return None
+	return RolePlan(frozenset(roles.role_ids.values()), frozenset(roles.role_ids[name] for name in names))
