@@ -55,6 +55,11 @@ RATE_LIMIT_RELAXED_NETWORKS: tuple[str, ...] = ("133.2.0.0/16",)
 OTP_VERIFY_RATE_LIMIT: int = OTP_SEND_RATE_LIMIT * (OTP_MAX_ATTEMPTS + 1)
 JOIN_VERIFY_RATE_LIMIT: int = JOIN_REQUEST_RATE_LIMIT * (OTP_MAX_ATTEMPTS + 1)
 JOIN_VERIFY_RELAXED_RATE_LIMIT: int = JOIN_REQUEST_RELAXED_RATE_LIMIT * (OTP_MAX_ATTEMPTS + 1)
+# 仮入会の申請と Discord アカウントの結び付け: discord_id ごとに窓の秒数あたり最大回数（#347）
+JOIN_DISCORD_RATE_LIMIT: int = 10
+JOIN_DISCORD_RATE_WINDOW_SECONDS: int = 600
+# 認証に成功した人に渡す、結び付け用のトークンの有効期限（分）
+JOIN_LINK_TOKEN_EXPIRY_MINUTES: int = 15
 # お問い合わせ送信（Discord チャンネルへの投稿）: IP ごとに窓の秒数あたり最大回数
 CONTACT_RATE_LIMIT: int = 5
 CONTACT_RATE_WINDOW_SECONDS: int = 3600
@@ -77,6 +82,20 @@ DISCORD_GUILD_ROLE_LIMIT: int = 250
 ROLE_SELF_CREATE_TOTAL_LIMIT: int = 230
 # Discord API のエラーコード「Maximum number of guild roles reached」
 DISCORD_ERROR_MAX_GUILD_ROLES: int = 30005
+
+
+# ============================================================================
+# サブアカウントの招待（#339）
+# ============================================================================
+# 1 人の本アカウントに紐づけられるサブアカウントの数
+SUB_ACCOUNT_LIMIT: int = 1
+# 招待リンクの有効期限（分）
+SUB_ACCOUNT_INVITE_EXPIRY_MINUTES: int = 30
+# 招待リンクの発行: discord_id ごとに窓の秒数あたり最大回数
+SUB_ACCOUNT_INVITE_RATE_LIMIT: int = 10
+SUB_ACCOUNT_INVITE_RATE_WINDOW_SECONDS: int = 600
+# 招待の確認と確定（合わせて数える）: discord_id ごとに窓の秒数あたり最大回数。窓は発行と同じ秒数
+SUB_ACCOUNT_INVITE_USE_RATE_LIMIT: int = 20
 
 
 # ============================================================================

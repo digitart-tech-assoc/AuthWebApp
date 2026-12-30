@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -13,7 +14,13 @@ from app.core.membership_roles import membership_role_ids
 from app.db.audit_repository import AuditContext, insert_audit_logs
 from app.db.connection import _connect, _log_db_access, retry_on_deadlock
 from app.db.guild_repository import member_roles_audit_logs, replace_role_assignments, role_assignment_audit_logs
-from app.db.membership_assignment_repository import SAVE_MANAGED_TYPES, is_member_or_sub_user, lock_memberships
+from app.db.membership_assignment_repository import (
+	SAVE_MANAGED_TYPES,
+	is_member_or_sub_user,
+	lock_memberships,
+	membership_audit_logs,
+)
+from app.db.payment_repository import payment_recorded_log
 
 logger = logging.getLogger(__name__)
 
@@ -204,8 +211,11 @@ def _membership_diff(cur: Any, m_type: str, discord_ids: set[str]) -> dict[str, 
 	return {"discord_only": discord_only, "db_only": db_only}
 
 
-def _sync_membership_type(cur: Any, m_type: str, desired_ids: set[str]) -> None:
-	"""1 種別分の user_memberships を、desired_ids（その種別であるべき Discord ID の集合）に合わせて差分更新する。"""
+def _sync_membership_type(cur: Any, m_type: str, desired_ids: set[str]) -> tuple[set[str], set[str]]:
+	"""1 種別分の user_memberships を、desired_ids（その種別であるべき Discord ID の集合）に合わせて差分更新する。
+
+	追加した Discord ID と、削除した Discord ID の集合を返す。
+	"""
 	existing_ids = _existing_membership_ids(cur, m_type)
 
 	removed_ids = existing_ids - desired_ids
@@ -225,9 +235,66 @@ def _sync_membership_type(cur: Any, m_type: str, desired_ids: set[str]) -> None:
 			(discord_id, m_type),
 		)
 	logger.info(
-		"sync_member_lists: membership_type='%s' added=%d removed=%d",
+		"user_memberships synced: membership_type='%s' added=%d removed=%d",
 		m_type, len(added_ids), len(removed_ids),
 	)
+	return added_ids, removed_ids
+
+
+def set_admin_membership(discord_id: str, is_admin_in_discord: bool, audit: AuditContext | None = None) -> bool:
+	"""1 人分の admin の行を、Discord で admin ロールを持っているかに合わせる（#252）。ほかの種別の行には触れない。
+
+	既存の行は残すため、assigned_by / assigned_at は保たれる。
+	行を追加または削除したときだけ、同じトランザクションで監査ログに記録し、True を返す。
+	"""
+	with _connect() as conn:
+		with conn.cursor() as cur:
+			if is_admin_in_discord:
+				cur.execute(
+					"""
+					INSERT INTO user_memberships (discord_id, membership_type, assigned_at, created_at)
+					VALUES (%s, %s, now(), now())
+					ON CONFLICT (discord_id, membership_type) DO NOTHING
+					RETURNING discord_id
+					""",
+					(discord_id, MembershipType.ADMIN),
+				)
+			else:
+				cur.execute(
+					"DELETE FROM user_memberships WHERE discord_id = %s AND membership_type = %s RETURNING discord_id",
+					(discord_id, MembershipType.ADMIN),
+				)
+			changed = cur.fetchone() is not None
+			if changed:
+				added, removed = ([MembershipType.ADMIN], []) if is_admin_in_discord else ([], [MembershipType.ADMIN])
+				insert_audit_logs(cur, audit, membership_audit_logs(discord_id, added, removed))
+		conn.commit()
+	return changed
+
+
+def reconcile_admin_memberships(
+	guild_member_ids: set[str], admin_ids: set[str] | None, audit: AuditContext | None = None,
+) -> tuple[int, int]:
+	"""全員分の admin の行を、Discord の状態に合わせる（#404）。ほかの種別の行には触れない。
+
+	既存の行は残すため、assigned_by / assigned_at は保たれる。変わった行だけを、同じトランザクションで監査ログに記録する。
+
+	Parameters:
+	- guild_member_ids: サーバーにいる全員の Discord ID
+	- admin_ids: admin ロールを持つ人の Discord ID。判定できないときは None とし、サーバーにいない人の行だけを消す
+
+	Returns: 追加した行の数と、削除した行の数
+	"""
+	with _connect() as conn:
+		with conn.cursor() as cur:
+			if admin_ids is None:
+				admin_ids = _existing_membership_ids(cur, MembershipType.ADMIN) & guild_member_ids
+			added, removed = _sync_membership_type(cur, MembershipType.ADMIN, admin_ids)
+			logs = [log for i in sorted(added) for log in membership_audit_logs(i, [MembershipType.ADMIN], [])]
+			logs += [log for i in sorted(removed) for log in membership_audit_logs(i, [], [MembershipType.ADMIN])]
+			insert_audit_logs(cur, audit, logs)
+		conn.commit()
+	return len(added), len(removed)
 
 
 def _fetch_membership_rows(cur: Any, m_type: str) -> list[dict[str, Any]]:
@@ -574,51 +641,88 @@ def cleanup_expired_prospective_members() -> dict[str, int]:
 	return {"removed": removed}
 
 
-def get_pre_member_list_with_users(search: str | None = None) -> list[dict[str, Any]]:
-	"""Pre-member list を user_memberships から取得。
-	paid_invitations に含まれているかどうかも判定。
-	
+# 仮入会フォーム（在学生向け）が作る大学メール。先頭の 1 文字は学生番号の先頭を置き換えたもの（student.py の _generate_student_email）
+_STUDENT_EMAIL = re.compile(r"([abcds])([a-z0-9]{7})@aoyama\.ac\.jp")
+_STUDENT_NUMBER_HEAD = {"a": "1", "b": "2", "c": "3", "d": "4", "s": "S"}
+
+
+def student_number_from_email(email: str | None, form_type: str | None) -> str | None:
+	"""在学生向けフォームの大学メールから学生番号を求める。ほかの区分や、形式が違うメールは None"""
+	if form_type != "aoyama-student":
+		return None
+	match = _STUDENT_EMAIL.fullmatch((email or "").strip().lower())
+	return _STUDENT_NUMBER_HEAD[match[1]] + match[2].upper() if match else None
+
+
+def fiscal_year_start(now: datetime) -> datetime:
+	"""now を含む年度の最初の日時（4 月 1 日 0 時、日本時間）"""
+	jst = ZoneInfo("Asia/Tokyo")
+	local = now.astimezone(jst)
+	return datetime(local.year if local.month >= 4 else local.year - 1, 4, 1, tzinfo=jst)
+
+
+def get_pre_member_list_with_users(search: str | None = None, include_joined: bool = False) -> list[dict[str, Any]]:
+	"""仮入会者の一覧を user_memberships から取得する。
+
+	申請に結び付いた Discord アカウント（#347）は、最後に結び付けた申請の氏名・学生番号・区分を付ける。
+	結び付きがない人は、この 3 つが None になる。
+	本入会を終えた人の氏名・学生番号は、登録済みのプロフィール（student_profiles）を優先し、なければ申請の値を使う（#422）。
+
 	Args:
 		search: discord_id で検索（部分一致）
-		
+		include_joined: 今年度に本入会を終えた人（種別が member）も含める（#325）
+
 	Returns:
-		[{"discord_id": "...", "assigned_at": "...", "is_paid": bool, ...}, ...]
+		[{"discord_id": "...", "assigned_at": "...", "is_paid": bool, "join_status": "completed", ...}, ...]
+		assigned_at は仮入会日、joined_at は本入会日。本入会で pre_member の行は消えるため、片方は None になる
 	"""
 	with _connect() as conn:
 		with conn.cursor() as cur:
-			if search:
-				# discord_id で部分検索
-				cur.execute(
-					"""
-					SELECT p.discord_id, p.assigned_at, 
-						   CASE WHEN pi.discord_id IS NOT NULL THEN true ELSE false END as is_paid
-					FROM user_memberships p
-					LEFT JOIN paid_invitations pi ON p.discord_id = pi.discord_id
-					WHERE p.membership_type = 'pre_member' AND p.discord_id ILIKE %s
-					ORDER BY p.assigned_at DESC
+			cur.execute(
+				"""
+				SELECT um.discord_id, um.assigned_at, pi.discord_id IS NOT NULL, um.membership_type,
+				       COALESCE(sp.name, jr.name), jr.email, jr.form_type, sp.student_number
+				FROM user_memberships um
+				LEFT JOIN paid_invitations pi ON pi.discord_id = um.discord_id
+				LEFT JOIN student_profiles sp ON sp.discord_id = um.discord_id AND um.membership_type = 'member'
+				LEFT JOIN LATERAL (
+					SELECT name, email, form_type FROM join_requests
+					WHERE discord_id = um.discord_id
+					ORDER BY discord_linked_at DESC NULLS LAST, id
+					LIMIT 1
+				) jr ON true
+				WHERE (um.membership_type = 'pre_member'
+				       OR (%(include_joined)s AND um.membership_type = 'member' AND um.assigned_at >= %(year_start)s))
+				  AND (%(pattern)s::text IS NULL OR um.discord_id ILIKE %(pattern)s)
+				ORDER BY um.assigned_at DESC NULLS LAST, um.discord_id
 				""",
-					(f"%{search}%",)
+				{
+					"include_joined": include_joined,
+					"year_start": fiscal_year_start(datetime.now(timezone.utc)),
+					"pattern": f"%{search}%" if search else None,
+				},
 			)
-			else:
-				cur.execute(
-					"""
-					SELECT p.discord_id, p.assigned_at, 
-						   CASE WHEN pi.discord_id IS NOT NULL THEN true ELSE false END as is_paid
-					FROM user_memberships p
-					LEFT JOIN paid_invitations pi ON p.discord_id = pi.discord_id
-					WHERE p.membership_type = 'pre_member'
-					"""
-				)
-			
-			results = []
-			for row in cur.fetchall():
-				results.append({
-					"discord_id": row[0],
-					"assigned_at": row[1].isoformat() if row[1] else None,
-					"is_paid": row[2],
-					"discord_username": None,  # Will be populated by API with Discord API call
-				})
-			return results
+			rows = cur.fetchall()
+
+	results: dict[str, dict[str, Any]] = {}
+	for discord_id, assigned_at, is_paid, membership_type, name, email, form_type, profile_number in rows:
+		joined = membership_type == MembershipType.MEMBER
+		# 両方の行が残っている人は、本入会を終えた人として 1 行にする
+		if discord_id in results and not joined:
+			continue
+		date = assigned_at.isoformat() if assigned_at else None
+		results[discord_id] = {
+			"discord_id": discord_id,
+			"assigned_at": None if joined else date,
+			"joined_at": date if joined else None,
+			"join_status": "completed" if joined else "not_applied",
+			"is_paid": is_paid,
+			"name": name,
+			"student_number": profile_number or student_number_from_email(email, form_type),
+			"form_type": form_type,
+			"discord_username": None,  # Will be populated by API with Discord API call
+		}
+	return list(results.values())
 
 
 @retry_on_deadlock
@@ -634,7 +738,7 @@ def add_to_member_list(
 	同じトランザクションで、ロールの割当も種別に合わせる（#251）。
 	sub_user の行または sub垢 の割当がある人は、member と sub垢 の両方を持つことになるため ValueError を送出する。
 	member ロール（MEMBER_ROLE_IDS）の割当を追加し、pre-member ロール（PRE_MEMBER_ROLE_ID）の割当を外す。
-	audit を渡すと、実際に変えた割当を監査ログに記録する。Discord への反映は次の push で行う。
+	audit を渡すと、実際に変えた割当と、新しく作った支払い記録（#349）を監査ログに記録する。Discord への反映は次の push で行う。
 
 	トランザクションの最初に lock_memberships を取り、sub垢 の確認から書き込みまでを、種別を変えるほかの経路と直列化する。
 	デッドロックで失敗した場合は、1 回だけ呼び直す（retry_on_deadlock。#264）。
@@ -706,6 +810,7 @@ def add_to_member_list(
 					""",
 					(discord_id, note, assigned_by)
 				)
+				insert_audit_logs(cur, audit, [payment_recorded_log(discord_id, note)])
 			
 			# Remove from pre_member membership if present
 			cur.execute(
@@ -739,46 +844,4 @@ def add_to_member_list(
 				"discord_id": discord_id,
 				"added_to_member_list": True,
 				"created_at": result[0].isoformat() if result and result[0] else None
-			}
-
-
-def register_paid_invitation(
-	discord_id: str,
-	note: str | None = None,
-	assigned_by: str | None = None,
-) -> dict[str, Any]:
-	"""入会費支払い済みユーザーを paid_invitations に登録。
-	
-	Args:
-		discord_id: Discord user ID
-		note: Payment method or note
-		assigned_by: admin's discord_id or user_id
-		
-	Returns:
-		{"discord_id": "...", "created": True/False}
-	"""
-	# assigned_by が None の場合はデフォルト値を使用
-	final_assigned_by = assigned_by or "unknown"
-	# 対象者・登録者の Discord ID はログに出さない
-	_log_db_access("register_paid_invitation", {"note": note})
-
-	with _connect() as conn:
-		with conn.cursor() as cur:
-			cur.execute(
-				"""
-				INSERT INTO paid_invitations (discord_id, note, assigned_by)
-				VALUES (%s, %s, %s)
-				ON CONFLICT (discord_id) DO UPDATE SET note = EXCLUDED.note, assigned_by = EXCLUDED.assigned_by, assigned_at = now()
-				RETURNING id, created_at, assigned_at
-				""",
-				(discord_id, note, final_assigned_by)
-			)
-			result = cur.fetchone()
-			conn.commit()
-			
-			return {
-				"discord_id": discord_id,
-				"created": True,
-				"assigned_at": result[2].isoformat() if result[2] else None,
-				"assigned_by": final_assigned_by
 			}

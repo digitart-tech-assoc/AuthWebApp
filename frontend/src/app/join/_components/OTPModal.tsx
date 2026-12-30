@@ -31,6 +31,7 @@ export default function OTPModal({ email, name, formType, metadata, onClose, aut
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  const [linkToken, setLinkToken] = useState<string | null>(null);
   const [resendSeconds, setResendSeconds] = useState<number>(0);
   const autoSendRef = useRef(false);
   const modalRef = useRef<HTMLDivElement | null>(null);
@@ -67,6 +68,7 @@ export default function OTPModal({ email, name, formType, metadata, onClose, aut
     try {
       const res = await verifyOtp(joinId, code);
       setInviteUrl(res.discord_invite_url ?? null);
+      setLinkToken(res.discord_link_token ?? null);
       setStatus("verified");
     } catch (e: unknown) {
       setError(displayMessage(e, "認証に失敗しました。時間をおいて再度お試しください。"));
@@ -150,8 +152,8 @@ export default function OTPModal({ email, name, formType, metadata, onClose, aut
                 <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                 <span className="min-w-0 break-all">{email} を確認しました。</span>
               </div>
-              {inviteUrl ? (
-                <InvitePanel inviteUrl={inviteUrl} />
+              {inviteUrl || linkToken ? (
+                <InvitePanel inviteUrl={inviteUrl} linkToken={linkToken} />
               ) : (
                 <div className={alertCaution}>
                   <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />

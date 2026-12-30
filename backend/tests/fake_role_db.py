@@ -17,7 +17,7 @@ from typing import Any
 from psycopg import errors as pg_errors
 
 CATEGORY_COLUMNS = ("id", "name", "display_order", "is_collapsed", "permissions", "is_restricted")
-ROLE_COLUMNS = ("role_id", "name", "color", "hoist", "mentionable", "permissions", "position", "category_id", "is_our_bot")
+ROLE_COLUMNS = ("role_id", "name", "color", "hoist", "mentionable", "permissions", "position", "category_id", "is_our_bot", "is_locked")
 AUDIT_COLUMNS = (
 	"request_id", "operation", "system", "target_type", "target_id", "action",
 	"before", "after", "actor_sub", "actor_discord_id",
@@ -32,9 +32,15 @@ class FakeRoleDB:
 	def __init__(self):
 		self.categories: dict[str, dict[str, Any]] = {}
 		self.roles: dict[str, dict[str, Any]] = {}
+		# role_push_baselines。role_id -> 基準値
+		self.push_baselines: dict[str, dict[str, Any]] = {}
 		self.assignments: set[tuple[str, str]] = set()
 		# (discord_id, membership_type) -> assigned_by
 		self.memberships: dict[tuple[str, str], str | None] = {}
+		# サブアカウントの Discord ID -> 本アカウントの Discord ID（sub_user の行の owner_discord_id）
+		self.owners: dict[str, str] = {}
+		# sub_account_invites。token_hash -> 行
+		self.invites: dict[str, dict[str, Any]] = {}
 		self.paid_invitations: set[str] = set()
 		# discord_id -> profile_id
 		self.student_profiles: dict[str, str] = {}
@@ -58,7 +64,7 @@ class FakeRoleDB:
 	def add_role(self, role_id: str, name: str = "role", **kwargs: Any) -> None:
 		row = {
 			"role_id": role_id, "name": name, "color": "#000000", "hoist": False, "mentionable": False,
-			"permissions": 0, "position": 1, "category_id": None, "is_our_bot": False,
+			"permissions": 0, "position": 1, "category_id": None, "is_our_bot": False, "is_locked": False,
 		}
 		row.update(kwargs)
 		self.roles[role_id] = row
@@ -67,8 +73,12 @@ class FakeRoleDB:
 		for user_id in user_ids:
 			self.assignments.add((role_id, user_id))
 
-	def add_membership(self, discord_id: str, membership_type: str, assigned_by: str | None = None) -> None:
+	def add_membership(
+		self, discord_id: str, membership_type: str, assigned_by: str | None = None, owner: str | None = None,
+	) -> None:
 		self.memberships[(discord_id, membership_type)] = assigned_by
+		if owner is not None:
+			self.owners[discord_id] = owner
 
 	def membership_types_of(self, discord_id: str) -> set[str]:
 		return {t for d, t in self.memberships if d == discord_id}
@@ -86,12 +96,13 @@ class FakeRoleDB:
 		return (
 			copy.deepcopy(self.categories), copy.deepcopy(self.roles), set(self.assignments),
 			dict(self.memberships), set(self.paid_invitations), dict(self.student_profiles), list(self.audit_logs),
+			dict(self.owners), copy.deepcopy(self.invites),
 		)
 
 	def _restore(self, state) -> None:
 		(
 			self.categories, self.roles, self.assignments, self.memberships, self.paid_invitations,
-			self.student_profiles, self.audit_logs,
+			self.student_profiles, self.audit_logs, self.owners, self.invites,
 		) = state
 
 
@@ -190,6 +201,8 @@ class FakeCursor:
 			self.rowcount = 1
 		elif q.startswith("INSERT INTO role_manifests"):
 			row = dict(zip(ROLE_COLUMNS, params))
+			# is_locked は INSERT に含まれない（既定値は FALSE。更新では変わらない）
+			row["is_locked"] = db.roles.get(row["role_id"], {}).get("is_locked", False)
 			if row["category_id"] is not None and row["category_id"] not in db.categories:
 				raise AssertionError(f"foreign key violation: {row['category_id']}")
 			db.roles[row["role_id"]] = row
@@ -201,11 +214,16 @@ class FakeCursor:
 				row["role_id"] = new_id
 				db.roles[new_id] = row
 				self.rowcount = 1
-		elif q.startswith("UPDATE role_manifests AS r SET position = v.position"):
-			for role_id, position in zip(*params, strict=True):
-				if role_id in db.roles:
-					db.roles[role_id]["position"] = position
-					self.rowcount += 1
+		elif q.startswith("DELETE FROM role_push_baselines"):
+			db.push_baselines = {rid: r for rid, r in db.push_baselines.items() if rid in params[0]}
+		elif q.startswith("INSERT INTO role_push_baselines"):
+			db.push_baselines[params[0]] = dict(zip(("name", "color", "hoist", "mentionable", "permissions"), params[1:]))
+		elif q.startswith("SELECT role_id, name, color, hoist, mentionable, permissions FROM role_push_baselines"):
+			self._rows = [(rid, *r.values()) for rid, r in db.push_baselines.items()]
+		elif q.startswith("UPDATE role_manifests SET is_locked = %s, position = %s"):
+			is_locked, position, role_id = params
+			db.roles[role_id].update(is_locked=is_locked, position=position)
+			self.rowcount = 1
 		elif q.startswith("UPDATE role_member_assignments SET role_id = %s WHERE role_id = %s"):
 			new_id, old_id = params
 			moved = {(r, u) for r, u in db.assignments if r == old_id}
@@ -220,6 +238,9 @@ class FakeCursor:
 			row["after"] = json.loads(row["after"]) if row["after"] is not None else None
 			db.audit_logs.append(row)
 			self.rowcount = 1
+		elif q.startswith("SELECT 1 FROM role_audit_logs WHERE target_type = %s AND target_id = %s"):
+			keys = ("target_type", "target_id", "request_id", "operation")
+			self._rows = [(1,) for row in db.audit_logs if tuple(row[k] for k in keys) == tuple(params)][:1]
 		elif q == "SELECT role_id FROM role_manifests WHERE role_id = ANY(%s)":
 			self._rows = [(role_id,) for role_id in db.roles if role_id in params[0]]
 		elif q == "SELECT discord_id FROM user_memberships WHERE membership_type = %s":
@@ -270,14 +291,21 @@ class FakeCursor:
 			self._rows = [(1,)] if params[0] in db.paid_invitations else []
 		elif q.startswith("SELECT verified, email_aoyama FROM otp_records WHERE discord_id = %s"):
 			self._rows = [db.otp_records[params[0]]] if params[0] in db.otp_records else []
-		elif q.startswith("SELECT id FROM student_profiles WHERE discord_id = %s"):
+		elif q.startswith("SELECT id, student_number, grade, department FROM student_profiles WHERE discord_id = %s FOR UPDATE"):
 			profile_id = db.student_profiles.get(params[0])
-			self._rows = [(profile_id,)] if profile_id is not None else []
+			self._rows = [(profile_id, "", None, "")] if profile_id is not None else []
+		elif "FROM role_manifests r JOIN role_categories c ON c.id = r.category_id WHERE c.name = %s" in q:
+			category_ids = {c["id"] for c in db.categories.values() if c["name"] == params[0]}
+			self._rows = [(r["role_id"], r["name"]) for r in db.roles.values() if r["category_id"] in category_ids]
 		elif q.startswith("INSERT INTO student_profiles"):
 			db.student_profiles[params[1]] = params[0]
 			self.rowcount = 1
 		elif q.startswith("UPDATE student_profiles"):
 			self.rowcount = 1 if params[-1] in db.student_profiles else 0
+		elif q.startswith("INSERT INTO user_memberships (discord_id, membership_type, assigned_by, owner_discord_id"):
+			db.memberships[(params[0], "sub_user")] = params[1]
+			db.owners[params[0]] = params[2]
+			self.rowcount = 1
 		elif q.startswith("INSERT INTO user_memberships"):
 			literal = next((t for t in ("pre_member", "member") if f"VALUES (%s, '{t}', %s," in q), None)
 			if literal is not None:
@@ -294,6 +322,27 @@ class FakeCursor:
 			if key in db.memberships:
 				del db.memberships[key]
 				self.rowcount = 1
+				owner = db.owners.pop(params[0], None) if params[1] == "sub_user" else None
+				if "RETURNING owner_discord_id" in q:
+					self._rows = [(owner,)]
+		elif q.startswith("DELETE FROM sub_account_invites WHERE issuer_discord_id = %s AND used_at IS NULL"):
+			db.invites = {
+				h: r for h, r in db.invites.items() if r["issuer_discord_id"] != params[0] or r["used_at"] is not None
+			}
+		elif q.startswith("SELECT issuer_discord_id, expires_at, used_at, used_by_discord_id FROM sub_account_invites"):
+			row = db.invites.get(params[0])
+			self._rows = [tuple(row[c] for c in ("issuer_discord_id", "expires_at", "used_at", "used_by_discord_id"))] if row else []
+		elif q.startswith("UPDATE sub_account_invites SET used_at = now()"):
+			db.invites[params[1]].update(used_at=datetime.now(timezone.utc), used_by_discord_id=params[0])
+			self.rowcount = 1
+		elif q.startswith("SELECT username, display_name, avatar FROM guild_members"):
+			pass
+		elif q.startswith("INSERT INTO sub_account_invites"):
+			db.invites[params[0]] = {
+				"issuer_discord_id": params[1], "expires_at": params[2], "used_at": None, "used_by_discord_id": None,
+			}
+		elif q.startswith("SELECT discord_id FROM user_memberships WHERE owner_discord_id = %s"):
+			self._rows = [(d,) for d, owner in sorted(db.owners.items()) if owner == params[0]]
 		else:
 			raise AssertionError(f"unexpected SQL: {q}")
 

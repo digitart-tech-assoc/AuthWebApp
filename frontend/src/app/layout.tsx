@@ -20,6 +20,7 @@ const geistMono = Geist_Mono({
 /** 刷新済みの画面のパス。旧ヘッダーを出さない */
 const REFRESHED_PATHS = [
   "/contact",
+  "/join/discord",
   "/join/form/aoyama-student",
   "/join/form/other",
   "/join/form/prospective-student",
@@ -30,6 +31,8 @@ const REFRESHED_PATHS = [
   "/privacy",
   "/profile",
   "/roles",
+  "/sub-account",
+  "/year-end",
 ] as const;
 
 /** 刷新済みの画面のうち、配下の画面が別の layout で共通の枠を出すパス。このパスだけ旧ヘッダーを出さない */

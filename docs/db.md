@@ -36,6 +36,7 @@ CREATE TABLE role_manifests (
   category_id TEXT REFERENCES role_categories(id) ON DELETE SET NULL,
   is_managed_by_app BOOLEAN NOT NULL DEFAULT TRUE,
   is_our_bot BOOLEAN DEFAULT FALSE,
+  is_locked BOOLEAN NOT NULL DEFAULT FALSE, -- Bot の最上位ロール以上のロールか（#327）
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ```
@@ -51,9 +52,24 @@ CREATE TABLE role_member_assignments (
 );
 ```
 
+### `role_push_baselines`
+最後に push で Discord に反映できたロールの値（基準値）。更新に失敗したロールの行は変えません。Discord の現在の値と比べ、Discord で直接変更されたロールを検出するために使います（Alembic `0014_role_push_baselines`、#323）。行は push のときに Backend だけが書き換えます。
+
+```sql
+CREATE TABLE role_push_baselines (
+  role_id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  color TEXT NOT NULL,
+  hoist BOOLEAN NOT NULL,
+  mentionable BOOLEAN NOT NULL,
+  permissions BIGINT NOT NULL,
+  pushed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+```
+
 ### `role_audit_logs`
 ロール定義・割り当ての変更履歴（監査ログ）。DB への変更と、Backend が Discord に加えた変更の両方を記録します（Alembic `0007_add_role_audit_logs`）。
-保存するのは ID（Supabase UUID / Discord ID）とロール定義だけで、メンバーの名前などの個人情報は保存しません。閲覧用の API・画面はないため、Supabase の SQL エディタで確認します。
+保存するのは ID（Supabase UUID / Discord ID）とロール定義、進級・卒業の一括反映で変えた学年、入会費の支払い記録のメモと取り消しの理由（#349）で、メンバーの名前などの個人情報は保存しません（メモと理由は自由記述のため、入力欄に個人情報を書かないよう注意書きを出しています）。支払いの履歴だけは `/members` で確認できます。ほかは閲覧用の API・画面がないため、Supabase の SQL エディタで確認します。
 
 ```sql
 CREATE TABLE role_audit_logs (
@@ -87,15 +103,26 @@ CREATE INDEX idx_role_audit_logs_occurred_at ON role_audit_logs (occurred_at DES
 | | `student_profile` | `POST /api/v1/student/profile` |
 | | `pre_member_register` | `POST /api/v1/members/pre_member/register`（Bot からの内部呼び出し） |
 | | `member_add` | `POST /api/v1/members/member/add` |
+| | `payment_record` | `POST /api/v1/members/paid_invitation/register`（#349） |
+| | `payment_cancel` | `POST /api/v1/members/paid_invitation/cancel`（#349） |
 | | `members_sync` | `POST /api/v1/roles/members/sync`（Bot が操作できないロールの割当。#239） |
+| | `admin_role_change` | `POST /api/v1/members/internal/admin/sync`（Bot からの内部呼び出し。#252） |
+| | `admin_reconcile` | `POST /api/v1/members/internal/admin/reconcile`（Bot からの内部呼び出し。#404） |
+| | `profile_role_backfill` | 保守用スクリプト `python -m app.scripts.sync_profile_roles --apply`（[backend.md](backend.md) の「保守用スクリプト」） |
+| | `bot_member_join` | サーバー参加時に Discord Bot が付けたロール（`POST /api/v1/members/internal/role-audit-logs`。#229） |
+| | `bot_reconcile` | Discord Bot の reconcile が付け外ししたロール（同上）。push から起動されたときは push と同じ `request_id` |
 | | `membership_backfill` | 保守用スクリプト `python -m app.scripts.fix_membership_assignments --apply`（[backend.md](backend.md) の「保守用スクリプト」） |
+| | `sub_account_register` | `POST /api/v1/sub-accounts/invites/accept`（サブアカウントの登録と、Discord のロールの更新） |
+| | `year_end_apply` | `POST /api/v1/year-end/apply`（進級・卒業の一括反映。#358） |
 | `system` | `db` | DB への変更 |
 | | `discord` | Discord への変更 |
 | `target_type` | `category` | `target_id` = カテゴリ ID |
 | | `role` | `target_id` = ロール ID（ロール定義の変更） |
 | | `role_assignment` | `target_id` = ロール ID（ロール単位で見た割り当ての変更。マニフェスト保存・メンバーの同期で使う） |
-| | `member_roles` | `target_id` = Discord ユーザー ID（メンバー単位で見たロールの付け外し。push・self-batch・入会・pre-member 登録・本会員の承認（`member/add`）・保守用スクリプトで使う） |
-| | `membership` | `target_id` = Discord ユーザー ID（`user_memberships` の会員種別の追加・削除。マニフェスト保存・保守用スクリプトで使う） |
+| | `member_roles` | `target_id` = Discord ユーザー ID（メンバー単位で見たロールの付け外し。push・self-batch・入会・pre-member 登録・本会員の承認（`member/add`）・保守用スクリプト・Discord Bot で使う） |
+| | `membership` | `target_id` = Discord ユーザー ID（`user_memberships` の会員種別の追加・削除。マニフェスト保存・admin ロールの変更の取り込み・保守用スクリプトで使う） |
+| | `paid_invitation` | `target_id` = 支払った人の Discord ユーザー ID（入会費の支払いの記録・取り消し。`member/add` で記録される場合も含む。#349） |
+| | `student_profile` | `target_id` = Discord ユーザー ID（一括反映で上げた学年だけ。`before` と `after` は `{"grade": 3}` の形） |
 | `action` | `create` / `update` / `delete` | 作成・更新・削除 |
 | | `rename_id` | 仮 ID（`draft-…`）、または Discord で削除されたロールの古い ID を、push で作成したロールの ID に置き換え（#322） |
 | | `reorder` | 並び順の変更 |
@@ -105,14 +132,15 @@ CREATE INDEX idx_role_audit_logs_occurred_at ON role_audit_logs (occurred_at DES
 - 値の形式は `fetch_manifest` / `fetch_guild_roles` の戻り値に合わせます（`permissions` は int、`color` は文字列）。Discord API に送る形式（`permissions` は str、`color` は int）ではありません。
 - **DB 側の行:** 変更前と変更後の行を比べ、変わったフィールドだけを記録します。作成は `before` が NULL で `after` に全フィールド、削除は `before` に全フィールドで `after` が NULL です。
   - カテゴリの比較対象: `name`, `display_order`, `is_collapsed`, `permissions`, `is_restricted`
-  - ロールの比較対象: `name`, `color`, `hoist`, `mentionable`, `permissions`, `position`, `category_id`, `is_our_bot`
+  - ロールの比較対象: `name`, `color`, `hoist`, `mentionable`, `permissions`, `position`, `category_id`, `is_our_bot`, `is_locked`
   - カテゴリを削除すると、属していたロールの `category_id` が `ON DELETE SET NULL` で NULL になります。これもロールの `update` として記録します。
 - **Discord 側のロール更新の行:** Discord に実際に送ったフィールドだけを、`before` に Discord 側の変更前の値、`after` に DB の値で記録します。
 - **Discord 側のロール作成・削除の行:** 作成は `after` に Discord の応答（`name`, `color`, `hoist`, `mentionable`, `permissions`, `position`）、削除は `before` に削除前の定義を記録します。
 - **並び替え（`reorder`）の行:** ほかのロールとの相対的な順序が変わったロールだけを、1ロール1行で `{"position": <Discord 上の値>}` → `{"position": <送信した値>}` として記録します。ロールの作成・削除で `position` が一律にずれただけのロールは記録しません。
   - 対象は「順序を保ったまま残せる最大のロールの集まり（最長増加部分列）に含まれないロール」です。最長増加部分列が複数ある場合はそのうち1つを使うため、**どのロールが記録されるかは一意ではありません**（件数は push のレスポンスの `reordered` と一致します）。
 - **割り当て（`role_assignment` / `member_roles`）:** 実際に追加・削除されたものだけを `after = {"added": [...], "removed": [...]}` で記録します（`before` は NULL）。
-- **会員種別（`membership`）:** 実際に追加・削除された種別（`member` / `sub_user` / `obog` / `pre_member`）だけを `after = {"added": [...], "removed": [...]}` で記録します（`before` は NULL）。
+- **会員種別（`membership`）:** 実際に追加・削除された種別（`member` / `sub_user` / `obog` / `pre_member` / `admin`）だけを `after = {"added": [...], "removed": [...]}` で記録します（`before` は NULL。本アカウントとの対応がある `sub_user` の行を削除したときだけ `{"owner_discord_id": "<Discord ID>"}`。#343）。`admin` を記録するのは `admin_role_change` と `admin_reconcile` だけで、`members_sync` による admin の追加・削除は記録しません。
+- **入会費の支払い（`paid_invitation`）:** 記録（`create`）は `after = {"note": <メモ>}`。取り消し（`delete`）は、`before` に取り消した記録（`note`, `assigned_by`, `assigned_at`）、`after` に `{"reason": <理由>}` を入れます（削除でも `after` を使います）。#349 より前の記録はありません。
 
 #### `color` の表記
 `color` は正規化していないため、大文字・小文字の表記が混ざります。
@@ -180,7 +208,7 @@ CREATE TABLE users (
 
 ### `user_memberships`
 ユーザーに付与されたメンバーシップ権限を管理するテーブル（1ユーザーが複数の種別を持つことも可能）。
-会員種別（`member` / `sub_user` / `obog` / `pre_member`）はこのテーブルを正とします。管理画面で種別のロールの割当を保存すると、同じトランザクションでこのテーブルも更新します（[マニフェスト API](api/v1/manifest.md) の「会員種別のロールの割当」）。`admin` の行は保存では変更せず、`POST /api/v1/roles/members/sync` で Discord から取り込みます。
+会員種別（`member` / `sub_user` / `obog` / `pre_member`）はこのテーブルを正とします。管理画面で種別のロールの割当を保存すると、同じトランザクションでこのテーブルも更新します（[マニフェスト API](api/v1/manifest.md) の「会員種別のロールの割当」）。`admin` の行は保存では変更せず、Bot からの通知（`POST /api/v1/members/internal/admin/sync`。#252）、Bot が起動時と定期的に頼む照合（`POST /api/v1/members/internal/admin/reconcile`。#404）、`POST /api/v1/roles/members/sync` で Discord から取り込みます。
 
 会員種別を変える次の経路は、トランザクションの最初の文として共通のアドバイザリーロック（`pg_advisory_xact_lock(hashtext('membership'))`）を取り、互いに直列化します（#264）。同時に持てない種別（member と sub垢、pre-member と member / sub垢）の判定を、並行するほかの経路の変更が見えないまま通らないようにするためです。どの経路も「共通のロック → 割当・種別の行」の順にロックを取るため、経路の間でロックの順序が逆になりません。
 - 管理画面の割当の保存（`PUT` / `PATCH /api/v1/manifest`）: 会員種別のロールの割当を送るときだけ
@@ -189,7 +217,7 @@ CREATE TABLE users (
 - 仮入会の登録（`POST /api/v1/members/pre_member/register`。Bot が参加者ごとに呼ぶ。#276）
 
 これらの経路は、デッドロック（`DeadlockDetected`）で失敗した場合にトランザクション全体を 1 回だけやり直します（`retry_on_deadlock`。WARNING ログには関数名だけを出します）。2 回目も失敗した場合は 500 になります（`pre_member/register` は 400）。
-`POST /api/v1/roles/members/sync` はこのロックを取りません。会員種別のロールを含まない割当の保存（`PUT` / `PATCH`）同士が並行した場合のデッドロック（`replace_role_assignments` がロールを送られた順に行ロックするため）は、この対応の範囲外です（起きた場合も 1 回だけやり直します）。
+`POST /api/v1/roles/members/sync` と `POST /api/v1/members/internal/admin/sync`・`internal/admin/reconcile` はこのロックを取りません（`admin` は同時に持てない種別の判定に関わらないため）。これらの間は、Backend のプロセス内のロックで直列化します。会員種別のロールを含まない割当の保存（`PUT` / `PATCH`）同士が並行した場合のデッドロック（`replace_role_assignments` がロールを送られた順に行ロックするため）は、この対応の範囲外です（起きた場合も 1 回だけやり直します）。
 
 ```sql
 CREATE TABLE user_memberships (
@@ -198,11 +226,36 @@ CREATE TABLE user_memberships (
   assigned_by TEXT,
   assigned_at TIMESTAMPTZ DEFAULT now(),
   created_at TIMESTAMPTZ DEFAULT now(),
-  PRIMARY KEY (discord_id, membership_type)
+  owner_discord_id TEXT, -- 本アカウントの Discord ID（#340）
+  PRIMARY KEY (discord_id, membership_type),
+  CONSTRAINT user_memberships_owner_check
+    CHECK (owner_discord_id IS NULL OR (membership_type = 'sub_user' AND owner_discord_id <> discord_id))
 );
 
 CREATE INDEX idx_user_memberships_discord_id ON user_memberships (discord_id);
 CREATE INDEX idx_user_memberships_membership_type ON user_memberships (membership_type);
+CREATE INDEX idx_user_memberships_owner_discord_id ON user_memberships (owner_discord_id)
+  WHERE owner_discord_id IS NOT NULL;
+```
+
+`owner_discord_id` は、サブアカウント側の `sub_user` の行にだけ入れます。1 つの本アカウントに複数のサブアカウントを紐づけられます。手作業で sub垢 を付けた人は `NULL` です（本アカウントが分からないため）。管理画面の保存で本アカウントが `member` と `obog` の両方を失うと、紐づくサブアカウントの行と sub垢 の割当も削除します（#343）。
+
+### `sub_account_invites`
+サブアカウントの招待リンク（Alembic `0012_sub_account_invites`、#339）。リンクのトークンそのものは保存せず、ハッシュだけを保存します。
+
+```sql
+CREATE TABLE sub_account_invites (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::TEXT,
+  token_hash TEXT UNIQUE NOT NULL,
+  issuer_discord_id TEXT NOT NULL,   -- 招待を発行した本アカウント
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at TIMESTAMPTZ,               -- NULL なら未使用
+  used_by_discord_id TEXT,           -- 登録したサブアカウント
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT sub_account_invites_used_check CHECK ((used_at IS NULL) = (used_by_discord_id IS NULL))
+);
+
+CREATE INDEX idx_sub_account_invites_issuer ON sub_account_invites (issuer_discord_id);
 ```
 
 ### `v_users_with_app_role`（VIEW）
@@ -244,6 +297,8 @@ CREATE TABLE paid_invitations (
 );
 ```
 
+記録があるときは上書きしない。取り消せるのは `assigned_by`（記録した admin の Discord ID。ない場合は Supabase のユーザー ID）の本人だけで、行を削除し、記録と取り消しを `role_audit_logs` に残す（#349）。
+
 ### `guild_members`
 Discord サーバーに所属するメンバーのキャッシュ情報。`POST /api/v1/roles/members/sync` で全メンバーを保存し、サーバーを退出したユーザーの行は削除します（#188）。
 
@@ -281,14 +336,16 @@ CREATE TABLE student_profiles (
   otp_verified_at TIMESTAMPTZ,
   profile_submitted_at TIMESTAMPTZ,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  grade SMALLINT CHECK (grade BETWEEN 1 AND 4)   -- 学年。NULL は未設定（#350）
 );
 
 CREATE INDEX idx_student_profiles_student_number ON student_profiles (student_number);
 CREATE INDEX idx_student_profiles_created_at ON student_profiles (created_at);
 ```
 
-* `email_verified` / `email_verified_at`: `email_aoyama` の所有を OTP で確認したかどうかと、その日時。登録済みの会員がメールアドレスの変わる更新をすると、`FALSE` / `NULL` に戻す（[student.md](api/v1/student.md)）。#360 より前に保存された行は、確認していなくても `TRUE` の場合がある。
+* `email_verified` / `email_verified_at`: `email_aoyama` の所有を OTP で確認したかどうかと、その日時。会員が学生番号を変えるときは OTP を必須にする（#359）。OTP を確認せずにメールアドレスが変わる更新では、`FALSE` / `NULL` に戻す（[student.md](api/v1/student.md)）。#360 より前に保存された行は、確認していなくても `TRUE` の場合がある。
+* `grade`: 課程の中での学年（修士 1 年も `1`）。課程は `student_number` の先頭の文字で区別する。学生番号からの計算と上書きの条件は [student.md](api/v1/student.md) を参照。毎年 4 月の進級では変わらない（#353 で扱う）。
 
 ### `join_requests`
 入学見込み生や外部からの問い合わせ・仮入会リクエスト情報。
@@ -302,15 +359,23 @@ CREATE TABLE join_requests (
   status TEXT NOT NULL DEFAULT 'pending', -- pending, verified, completed, failed
   metadata JSON,                     -- フォーム固有の追加項目
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  discord_id TEXT,                   -- 結び付いた Discord アカウント（#347）
+  discord_linked_at TIMESTAMPTZ,
+  link_token_hash TEXT UNIQUE,       -- 結び付け用の使い切りトークンのハッシュ
+  link_token_expires_at TIMESTAMPTZ
 );
 
 CREATE INDEX idx_join_requests_email ON join_requests (email);
 CREATE INDEX idx_join_requests_status ON join_requests (status);
+CREATE INDEX idx_join_requests_discord_id ON join_requests (discord_id) WHERE discord_id IS NOT NULL;
 ```
 
 * `status`: 申請時は `pending`。OTP の認証に成功すると `verified` にする。
 * `metadata.pending_application`: 認証済みの申請に同じメールアドレスから再申請があったとき、認証されるまで新しい申請内容（`{name, form_type, metadata}`）を置いておく。認証に成功すると反映して消す（[join.md](api/v1/join.md#同じメールアドレスからの再申請)）。
+
+* `discord_id`: 「Discord で参加」で認可した人の Discord ID。招待リンクから参加した人と、#347 より前の申請は `NULL`。1 つの Discord アカウントが、メールアドレスの違う複数の申請に結び付くことがある。
+* `link_token_hash`: 認証に成功した人に渡すトークンの SHA-256。期限は 15 分で、使うと `NULL` に戻す（[join.md](api/v1/join.md#post-apiv1joindiscord)）。
 
 ### `otp_codes`
 `join_requests` に紐づくメール認証用のワンタイムパスワード（OTP）。
@@ -401,6 +466,49 @@ CREATE TABLE pre_member_removal_log (
 );
 ```
 
+### `year_end_rounds`
+3 月の進級・卒業の確認（#353）。1 行が 1 年度で、管理者が確認を始めると作ります。
+
+```sql
+CREATE TABLE year_end_rounds (
+  fiscal_year SMALLINT PRIMARY KEY,  -- 終わる年度（2027 年 3 月に行うなら 2026）
+  closes_on   DATE NOT NULL,         -- 回答の締め切りの日（日本時間のその日の終わりまで）
+  started_by  TEXT,                  -- 始めた admin の Discord ID（ない場合は Supabase のユーザー ID）
+  started_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  notice_message_id   TEXT,          -- 投稿したお知らせのメッセージ ID（未投稿なら NULL）
+  question_message_id TEXT,          -- 投稿した回答ボタンのメッセージ ID（未投稿なら NULL）
+  posting_at          TIMESTAMPTZ    -- 投稿中の印。同時の投稿を防ぐ
+);
+```
+
+### `year_end_responses`
+進級・卒業の確認の対象者と回答。値の意味は [year-end.md](api/v1/year-end.md) を参照。
+
+```sql
+CREATE TABLE year_end_responses (
+  fiscal_year   SMALLINT NOT NULL,
+  discord_id    TEXT NOT NULL,
+  kind          TEXT CHECK (kind IN ('graduating', 'continuing', 'review')),
+  grade_before  SMALLINT,            -- 確認を始めたときの学年
+  answer        TEXT CHECK (answer IN ('graduate', 'graduate_school', 'stay', 'leave', 'other')),
+  after_leaving TEXT CHECK (after_leaving IN ('obog', 'withdraw')),
+  answered_at   TIMESTAMPTZ,
+  answer_before_leave      TEXT       -- 締め切り後の退学・転出の届け出で上書きした、元の回答（なければ NULL）
+    CHECK (answer_before_leave IN ('graduate', 'graduate_school', 'stay', 'other')),
+  answered_at_before_leave TIMESTAMPTZ,  -- 元の回答の answered_at
+  applied_at    TIMESTAMPTZ,         -- 一括反映で変更した日時（変更していなければ NULL）
+  PRIMARY KEY (fiscal_year, discord_id),
+  CONSTRAINT year_end_responses_leaving_check
+    CHECK ((after_leaving IS NOT NULL) = (answer IS NOT DISTINCT FROM 'leave')),
+  CONSTRAINT year_end_responses_answered_check CHECK ((answer IS NULL) = (answered_at IS NULL)),
+  CONSTRAINT year_end_responses_before_leave_check
+    CHECK ((answer_before_leave IS NULL) = (answered_at_before_leave IS NULL))
+);
+```
+
+* 確認を始めると、そのときの `member` 全員の行を作る。未回答の人は `answer` が `NULL`
+* 退学・転出の届け出は、確認を始めていない年度にも入るため、`year_end_rounds` への外部キーは付けない。その行は、確認を始めるまで `kind` と `grade_before` が `NULL`
+
 ---
 
 ## 4. 運用・セキュリティルール
@@ -411,7 +519,7 @@ CREATE TABLE pre_member_removal_log (
 2. **権限判定の原則**:
    - アプリケーション側の権限判定は、`user_memberships` から求めた `app_role` で行います（優先順位: admin > member > sub_user > obog > pre_member。`backend/app/db/user_repository.py`）。`v_users_with_app_role` ビューは使いません。JWT の `app_role` クレームは使いません（#269）。
 3. **ロール優先度（Position）**:
-   - `role_manifests.position` は Discord のロール階層順序と連動します。Bot による差分同期時に利用されます。
+   - `role_manifests.position` はカテゴリ内の順序です。全体の順序は、`is_locked` のロール → カテゴリの順番 → 未分類の順に導きます（[manifest.md](api/v1/manifest.md#ロールの並び順327)、#327）。`is_locked` は push のときに Discord に合わせて更新します。
 4. **マイグレーション運用**:
    - スキーマ変更時は Alembic マイグレーションスクリプトを作成し、ローカル検証後に CI で整合性を確認してください。
 5. **Row Level Security（RLS）**:

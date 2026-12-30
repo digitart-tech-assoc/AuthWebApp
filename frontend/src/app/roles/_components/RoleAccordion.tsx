@@ -12,7 +12,7 @@ import {
 import { useCategoryDnd } from "./useCategoryDnd";
 import RoleList from "./RoleList";
 import MembersPanel from "./MembersPanel";
-import { replaceSyncedAssignments } from "./memberSync";
+import { rebaseAssignments, replaceSyncedAssignments } from "./memberSync";
 import PermissionEditorPanel from "./PermissionEditor";
 import NewRoleModal from "./NewRoleModal";
 import RoleMemberModal from "./RoleMemberModal";
@@ -21,8 +21,8 @@ import SortableCategoryItem from "./SortableCategoryItem";
 import RoleDiffModal from "./RoleDiffModal";
 import { useRoleModals } from "./useRoleModals";
 import { calculateDifferences, buildManifestPatchPayload } from "./roleDiff";
-import { calcNewRoleInsertionIndex } from "./rolePosition";
-import { readSaveErrorCause, saveErrorMessage } from "./saveError";
+import { moveToCategory, nextDisplayOrder, positionAtBottom, reorderInCategory, sortRoles } from "./roleOrder";
+import { pushErrorMessage, readSaveErrorCause, saveErrorMessage } from "./saveError";
 import {
   fetchRoleMembers,
   patchManifest,
@@ -31,7 +31,7 @@ import {
 import {
   btnPrimary, btnSecondary, chevron, groupCard, groupCount, groupHeader, groupName, textInput, unsavedBar, unsavedBarBtn,
 } from "./roleStyles";
-import StatusBanner, { type Status } from "./StatusBanner";
+import StatusBanner, { BOT_CONTROL_UNKNOWN_MESSAGE, type Status } from "./StatusBanner";
 import { choiceClass, inputClass } from "@/components/forms/FormField";
 import { isAdmin } from "@/lib/permissions";
 import type { MemberListResponse } from "@/actions/members";
@@ -49,6 +49,8 @@ export type PushResult = {
 type Props = {
   categories: Category[];
   roles: Role[];
+  /** Bot の実効権限。null なら、Bot の操作可能範囲を特定できていない（#213） */
+  botPermissions: number | null;
   /** 閲覧者のアプリロール。admin 以外では何も表示しない */
   accessRole: string;
   pushResult?: PushResult | null;
@@ -72,6 +74,9 @@ function formatPushResultMessage({ updated, created, deleted, reordered, skipped
   return summary;
 }
 
+/** 「未分類」の開閉の状態に使う ID（カテゴリの ID と重ならない値） */
+const UNCATEGORIZED_ID = "__uncategorized__";
+
 // ===== Component =====
 
 /**
@@ -84,7 +89,7 @@ export default function RoleAccordion({ accessRole, ...props }: Props) {
   return <AdminRoleAccordion {...props} />;
 }
 
-function AdminRoleAccordion({ categories: initCategories, roles: initRoles, pushResult = null }: AdminRoleAccordionProps) {
+function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botPermissions: botPermissionsValue, pushResult = null }: AdminRoleAccordionProps) {
   const [query, setQuery] = useState("");
   const [allRoles, setAllRoles] = useState<Role[]>([]);
   const [localCategories, setLocalCategories] = useState<Category[]>([]);
@@ -160,10 +165,9 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
   }, [pushResult, showStatus]);
 
   useEffect(() => {
-    const sortedRoles = initRoles.slice().sort((a, b) => b.position - a.position);
     const categoriesWithPerms = initCategories.map(c => ({ ...c, permissions: c.permissions ?? 0 }));
     
-    setAllRoles(sortedRoles);
+    setAllRoles(initRoles);
     setLocalCategories(categoriesWithPerms);
     setBaseRoles(initRoles);
     setBaseCategories(initCategories);
@@ -210,11 +214,27 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
     }
   }, []);
 
+  // 保存の後に割当を取り直す。Backend が一緒に外した割当（OB/OG にした人の学年ロールなど。#352）が画面に残ると、
+  // 次の保存で差分に入らず、DB と食い違う
+  const refreshAfterSave = useCallback(async (saved: Record<string, string[]>) => {
+    try {
+      const { assignments: fetched } = await fetchRoleMembers();
+      if (!fetched) return;
+      setMembersByRole((prev) => rebaseAssignments(prev, saved, fetched));
+      setBaseMembersByRole(fetched);
+      initialAssignmentsRef.current = fetched;
+    } catch (e) {
+      console.error("Failed to refresh assignments after save", e);
+    }
+  }, []);
+
   const normalizedQuery = query.trim().toLowerCase();
   const filteredRoles = useMemo(() => {
-    if (!normalizedQuery) return allRoles;
-    return allRoles.filter((r) => r.name.toLowerCase().includes(normalizedQuery));
-  }, [allRoles, normalizedQuery]);
+    const sorted = sortRoles(allRoles, localCategories);
+    if (!normalizedQuery) return sorted;
+    return sorted.filter((r) => r.name.toLowerCase().includes(normalizedQuery));
+  }, [allRoles, localCategories, normalizedQuery]);
+  const uncategorizedRoles = filteredRoles.filter((r) => r.category_id === null);
 
   // Category DnD
   const {
@@ -297,27 +317,14 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
       setSaveState("saved");
       setPendingRoles(null);
       setPendingCats(null);
+      await refreshAfterSave(membersByRole);
 
       // 4. Discord同期（POST /api/roles/push）
       showStatus({ kind: "info", msg: "Discordへ同期中..." });
       const pushBody = await pushRolesToDiscord();
 
       if (!pushBody.ok) {
-        // Backend の errors の文言は表示せず、件数だけを示す（失敗の内容は Backend のログで確認する）
-        const failedCount = pushBody.errors?.length ?? 0;
-        const failedCountText = failedCount > 0 ? `（${failedCount} 件）` : "";
-        if (pushBody.role_limit_reached) {
-          // Discord のロール数の上限でロールを作成できなかった（#235）。ほかの失敗も件数に含めて示す
-          showStatus({
-            kind: "error",
-            msg: `DB保存は完了しましたが、Discordへの反映に失敗しました${failedCountText}。Discord のロール数が上限に達しているため、一部のロールを作成できませんでした。不要なロールを削除して保存すると、Discord への反映もやり直されます。`,
-          });
-          return;
-        }
-        showStatus({
-          kind: "error",
-          msg: `DB保存は完了しましたが、Discordへの反映に失敗しました${failedCountText}。時間をおいて再度お試しください。`,
-        });
+        showStatus({ kind: "error", msg: pushErrorMessage(pushBody) });
         return;
       }
 
@@ -333,18 +340,9 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
 
   // ===== Reorder =====
   function reorderGroup(orderedRoleIds: string[]) {
-    const targetIds = new Set(orderedRoleIds);
-    const roleMap = new Map(allRoles.map((r) => [r.role_id, r]));
-    const reorderedGroup = orderedRoleIds.map((id) => roleMap.get(id)).filter((r): r is Role => Boolean(r));
-    if (reorderedGroup.length !== orderedRoleIds.length) return;
-    let pointer = 0;
-    const reordered = allRoles.map((r) => {
-      if (!targetIds.has(r.role_id)) return r;
-      return reorderedGroup[pointer++];
-    });
-    const total = reordered.length;
-    const withPos = reordered.map((r, i) => ({ ...r, position: total - i }));
-    setAllRoles(withPos);
+    const nextRoles = reorderInCategory(allRoles, localCategories, orderedRoleIds);
+    if (!nextRoles) return;
+    setAllRoles(nextRoles);
     setHasUnsaved(true);
     setSaveState("idle");
   }
@@ -383,15 +381,13 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
     const newCat: Category = {
       id: newCatId,
       name,
-      display_order: localCategories.length,
+      display_order: nextDisplayOrder(localCategories),
       is_collapsed: false,
       permissions: 0,
       is_restricted: newCategoryRestricted,
     };
-    const updatedRoles = allRoles.map((r) => selectedRoleIds.has(r.role_id) ? { ...r, category_id: newCatId } : r);
-    const nextCats = [...localCategories, newCat];
-    setLocalCategories(nextCats);
-    setAllRoles(updatedRoles);
+    setLocalCategories([...localCategories, newCat]);
+    setAllRoles(moveToCategory(allRoles, localCategories, selectedRoleIds, newCatId));
     setSelectedRoleIds(new Set());
     setIsSelectMode(false);
     setNewCategoryName("");
@@ -419,14 +415,15 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
   function deleteCategory(catId: string) {
     // 削除確認ダイアログ
     const category = localCategories.find(c => c.id === catId);
-    if (!confirm(`カテゴリ「${category?.name}」を削除してもよろしいですか？`)) {
+    if (!confirm(`カテゴリ「${category?.name}」を削除してもよろしいですか？\n中のロールは「未分類」に移り、Discord のロール一覧の最下部に下がります。`)) {
       return;
     }
     
     const nextCats = localCategories.filter((c) => c.id !== catId);
     setLocalCategories(nextCats);
     // Uncategorize roles (don't delete them)
-    setAllRoles((prev) => prev.map((r) => r.category_id === catId ? { ...r, category_id: null } : r));
+    const roleIds = new Set(allRoles.filter((r) => r.category_id === catId).map((r) => r.role_id));
+    setAllRoles(moveToCategory(allRoles, localCategories, roleIds, null));
     setHasUnsaved(true);
     setSaveState("idle");
     showStatus({ kind: "info", msg: "カテゴリを削除しました。属していたロールは「未分類」に移動しました。「変更を確定」で保存してDiscordに同期します" });
@@ -478,26 +475,18 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
   }) {
     if (editingRole) {
       // 編集モード: 既存ロールを更新
-      setAllRoles((prev) =>
-        prev.map((r) => r.role_id === role.role_id ? { ...r, ...role } : r)
-      );
+      // カテゴリを変えたら、移動先の末尾に入れる（並び順は、モーダルの値ではなく手元の値を使う）
+      const moved = moveToCategory(allRoles, localCategories, new Set([role.role_id]), role.category_id);
+      setAllRoles(moved.map((r) => r.role_id === role.role_id ? { ...r, ...role, position: r.position } : r));
       setEditingRole(null);
       setShowNewRole(false);
       showStatus({ kind: "success", msg: `ロール「${role.name}」を更新しました。「変更を確定」で保存してDiscordに同期します` });
     } else {
       // 新規作成モード
-      const insertionIndex = calcNewRoleInsertionIndex(
-        allRoles,
-        localCategories,
-        role.category_id,
-        botPosition
-      );
-      const nextRoles = [...allRoles].sort((a, b) => b.position - a.position);
-      nextRoles.splice(insertionIndex, 0, role);
-      setAllRoles(nextRoles.map((item, index) => ({
-        ...item,
-        position: nextRoles.length - index,
-      })));
+      setAllRoles([
+        ...allRoles,
+        { ...role, position: positionAtBottom(allRoles, role.category_id), bot_manageable: true, bot_movable: true, is_locked: false },
+      ]);
       setShowNewRole(false);
       showStatus({ kind: "success", msg: `ロール「${role.name}」を追加しました。「変更を確定」で保存してDiscordに同期します` });
     }
@@ -521,10 +510,9 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
   }
 
 
-  // Determine the bot role: prefer is_our_bot flag, fall back to name 'bot' as a safety net
-  const botRole = allRoles.find((r) => r.is_our_bot) ?? allRoles.find((r) => r.name.toLowerCase() === "bot");
-  const botPosition = botRole ? botRole.position : undefined;
-  const botPermissions = botRole ? BigInt(botRole.permissions) : 0n;
+  // Bot の操作可能範囲は Backend が判定する。特定できないときは、push と同じくすべて操作不可にする（#213）
+  const botControlUnknown = botPermissionsValue === null;
+  const botPermissions = BigInt(botPermissionsValue ?? 0);
 
   return (
     <div className="flex w-full flex-col gap-5">
@@ -537,6 +525,8 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
       {/* Status banner */}
       {/* key: 種別が変わったら要素を作り直し、role="alert" を読み上げ環境に新しい通知として伝える */}
       {status && <StatusBanner key={status.kind} status={status} onClose={() => setStatus(null)} />}
+
+      {botControlUnknown && <StatusBanner status={{ kind: "error", msg: BOT_CONTROL_UNKNOWN_MESSAGE }} />}
 
       {/* Top action bar */}
       <div className="flex flex-wrap items-center gap-3">
@@ -552,7 +542,7 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
           />
         </div>
         {/* PushButton は executeSave() 内で自動呼出しされるため非表示 */}
-        <button type="button" className={btnPrimary} onClick={() => setShowNewRole(true)}>
+        <button type="button" className={btnPrimary} onClick={() => setShowNewRole(true)} disabled={botControlUnknown}>
           <Plus className="size-4" aria-hidden="true" />
           ロール作成
         </button>
@@ -625,7 +615,6 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
                   isOpen={isOpen}
                   isSelectMode={isSelectMode}
                   selectedRoleIds={selectedRoleIds}
-                  botPosition={botPosition}
                   onToggleCollapse={toggleCollapse}
                   onOpenCategoryPermissions={openCategoryPermissions}
                   onDeleteCategory={deleteCategory}
@@ -642,7 +631,37 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
           </SortableContext>
         </DndContext>
 
-        {/* ===== Master All Roles ===== */}
+        {/* ===== 未分類のロール（並び順では最下部） ===== */}
+        {uncategorizedRoles.length > 0 && (
+          <div className={groupCard}>
+            <div
+              className={groupHeader}
+              onClick={() => toggleCollapse(UNCATEGORIZED_ID)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") toggleCollapse(UNCATEGORIZED_ID); }}
+            >
+              <ChevronRight className={chevron(!collapsedIds.has(UNCATEGORIZED_ID))} aria-hidden="true" />
+              <span className={groupName}>未分類</span>
+              <span className={groupCount}>{uncategorizedRoles.length}</span>
+            </div>
+            {!collapsedIds.has(UNCATEGORIZED_ID) && (
+              <RoleList
+                roles={uncategorizedRoles}
+                showHeader={false}
+                selectedIds={isSelectMode ? selectedRoleIds : undefined}
+                onToggleSelect={isSelectMode ? toggleSelectRole : undefined}
+                onReorder={!isSelectMode ? reorderGroup : undefined}
+                onPermissions={!isSelectMode ? openRolePermissions : undefined}
+                onDelete={!isSelectMode ? deleteRole : undefined}
+                onMembers={!isSelectMode ? openMemberModal : undefined}
+                onEdit={!isSelectMode ? openEditRoleModal : undefined}
+              />
+            )}
+          </div>
+        )}
+
+        {/* ===== 全ロールの並び順の確認（操作は各カテゴリで行う） ===== */}
         <div className={groupCard}>
           <div
             className={groupHeader}
@@ -662,14 +681,8 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
             <RoleList
               roles={filteredRoles}
               showHeader={false}
-              selectedIds={isSelectMode ? selectedRoleIds : undefined}
-              onToggleSelect={isSelectMode ? toggleSelectRole : undefined}
-              onReorder={!isSelectMode ? reorderGroup : undefined}
-              onPermissions={!isSelectMode ? openRolePermissions : undefined}
-              onDelete={!isSelectMode ? deleteRole : undefined}
               onMembers={!isSelectMode ? openMemberModalReadOnly : undefined}
-              onEdit={!isSelectMode ? openEditRoleModal : undefined}
-              botPosition={botPosition}
+              membersReadOnly
             />
           )}
         </div>
@@ -708,6 +721,7 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
           onSaved={handleRoleSaved}
           onClose={() => { setShowNewRole(false); setEditingRole(null); }}
           editingRole={editingRole}
+          categoryOnly={editingRole !== null && !editingRole.bot_manageable}
         />
       )}
 
@@ -729,7 +743,7 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
           currentMemberIds={membersByRole[memberModalRole.role_id] ?? []}
           onCommit={(add, remove) => handleMemberCommit(memberModalRole.role_id, add, remove)}
           onClose={() => setMemberModalRole(null)}
-          isLocked={botPosition !== undefined && memberModalRole.position >= botPosition}
+          isLocked={!memberModalRole.bot_manageable}
           readOnly={memberModalReadOnly}
         />
       )}
@@ -738,9 +752,10 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, push
       <MembersPanel onSynced={refreshAfterSync} />
 
       {/* Diff confirmation modal */}
-      {showDiffModal && diffData && (
+      {showDiffModal && diffData && pendingRoles && (
         <RoleDiffModal
           diffData={diffData}
+          nextRoles={pendingRoles}
           onClose={() => setShowDiffModal(false)}
           onConfirm={executeSave}
         />

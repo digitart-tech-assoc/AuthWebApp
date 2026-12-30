@@ -19,6 +19,13 @@ class StudentEmailNotVerifiedError(Exception):
 	pass
 
 
+class StudentNumberBeforeEntranceError(Exception):
+	"""登録済みの人が、入学年度がまだ始まっていない学生番号に変えようとした（#359）"""
+
+	def __init__(self, message: str = "入学する年度が始まる 4 月より前に、新しい学生番号は登録できません") -> None:
+		super().__init__(message)
+
+
 class MembershipAssignmentError(ValueError):
 	"""管理画面の割当の保存で、会員種別として成り立たない状態になる（#251）
 
@@ -89,3 +96,87 @@ class RoleLimitExceededError(Exception):
 	@property
 	def response_detail(self) -> str:
 		return f"追加するとロール数が上限（{self.limit} 個）を超えるため、ロールを追加できません"
+
+
+class SubAccountError(Exception):
+	"""サブアカウントの招待・登録の条件を満たさない（#339）
+
+	レスポンスの detail には code と response_detail（固定文言）を使う。画面は code で文言を出し分ける。
+	"""
+
+	ISSUER_NOT_ELIGIBLE = "issuer_not_eligible"
+	LIMIT_REACHED = "limit_reached"
+	INVITE_NOT_FOUND = "invite_not_found"
+	INVITE_USED = "invite_used"
+	INVITE_EXPIRED = "invite_expired"
+	SELF_INVITE = "self_invite"
+	ALREADY_MEMBER = "already_member"
+	ALREADY_SUB_ACCOUNT = "already_sub_account"
+
+	_RESPONSES: dict[str, tuple[int, str]] = {
+		ISSUER_NOT_ELIGIBLE: (403, "サブアカウントを招待できるのは member と OB/OG だけです"),
+		LIMIT_REACHED: (409, "紐づけられるサブアカウントの数の上限に達しています"),
+		INVITE_NOT_FOUND: (404, "招待が見つかりません"),
+		INVITE_USED: (409, "この招待は使用済みです"),
+		INVITE_EXPIRED: (410, "この招待は期限が切れています"),
+		SELF_INVITE: (409, "招待を発行した本人は、サブアカウントとして登録できません"),
+		ALREADY_MEMBER: (409, "会員のアカウントは、サブアカウントとして登録できません"),
+		ALREADY_SUB_ACCOUNT: (409, "すでにサブアカウントとして登録されています"),
+	}
+
+	def __init__(self, code: str) -> None:
+		self.code = code
+		self.status_code, self.response_detail = self._RESPONSES[code]
+		super().__init__(self.response_detail)
+
+
+class PaymentRecordError(Exception):
+	"""入会費の支払いを記録・取り消しできない（#349）
+
+	レスポンスの detail には、code と response_detail（固定文言）を使う。
+	"""
+
+	MESSAGES = {
+		"already_recorded": "支払いはすでに記録されています",
+		"not_recorded": "支払いの記録がありません",
+		"not_recorder": "記録を取り消せるのは、その支払いを記録した管理者だけです",
+		"already_joined": "本入会が済んでいるため、記録を取り消せません",
+	}
+
+	def __init__(self, code: str) -> None:
+		self.code = code
+		super().__init__(self.response_detail)
+
+	@property
+	def response_detail(self) -> str:
+		return self.MESSAGES[self.code]
+
+
+class YearEndError(Exception):
+	"""進級・卒業の確認で、操作や回答を受け付けられない（#353）
+
+	レスポンスの detail には、code と response_detail（固定文言）を使う。
+	"""
+
+	MESSAGES = {
+		"not_in_season": "確認を始められるのは 2 月と 3 月だけです",
+		"invalid_closing_date": "締め切りは、今日から 4 月 30 日までの日付にしてください",
+		"already_started": "この年度の確認は、すでに始まっています",
+		"discord_not_configured": "Discord への投稿に必要な設定が足りません",
+		"not_started": "この年度の確認は、まだ始まっていません",
+		"already_posting": "Discord に投稿しています。しばらく待ってから、もう一度お試しください",
+		"closed": "回答の受付は終了しています",
+		"not_target": "回答の対象ではありません",
+		"not_member": "届け出を出せるのは会員だけです",
+		"still_open": "締め切りの前は反映できません",
+		"plan_changed": "確認した後に、反映する内容が変わりました",
+		"obog_role_not_configured": "OB/OG のロールが設定されていないため、反映できません",
+	}
+
+	def __init__(self, code: str) -> None:
+		self.code = code
+		super().__init__(self.response_detail)
+
+	@property
+	def response_detail(self) -> str:
+		return self.MESSAGES[self.code]

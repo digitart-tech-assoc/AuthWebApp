@@ -7,18 +7,25 @@ MIGRATION_TEST_DATABASE_URL（データベースを作成できるユーザー�
 import os
 import subprocess
 import sys
+import threading
+import time
 import uuid
 from contextlib import contextmanager
+from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import psycopg
 import pytest
 
-from app.db import connection
+from app.core.exceptions import YearEndError
+from app.db import connection, year_end_repository
+from app.db.audit_repository import OP_YEAR_END_APPLY, AuditContext
 from app.db.guild_repository import fetch_guild_members, save_guild_members
-from app.db.manifest_repository import fetch_manifest
-from app.db.membership_repository import cleanup_expired_prospective_members
+from app.db.manifest_repository import fetch_manifest, update_role_id
+from app.db.membership_repository import cleanup_expired_prospective_members, get_pre_member_list_with_users
+from app.db.student_repository import upsert_student_profile_and_promote
+from app.db.year_end_repository import count_pending_leaves, get_own_answer, save_own_answer
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 SERVER_URL = os.getenv("MIGRATION_TEST_DATABASE_URL", "")
@@ -28,18 +35,20 @@ pytestmark = pytest.mark.skipif(not SERVER_URL, reason="MIGRATION_TEST_DATABASE_
 # 列を追加するときは、マイグレーションと合わせてここも更新する
 EXPECTED_COLUMNS = {
 	"role_categories": "id name display_order is_collapsed permissions is_restricted",
-	"role_manifests": "role_id name color hoist mentionable permissions position category_id is_managed_by_app is_our_bot updated_at",
+	"role_manifests": "role_id name color hoist mentionable permissions position category_id is_managed_by_app is_our_bot updated_at is_locked",
+	"role_push_baselines": "role_id name color hoist mentionable permissions pushed_at",
 	"role_member_assignments": "role_id user_id",
 	"role_audit_logs": "id occurred_at request_id operation system target_type target_id action before after actor_sub actor_discord_id",
 	"users": "id user_id discord_id created_at updated_at",
-	"user_memberships": "discord_id membership_type assigned_by assigned_at created_at",
+	"user_memberships": "discord_id membership_type assigned_by assigned_at created_at owner_discord_id",
+	"sub_account_invites": "id token_hash issuer_discord_id expires_at used_at used_by_discord_id created_at",
 	"paid_invitations": "id discord_id user_id note expires_at assigned_by assigned_at created_at",
 	"guild_members": "user_id username display_name avatar updated_at",
 	"student_profiles": (
 		"id discord_id student_number name furigana department gender phone email_aoyama email_verified email_verified_at "
-		"otp_verified otp_verified_at profile_submitted_at updated_at created_at"
+		"otp_verified otp_verified_at profile_submitted_at updated_at created_at grade"
 	),
-	"join_requests": "id email name form_type status metadata created_at updated_at",
+	"join_requests": "id email name form_type status metadata created_at updated_at discord_id discord_linked_at link_token_hash link_token_expires_at",
 	"otp_codes": "id join_request_id code_hash expires_at verified_at attempt_count created_at",
 	"otp_records": "id discord_id email_aoyama code attempt_count verified verified_at expires_at created_at",
 	"member_survey_responses": (
@@ -48,6 +57,11 @@ EXPECTED_COLUMNS = {
 		"motivations_other raw_payload created_at updated_at survey_version match_method answers"
 	),
 	"pre_member_removal_log": "id discord_id source_flow expired_at removed_at reason created_at",
+	"year_end_rounds": "fiscal_year closes_on started_by started_at notice_message_id question_message_id posting_at",
+	"year_end_responses": (
+		"fiscal_year discord_id kind grade_before answer after_leaving answered_at answer_before_leave answered_at_before_leave "
+		"applied_at"
+	),
 	"alembic_version": "version_num",
 	"v_users_with_app_role": "id user_id discord_id app_role created_at updated_at",
 }
@@ -234,8 +248,20 @@ def _constraints_and_indexes(db_url):
 	)
 
 
-def _rows(db_url, tables):
-	return {table: _query(db_url, f"SELECT * FROM {table}") for table in tables}
+def _rows(db_url, tables, columns=None):
+	"""テーブル -> 全行。columns（_table_columns の戻り値）を渡すと、その列だけを読む。"""
+	columns = columns or _table_columns(db_url, tables)
+	return {table: _query(db_url, f"SELECT {', '.join(columns[table])} FROM {table}") for table in tables}
+
+
+def _table_columns(db_url, tables):
+	return {
+		table: [row[0] for row in _query(
+			db_url,
+			f"SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = '{table}' ORDER BY ordinal_position",
+		)]
+		for table in tables
+	}
 
 
 def _tables_without_rls(db_url):
@@ -288,6 +314,37 @@ def test_backend_works_on_db_built_by_alembic(db_url, monkeypatch):
 	assert _query(db_url, "SELECT discord_id, source_flow FROM pre_member_removal_log") == [("100", "P")]
 
 
+def test_member_list_prefers_profile_only_for_joined_members(db_url, monkeypatch):
+	"""本入会を終えた人だけ、氏名と学生番号をプロフィールから取る（#422）"""
+	_alembic(db_url, "upgrade", "head")
+	_query(
+		db_url,
+		"""
+		INSERT INTO user_memberships (discord_id, membership_type, assigned_at) VALUES
+			('1', 'member', now()), ('2', 'member', now()), ('3', 'pre_member', now());
+		INSERT INTO join_requests (id, name, email, form_type, discord_id) VALUES
+			('j1', '申請 一', 'sample@example.com', 'prospective-student', '1'),
+			('j2', '申請 二', 'aa125002@aoyama.ac.jp', 'aoyama-student', '2'),
+			('j3', '申請 三', 'aa125003@aoyama.ac.jp', 'aoyama-student', '3');
+		INSERT INTO student_profiles (id, discord_id, student_number, name, furigana, department, phone) VALUES
+			('p1', '1', '1A125901', '登録 一', '', '', ''),
+			('p3', '3', '1A125903', '登録 三', '', '', '');
+		""",
+	)
+	connection.dispose_pool()
+	monkeypatch.setattr(connection, "DATABASE_URL", db_url)
+	try:
+		members = get_pre_member_list_with_users(include_joined=True)
+	finally:
+		connection.dispose_pool()
+
+	assert {m["discord_id"]: (m["name"], m["student_number"]) for m in members} == {
+		"1": ("登録 一", "1A125901"),
+		"2": ("申請 二", "1A125002"),
+		"3": ("申請 三", "1A125003"),
+	}
+
+
 @pytest.mark.parametrize(
 	("memberships", "expected"),
 	[
@@ -316,16 +373,45 @@ def test_existing_db_keeps_data_and_matches_fresh_db(db_url, migrated_db_url):
 	"""init_db() で作られたテーブルがある DBに適用しても、失敗せずデータが変わらない"""
 	_alembic(db_url, "upgrade", "0009_member_survey_answers")
 	_query(db_url, LEGACY_INIT_DB + SAMPLE_ROWS)
+	# 新しい列の追加は許し、元からある列の値が変わらないことを確かめる
+	columns = _table_columns(db_url, SAMPLE_TABLES)
 	rows = _rows(db_url, SAMPLE_TABLES)
 
 	_alembic(db_url, "upgrade", "head")
 
-	assert _rows(db_url, SAMPLE_TABLES) == rows
+	assert _rows(db_url, SAMPLE_TABLES, columns) == rows
 	assert _columns(db_url) == _columns(migrated_db_url)
 	assert _constraints_and_indexes(db_url) == _constraints_and_indexes(migrated_db_url)
 	assert _tables_without_rls(db_url) == []
 	assert _query(db_url, VIEW_DEFINITION) == _query(migrated_db_url, VIEW_DEFINITION)
 	assert _view_options(db_url) == ["security_invoker=on"]
+
+
+@pytest.mark.parametrize(
+	("discord_id", "membership_type", "owner", "allowed"),
+	[
+		("2", "sub_user", "'1'", True),
+		("2", "sub_user", "NULL", True),
+		("2", "member", "'1'", False),  # 対応を持てるのは sub_user の行だけ
+		("2", "sub_user", "'2'", False),  # 自分自身は持ち主にできない
+	],
+)
+def test_owner_is_limited_to_sub_user(migrated_db_url, discord_id, membership_type, owner, allowed):
+	sql = (
+		"INSERT INTO user_memberships (discord_id, membership_type, owner_discord_id) "
+		f"VALUES ('{discord_id}', '{membership_type}', {owner})"
+	)
+	conn = psycopg.connect(migrated_db_url)
+	try:
+		with conn.cursor() as cur:
+			if allowed:
+				cur.execute(sql)
+			else:
+				with pytest.raises(psycopg.errors.CheckViolation):
+					cur.execute(sql)
+	finally:
+		conn.rollback()
+		conn.close()
 
 
 @pytest.mark.parametrize(
@@ -342,13 +428,14 @@ def test_deployed_structure_can_be_upgraded(db_url, migrated_db_url, structure, 
 	_alembic(db_url, "upgrade", structure)
 	_query(db_url, f"UPDATE alembic_version SET version_num = '{recorded}'")
 	_query(db_url, DEPLOYED_DIFFERENCES + SAMPLE_ROWS + "INSERT INTO role_assignments (user_id, role_id) VALUES ('u1', 'r1');")
+	columns = _table_columns(db_url, tables)
 	rows = _rows(db_url, tables)
 
 	if needs_stamp:
 		_alembic(db_url, "stamp", structure)
 	_alembic(db_url, "upgrade", "head")
 
-	assert _rows(db_url, tables) == rows
+	assert _rows(db_url, tables, columns) == rows
 	missing = {row[:2] for row in _columns(migrated_db_url)} - {row[:2] for row in _columns(db_url)}
 	assert missing == set()
 	assert _tables_without_rls(db_url) == []
@@ -357,15 +444,17 @@ def test_deployed_structure_can_be_upgraded(db_url, migrated_db_url, structure, 
 
 
 def test_downgrade_keeps_consolidated_tables_and_can_be_reapplied(db_url):
-	_alembic(db_url, "upgrade", "head")
+	_alembic(db_url, "upgrade", "0010_consolidate_schema")
 	_query(db_url, SAMPLE_ROWS)
+	columns = _table_columns(db_url, KEPT_TABLES)
 	rows = _rows(db_url, KEPT_TABLES)
+	_alembic(db_url, "upgrade", "head")
 
 	_alembic(db_url, "downgrade", "base")
-	assert _rows(db_url, KEPT_TABLES) == rows
+	assert _rows(db_url, KEPT_TABLES, columns) == rows
 
 	_alembic(db_url, "upgrade", "head")
-	assert _rows(db_url, KEPT_TABLES) == rows
+	assert _rows(db_url, KEPT_TABLES, columns) == rows
 	assert _tables_without_rls(db_url) == []
 
 
@@ -384,3 +473,220 @@ def test_check_heads_output_used_by_deploy_script(db_url):
 	assert applied.returncode == 0
 	assert newer_check.returncode != 0
 	assert "Can't locate revision identified by" in newer.stdout + newer.stderr
+
+
+def test_year_end_apply_changes_only_confirmed_members(db_url, monkeypatch):
+	"""進級・卒業の一括反映（#358）。会員種別・割当・学年・監査ログを、実際の DB で確認する"""
+	for name, value in {
+		"MEMBER_ROLE_IDS": "m1,m2", "OBOG_ROLE_IDS": "ob", "SUB_USER_ROLE_IDS": "sub", "PRE_MEMBER_ROLE_ID": "pre",
+	}.items():
+		monkeypatch.setenv(name, value)
+	_alembic(db_url, "upgrade", "head")
+	# Discord ID -> (学年, 回答)。5 はロールの割当がない人（会員種別の行だけがある）
+	people = {"1": (4, "graduate"), "2": (4, None), "3": (3, None), "4": (3, "stay"), "5": (4, "graduate")}
+	_query(db_url, "INSERT INTO role_manifests (role_id, name, position) SELECT r, r, 1 FROM unnest(ARRAY['m1','m2','ob','dep']) r")
+	_query(db_url, """
+		INSERT INTO role_categories (id, name) VALUES ('c1', '学年');
+		INSERT INTO role_manifests (role_id, name, category_id, position) VALUES ('103', 'B3', 'c1', 1), ('104', 'B4', 'c1', 1);
+	""")
+	for discord_id, (grade, _) in people.items():
+		_query(db_url, f"""
+			INSERT INTO user_memberships (discord_id, membership_type) VALUES ('{discord_id}', 'member');
+			INSERT INTO student_profiles (id, discord_id, student_number, name, furigana, department, gender, phone, email_aoyama, grade)
+			VALUES ('p{discord_id}', '{discord_id}', '1A12{7 - grade}00{discord_id}', '', '', '', '', '', '{discord_id}', {grade});
+		""")
+		if discord_id != "5":
+			_query(db_url, f"INSERT INTO role_member_assignments SELECT r, '{discord_id}' FROM unnest(ARRAY['m1','m2','dep','10{grade}']) r")
+	audit = AuditContext("req", "sub", "100", OP_YEAR_END_APPLY)
+
+	connection.dispose_pool()
+	monkeypatch.setattr(connection, "DATABASE_URL", db_url)
+	try:
+		year_end_repository.start_round(2026, date(2999, 1, 1), "100")
+		for discord_id, (_, answer) in people.items():
+			if answer:
+				_query(db_url, f"UPDATE year_end_responses SET answer = '{answer}', answered_at = now() WHERE discord_id = '{discord_id}'")
+		_query(db_url, "UPDATE year_end_rounds SET closes_on = '2000-01-01'")
+		token = year_end_repository.get_overview(2026)["plan_token"]
+
+		# 確認した後に内容が変わったら、何も変えない
+		_query(db_url, "UPDATE student_profiles SET grade = 4 WHERE discord_id = '3'")
+		with pytest.raises(YearEndError):
+			year_end_repository.apply_round(2026, token, audit)
+		assert _query(db_url, "SELECT count(*) FROM role_audit_logs") == [(0,)]
+		_query(db_url, "UPDATE student_profiles SET grade = 3 WHERE discord_id = '3'")
+
+		assert year_end_repository.apply_round(2026, token, audit) == {"obog": 2, "grade_up": 1}
+		# 2 回目は、だれも変わらない
+		token = year_end_repository.get_overview(2026)["plan_token"]
+		assert year_end_repository.apply_round(2026, token, audit) == {"obog": 0, "grade_up": 0}
+	finally:
+		connection.dispose_pool()
+
+	assert _query(db_url, "SELECT discord_id, membership_type FROM user_memberships ORDER BY 1") == [
+		("1", "obog"), ("2", "member"), ("3", "member"), ("4", "member"), ("5", "obog"),
+	]
+	assert _query(db_url, "SELECT discord_id, grade FROM student_profiles ORDER BY 1") == [
+		("1", 4), ("2", 4), ("3", 4), ("4", 3), ("5", 4),
+	]
+	assert _query(db_url, "SELECT user_id, string_agg(role_id, ',' ORDER BY role_id) FROM role_member_assignments GROUP BY 1 ORDER BY 1") == [
+		("1", "dep,ob"), ("2", "104,dep,m1,m2"), ("3", "104,dep,m1,m2"), ("4", "103,dep,m1,m2"), ("5", "ob"),
+	]
+	assert _query(db_url, "SELECT target_id, before, after FROM role_audit_logs WHERE target_type = 'student_profile'") == [
+		("3", {"grade": 3}, {"grade": 4}),
+	]
+
+
+def test_profile_save_keeps_grade_set_at_the_same_time(db_url, monkeypatch):
+	"""学年を送らない保存が、同時に設定された学年を古い値に戻さない（#350）"""
+	_alembic(db_url, "upgrade", "head")
+	_query(
+		db_url,
+		"""
+		INSERT INTO student_profiles
+		(id, discord_id, student_number, name, furigana, department, phone, email_aoyama)
+		VALUES ('p1', '100', '1A124001', '見本 太郎', 'ミホン タロウ', '見本学部', '0', 'a@example.com')
+		""",
+	)
+	results = []
+
+	def save():
+		results.append(upsert_student_profile_and_promote(
+			"unused", "100", "1A124001", "見本 次郎", "ミホン ジロウ", "見本学部", None, "0",
+			"a@example.com", [], False, sub_user_role_ids=[],
+		))
+
+	connection.dispose_pool()
+	monkeypatch.setattr(connection, "DATABASE_URL", db_url)
+	other = psycopg.connect(db_url)
+	thread = threading.Thread(target=save, daemon=True)
+	try:
+		# set_student_grades --apply が学年を設定し、コミットする前に、プロフィールを保存する
+		with other.cursor() as cur:
+			cur.execute("UPDATE student_profiles SET grade = 3 WHERE id = 'p1' AND grade IS NULL")
+		thread.start()
+		deadline = time.monotonic() + 10
+		while _query(db_url, "SELECT count(*) FROM pg_locks WHERE NOT granted") == [(0,)]:
+			assert time.monotonic() < deadline, "保存がロックを待っていない"
+			time.sleep(0.05)
+		other.commit()
+		thread.join(10)
+	finally:
+		other.close()
+		connection.dispose_pool()
+
+	assert [r.grade for r in results] == [3]
+	assert _query(db_url, "SELECT name, grade FROM student_profiles") == [("見本 次郎", 3)]
+
+
+def test_department_roles_follow_replaced_role_ids(db_url, monkeypatch):
+	"""学部学科のロールは「学部学科」カテゴリの名前で引くため、push がロール ID を置き換えても付け外しできる（#351）"""
+	_alembic(db_url, "upgrade", "head")
+	_query(
+		db_url,
+		"""
+		INSERT INTO role_categories (id, name) VALUES ('c1', '学部学科'), ('c2', 'その他');
+		INSERT INTO role_manifests (role_id, name, category_id, position)
+		VALUES ('11', '文学部', 'c1', 1), ('12', '理工-情報テクノロジー', 'c1', 2), ('13', '文学部', 'c2', 3);
+		INSERT INTO role_member_assignments (role_id, user_id) VALUES ('12', '100'), ('13', '100');
+		""",
+	)
+
+	def save(department):
+		upsert_student_profile_and_promote(
+			"p1", "100", "1A124001", "見本 太郎", "ミホン タロウ", department, None, "0",
+			"a@example.com", [], False, sub_user_role_ids=[],
+		)
+		return _query(db_url, "SELECT role_id FROM role_member_assignments ORDER BY 1")
+
+	connection.dispose_pool()
+	monkeypatch.setattr(connection, "DATABASE_URL", db_url)
+	try:
+		assert save("文学部 英米文学科") == [("11",), ("13",)]
+		update_role_id("12", "22")
+		assert save("理工学部 情報テクノロジー学科") == [("13",), ("22",)]
+	finally:
+		connection.dispose_pool()
+
+
+def test_grade_roles_follow_replaced_role_ids(db_url, monkeypatch):
+	"""学年のロールも「学年」カテゴリの名前で引くため、push がロール ID を置き換えても付け外しできる（#352）"""
+	_alembic(db_url, "upgrade", "head")
+	_query(
+		db_url,
+		"""
+		INSERT INTO role_categories (id, name) VALUES ('c1', '学年'), ('c2', 'その他');
+		INSERT INTO role_manifests (role_id, name, category_id, position)
+		VALUES ('11', 'B1', 'c1', 1), ('12', 'B2', 'c1', 2), ('13', 'B1', 'c2', 3);
+		INSERT INTO user_memberships (discord_id, membership_type) VALUES ('100', 'member');
+		INSERT INTO role_member_assignments (role_id, user_id) VALUES ('13', '100');
+		""",
+	)
+
+	def save(grade):
+		upsert_student_profile_and_promote(
+			"p1", "100", "1A124001", "見本 太郎", "ミホン タロウ", "見本学部", None, "0",
+			"a@example.com", [], False, sub_user_role_ids=[], grade=grade, grade_specified=True,
+		)
+		return _query(db_url, "SELECT role_id FROM role_member_assignments ORDER BY 1")
+
+	connection.dispose_pool()
+	monkeypatch.setattr(connection, "DATABASE_URL", db_url)
+	try:
+		assert save(1) == [("11",), ("13",)]
+		update_role_id("11", "21")
+		assert save(2) == [("12",), ("13",)]
+		update_role_id("12", "22")
+		assert save(1) == [("13",), ("21",)]
+		_query(db_url, "UPDATE user_memberships SET membership_type = 'obog'")
+		assert save(None) == [("13",)]
+	finally:
+		connection.dispose_pool()
+
+
+@pytest.fixture
+def year_end_db(db_url, monkeypatch):
+	"""会員 100 がいて、2026 年度の確認を締め切った DB"""
+	_alembic(db_url, "upgrade", "head")
+	_query(
+		db_url,
+		"""
+		INSERT INTO user_memberships (discord_id, membership_type) VALUES ('100', 'member');
+		INSERT INTO year_end_rounds (fiscal_year, closes_on) VALUES (2026, '2000-01-01');
+		INSERT INTO year_end_responses (fiscal_year, discord_id, kind) VALUES (2026, '100', 'continuing');
+		""",
+	)
+	connection.dispose_pool()
+	monkeypatch.setattr(connection, "DATABASE_URL", db_url)
+	yield db_url
+	connection.dispose_pool()
+
+
+def test_leave_can_be_cancelled_after_fiscal_year_changes(year_end_db):
+	"""前の年度に出した退学・転出を、年度が変わった後も本人が変更・取り消しでき、二重に数えない（#357）"""
+	assert save_own_answer(2026, 2026, "100", "leave", "obog") is True
+
+	own = get_own_answer(2026, 2027, "100")
+	assert (own["fiscal_year"], own["answer"], own["after_leaving"]) == (2026, "leave", "obog")
+	assert save_own_answer(2026, 2027, "100", "leave", "withdraw") is True
+	assert count_pending_leaves() == [{"fiscal_year": 2026, "count": 1}]
+
+	save_own_answer(2026, 2027, "100", None, None)
+	assert count_pending_leaves() == []
+	own = get_own_answer(2026, 2027, "100")
+	assert (own["fiscal_year"], own["answer"]) == (2027, None)
+
+
+@pytest.mark.parametrize("answer", ["stay", "graduate", None])
+def test_cancelling_leave_after_closing_restores_answer(year_end_db, answer):
+	"""締め切り後の退学・転出を取り消すと、締め切りまでに出した回答と回答日時に戻る（#357）"""
+	if answer:
+		_query(year_end_db, f"UPDATE year_end_responses SET answer = '{answer}', answered_at = '2027-03-05T03:00:00Z'")
+	before = _rows(year_end_db, ["year_end_responses"])
+
+	save_own_answer(2026, 2026, "100", "leave", "obog")
+	save_own_answer(2026, 2026, "100", "leave", "withdraw")
+	assert get_own_answer(2026, 2026, "100")["answer"] == "leave"
+	save_own_answer(2026, 2026, "100", None, None)
+
+	assert _rows(year_end_db, ["year_end_responses"]) == before

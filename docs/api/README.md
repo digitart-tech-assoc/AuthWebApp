@@ -45,6 +45,7 @@ API リクエスト時は、`Authorization` ヘッダーに以下のいずれか
 | `POST /api/v1/student/otp/verify` | `discord_id` | 18 回 / 10 分 |
 | `POST /api/v1/join/verify` | クライアント IP | 30 回 / 10 分（大学のネットワーク `133.2.0.0/16` からは 300 回 / 10 分） |
 | `POST /api/v1/join/verify` | `join_request_id` | 30 回 / 10 分 |
+| `POST /api/v1/join/discord` | `discord_id` | 10 回 / 10 分 |
 | `POST /api/v1/contact/submit` | クライアント IP | 5 回 / 時間 |
 
 - クライアント IP は `X-Forwarded-For` の最右端（ingress が付けた値）を使い、ない場合は接続元のアドレスを使います。Frontend の Server Action から呼ぶ場合は、Frontend が受け取った `X-Forwarded-For` を転送します。
@@ -65,9 +66,11 @@ API リクエスト時は、`Authorization` ヘッダーに以下のいずれか
 | **ユーザー・認証** | `/api/v1/auth` | ログイン直後の同期、現在のユーザー情報・ロール取得 | [v1/auth.md](./v1/auth.md) |
 | **ロール・マニフェスト** | `/api/v1/manifest`, `/api/v1/roles` | ロール定義の取得・一括/差分保存、Discord同期、セルフロール操作 | [v1/manifest.md](./v1/manifest.md) / [v1/roles.md](./v1/roles.md) |
 | **会員管理・入会費清算** | `/api/v1/members` | 仮入会者一覧、入会費支払い照合・承認、正式メンバー追加 | [v1/members.md](./v1/members.md) |
+| **進級・卒業の確認** | `/api/v1/year-end` | 年度ごとの対象者と回答の一覧、確認の開始 | [v1/year-end.md](./v1/year-end.md) |
 | **入会申請・OTP認証** | `/api/v1/join` | 入学見込み生等の仮入会申請、ワンタイムパスワード（OTP）検証 | [v1/join.md](./v1/join.md) |
 | **在学生登録・学生認証** | `/api/v1/student` | 本入会適格性チェック、大学メール認証、学生プロフィール管理 | [v1/student.md](./v1/student.md) |
 | **入会アンケート** | `/api/v1/survey` | 本入会フォームで入力されたアンケート回答データの保存と、仮入会の申請との照合 | [v1/survey.md](./v1/survey.md) |
+| **サブアカウント** | `/api/v1/sub-accounts` | 招待リンクの発行、サブアカウントの登録、紐づくサブアカウントの取得 | [v1/sub-accounts.md](./v1/sub-accounts.md) |
 | **お問い合わせ** | `/api/v1/contact` | 問い合わせ受付、Discord チャンネルへの通知 | [v1/contact.md](./v1/contact.md) |
 | **開発用ツール** | `/api/v1/dev` | 開発環境での一時的ロール切替（本番環境では自動無効化） | [v1/dev.md](./v1/dev.md) |
 
@@ -85,6 +88,7 @@ API リクエスト時は、`Authorization` ヘッダーに以下のいずれか
 - `PUT /api/v1/manifest` (Admin): マニフェスト一括更新 → [詳細](./v1/manifest.md#put-apiv1manifest)
 - `PATCH /api/v1/manifest` (Admin): マニフェスト差分更新 → [詳細](./v1/manifest.md#patch-apiv1manifest)
 - `POST /api/v1/roles/push` (Admin): DBのロール定義をDiscordへ反映 → [詳細](./v1/roles.md#post-apiv1rolespush)
+- `GET /api/v1/roles/push/preview` (Admin): push で失われる、Discord で直接行われたロールの変更を返す → [詳細](./v1/roles.md#get-apiv1rolespushpreview)
 - `POST /api/v1/roles/self-batch` (Member): 自身のロール一括付与・解除（バッチ更新） → [詳細](./v1/roles.md#post-apiv1rolesself-batch)
 - `GET /api/v1/roles/me/assignments` (Member): 自身のロール割り当て取得 → [詳細](./v1/roles.md#get-apiv1rolesmeassignments)
 - `GET /api/v1/roles/lists` (Admin): 管理ロール名・メンバー一覧取得 → [詳細](./v1/roles.md#get-apiv1roleslists)
@@ -95,14 +99,28 @@ API リクエスト時は、`Authorization` ヘッダーに以下のいずれか
 ### 3.3. メンバー管理・入会費清算 (`/api/v1/members`)
 - `GET /api/v1/members/pre_member/list` (Admin): 仮入会者・入会費支払い状態一覧 → [詳細](./v1/members.md#get-apiv1memberspre_memberlist)
 - `POST /api/v1/members/paid_invitation/register` (Admin): 入会費支払い登録・承認 → [詳細](./v1/members.md#post-apiv1memberspaid_invitationregister)
+- `POST /api/v1/members/paid_invitation/cancel` (Admin): 入会費の支払い記録の取り消し → [詳細](./v1/members.md#post-apiv1memberspaid_invitationcancel)
+- `GET /api/v1/members/paid_invitation/{discord_id}/history` (Admin): 入会費の支払いの履歴 → [詳細](./v1/members.md#get-apiv1memberspaid_invitationdiscord_idhistory)
 - `POST /api/v1/members/member/add` (Admin): 正式メンバー登録・ロール付与 → [詳細](./v1/members.md#post-apiv1membersmemberadd)
 - `POST /api/v1/members/pre_member/register` (Internal): Botからの仮入会登録 → [詳細](./v1/members.md#post-apiv1memberspre_memberregister)
 - `POST /api/v1/members/pre_member/cleanup` (Admin/Internal): 期限切れ仮入会ロールの一括自動解除 → [詳細](./v1/members.md#post-apiv1memberspre_membercleanup)
+- `POST /api/v1/members/internal/admin/sync` (Internal): 1人分の admin を Discord の状態に合わせる（Bot からの通知） → [詳細](./v1/members.md#post-apiv1membersinternaladminsync)
+- `POST /api/v1/members/internal/admin/reconcile` (Internal): 全員分の admin を Discord と照合する（Bot が起動時と定期的に呼ぶ） → [詳細](./v1/members.md#post-apiv1membersinternaladminreconcile)
+- `POST /api/v1/members/internal/role-audit-logs` (Internal): Bot が付け外ししたロールを監査ログに記録 → [詳細](./v1/members.md#post-apiv1membersinternalrole-audit-logs)
 - `GET /api/v1/members/internal/lists` (Internal): 内部用メンバーIDリスト照会 → [詳細](./v1/members.md#get-apiv1membersinternallists)
+- `GET /api/v1/year-end` (Admin): 進級・卒業の対象者と回答の一覧 → [詳細](./v1/year-end.md#get-apiv1year-end)
+- `POST /api/v1/year-end/start` (Admin): 進級・卒業の確認の開始 → [詳細](./v1/year-end.md#post-apiv1year-endstart)
+- `GET /api/v1/year-end/me` (Member): 本人の回答と受付の状況 → [詳細](./v1/year-end.md#get-apiv1year-endme)
+- `PUT /api/v1/year-end/me` (Member): 留年・休学、退学・転出の届け出 → [詳細](./v1/year-end.md#put-apiv1year-endme)
+- `POST /api/v1/year-end/post` (Admin): 未投稿のお知らせ・回答ボタンの投稿 → [詳細](./v1/year-end.md#post-apiv1year-endpost)
+- `GET /api/v1/year-end/pending-leaves` (Admin): 対応していない退学・転出の届け出の件数 → [詳細](./v1/year-end.md#get-apiv1year-endpending-leaves)
+- `POST /api/v1/year-end/apply` (Admin): 締め切った確認の回答の一括反映 → [詳細](./v1/year-end.md#post-apiv1year-endapply)
+- `POST /api/v1/year-end/internal/answer` (Internal): 回答ボタンの回答の保存 → [詳細](./v1/year-end.md#post-apiv1year-endinternalanswer)
 
 ### 3.4. 入会申請・仮入会 OTP 認証 (`/api/v1/join`)
 - `POST /api/v1/join/request` (Public): 仮入会申請・OTPメール送信 → [詳細](./v1/join.md#post-apiv1joinrequest)
 - `POST /api/v1/join/verify` (Public): OTP検証・Discord招待リンク返却 → [詳細](./v1/join.md#post-apiv1joinverify)
+- `POST /api/v1/join/discord` (Authenticated): 申請と Discord アカウントの結び付け・サーバーへの追加 → [詳細](./v1/join.md#post-apiv1joindiscord)
 
 ### 3.5. 在学生登録・学生認証 (`/api/v1/student`)
 - `POST /api/v1/student/validate-eligibility` (Authenticated): 本入会適格性の事前判定 → [詳細](./v1/student.md#post-apiv1studentvalidate-eligibility)
@@ -115,14 +133,20 @@ API リクエスト時は、`Authorization` ヘッダーに以下のいずれか
 - `POST /api/v1/survey/match` (Authenticated・入会資格のある本人): 仮入会の申請との照合（補完の設問の要否） → [詳細](./v1/survey.md#post-apiv1surveymatch)
 - `POST /api/v1/survey/` (Authenticated): アンケート回答保存 → [詳細](./v1/survey.md#post-apiv1survey)
 
-### 3.7. お問い合わせ (`/api/v1/contact`)
+### 3.7. サブアカウント (`/api/v1/sub-accounts`)
+- `POST /api/v1/sub-accounts/invites` (Member): 招待リンクの発行 → [詳細](./v1/sub-accounts.md#post-apiv1sub-accountsinvites)
+- `POST /api/v1/sub-accounts/invites/preview` (Authenticated): 招待の確認画面に出す情報の取得 → [詳細](./v1/sub-accounts.md#post-apiv1sub-accountsinvitespreview)
+- `POST /api/v1/sub-accounts/invites/accept` (Authenticated): サブアカウントの登録 → [詳細](./v1/sub-accounts.md#post-apiv1sub-accountsinvitesaccept)
+- `GET /api/v1/sub-accounts` (Member): 紐づくサブアカウントの一覧 → [詳細](./v1/sub-accounts.md#get-apiv1sub-accounts)
+
+### 3.8. お問い合わせ (`/api/v1/contact`)
 - `POST /api/v1/contact/submit` (Public): 問い合わせ受付・Discordチャンネル通知 → [詳細](./v1/contact.md#post-apiv1contactsubmit)
 
-### 3.8. 開発用ツール (`/api/v1/dev` ※開発環境限定)
+### 3.9. 開発用ツール (`/api/v1/dev` ※開発環境限定)
 - `GET /api/v1/dev/state` (Authenticated): 開発用ロール状態取得 → [詳細](./v1/dev.md#get-apiv1devstate)
 - `POST /api/v1/dev/switch-role` (Authenticated): 開発用ロール切替 → [詳細](./v1/dev.md#post-apiv1devswitch-role)
 
-### 3.9. システムヘルスチェック
+### 3.10. システムヘルスチェック
 - `GET /health` (Public): 稼働確認 (`{"status": "ok"}`)。DB には接続しない（Liveness 用）。
 - `GET /health/db` (Public): DB 疎通確認。プールから接続を借りて `SELECT 1` を実行する（Readiness 確認・死活監視用）。
   - 成功時: `200 OK` / `{"status": "ok", "database": "connected"}`

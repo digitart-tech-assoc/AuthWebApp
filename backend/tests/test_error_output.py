@@ -28,7 +28,7 @@ API_DIR = APP_DIR / "api"
 # 例外を受け取ってもメッセージをレスポンスに出さない（ログ出力・メッセージを除いて表す）関数
 SAFE_CALLS = {"describe_exception", "log_exception_without_message", "_log_push_error", "redact_snowflakes", "type", "print"}
 # 自前の例外で、メッセージが固定文言のもの（app/core/exceptions.py）。detail にそのまま使ってよい
-FIXED_MESSAGE_EXCEPTIONS = {"OTPVerificationBusyError", "RegistrationNotEligibleError", "StudentEmailNotVerifiedError"}
+FIXED_MESSAGE_EXCEPTIONS = {"OTPVerificationBusyError", "RegistrationNotEligibleError", "StudentEmailNotVerifiedError", "StudentNumberBeforeEntranceError"}
 
 
 def _call_name(node: ast.Call) -> str | None:
@@ -181,7 +181,7 @@ async def test_add_member_failure_does_not_log_exception_message(monkeypatch, ca
 async def test_register_paid_invitation_failure_does_not_log_exception_message(monkeypatch, caplog):
 	note = "applicant" + "@example.com"
 
-	def _raise(discord_id, note_value, assigned_by):
+	def _raise(discord_id, note_value, assigned_by, audit):
 		raise RuntimeError(f"Key (note)=({note_value}) violates constraint")
 
 	monkeypatch.setattr(members_api, "register_paid_invitation", _raise)
@@ -191,6 +191,7 @@ async def test_register_paid_invitation_failure_does_not_log_exception_message(m
 			await members_api.register_paid_invitation_endpoint(
 				members_api.PaidInvitationRequest(discord_id="123", note=note),
 				_principal={"sub": "user_1"},
+				audit=TEST_AUDIT,
 			)
 
 	assert exc_info.value.status_code == 400

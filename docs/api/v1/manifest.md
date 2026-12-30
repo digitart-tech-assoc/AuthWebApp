@@ -25,10 +25,13 @@
 | `hoist` | boolean | `false` | メンバー一覧で別枠表示するか |
 | `mentionable` | boolean | `false` | メンション可能か |
 | `permissions` | integer | `0` | Discord 権限ビットフラグ |
-| `position` | integer | - | Discord 内のロール階層位置 |
+| `position` | integer | - | カテゴリ内の順序（大きいほど上。0 以下もありうる）。全体の順序は「ロールの並び順」で導く |
 | `category_id` | string \| null | `null` | 所属するカテゴリID |
 | `is_our_bot` | boolean | `false` | アプリケーション用 Bot 自身のロールか |
 | `membership_type` | string \| null | `null` | 会員種別のロールなら種別名（`member` / `sub_user` / `obog` / `pre_member` / `admin`）。環境変数のロール ID から決める。GET でだけ返し、保存では使わない |
+| `bot_manageable` | boolean | `false` | Bot が操作できるロールか（下の「Bot が操作できるロールの判定」）。GET でだけ返し、保存では使わない |
+| `bot_movable` | boolean | `false` | Bot が並び替えられるロールか（同上）。GET でだけ返し、保存では使わない |
+| `is_locked` | boolean | `false` | Bot の最上位ロール以上のロールか（下の「ロールの並び順」）。GET でだけ返し、保存では使わない |
 
 ---
 
@@ -67,14 +70,39 @@ DB に保存されている宣言型ロールマニフェスト（全カテゴ�
       "position": 50,
       "category_id": "cat_1",
       "is_our_bot": false,
-      "membership_type": null
+      "membership_type": null,
+      "bot_manageable": true,
+      "bot_movable": true,
+      "is_locked": false
     }
   ],
+  "bot_permissions": 268435456,
   "role_assignments": {
     "123456789012345678": ["discord_user_id_1", "discord_user_id_2"]
   }
 }
 ```
+
+### ロールの並び順（#327）
+
+`roles` は、次の規則で上から並べて返します。全体の順序は保存せず、カテゴリの順番から導きます。push と `POST /api/v1/roles/self-create` も同じ規則を使います（`backend/app/core/role_order.py` の `sort_roles`。画面は `roleOrder.ts` の `sortRoles`）。
+
+1. Bot の最上位ロール以上のロール（`is_locked: true`）: `position` の降順
+2. カテゴリに属するロール: カテゴリの `display_order` の昇順、カテゴリ内は `position` の降順
+3. 未分類のロール: `position` の降順
+
+`position` が同じロールは名前、ID の順に、`display_order` が同じカテゴリも名前、ID の順に並べます。`is_locked` は push のときに Discord に合わせて更新します（[roles.md](roles.md)）。
+
+### Bot が操作できるロールの判定（#213）
+
+Discord のロールと Bot のメンバー情報を読み、push・`POST /api/v1/roles/self-batch` と同じ基準で判定します。画面では位置を比べず、この結果だけを使います。
+
+- `bot_manageable`: Bot メンバーが持つ最上位のロールより下にあり、managed ロールでも `@everyone` でもないロールなら `true`。画面での編集・削除・割当に使う。
+- `bot_movable`: Bot メンバーが持つ最上位のロールより下にあり、`@everyone` でないロールなら `true`。画面での並び替えとカテゴリの変更に使う。managed ロールは編集できないが、push の並び替えの対象になるため、Bot より下なら `true` になる。
+- Discord にないロール（保存前の新規ロールなど）は、push で作られるため、どちらも `true`。ただし会員種別のロールは push で作り直さない（#322）ため、どちらも `false`。
+- `bot_permissions`: Bot の実効権限（`@everyone` と、Bot メンバーが持つ全ロールの権限の和）。管理画面で、Bot が持たない権限を選べないようにするために使う。
+- 判定の結果は Backend で 30 秒間使い回し、同時に来た取得は 1 回にまとめます（多くの人が同時に開いても、Discord のレート制限にかからないようにするため）。Discord で Bot のロールや位置を直接変えたときは、反映まで最大 30 秒かかります。push の後は取得し直します。特定できなかった結果は使い回しません。
+- Discord から 5 秒以内に取得できない場合と、Bot の最上位のロールを特定できない場合は、すべてのロールを `bot_manageable: false`・`bot_movable: false`、`bot_permissions: null` で返す（200）。画面はロールの操作を無効にし、理由を表示する。
 
 ---
 
@@ -214,6 +242,9 @@ DB に保存されている宣言型ロールマニフェスト（全カテゴ�
 - 新しく追加する行の `assigned_by` は、保存した管理者の Discord ID です。既存の行の `assigned_by` / `assigned_at` は変更しません。
 - `admin` の行は保存では変更しません（admin ロールは Discord で直接付け外しし、`POST /api/v1/roles/members/sync` で取り込みます）。
 - 変更は監査ログ（`role_audit_logs`、`target_type = 'membership'`）に同じトランザクションで記録します。
+- `member` と `obog` の両方を失った人に紐づくサブアカウント（`owner_discord_id` がその人の行）は、`sub_user` の行と sub垢 ロールの割当も同じトランザクションで削除します（#343）。`member` から `obog` への付け替えでは外しません。手作業で sub垢 を付けた、本アカウントとの対応がない人は対象外です。
+  - 行がなくても、`member` か `obog` のロールの割当が残っている人のサブアカウントは外しません。
+  - `MEMBER_ROLE_IDS` / `OBOG_ROLE_IDS` / `SUB_USER_ROLE_IDS` のどれかが未設定の場合は、サブアカウントを外さず、Backend のログに警告を出します（退会と付け替えを区別できない、または sub垢 の割当を外せないため）。設定した後に自動では外れないので、管理画面で sub垢 を外してください。
 
 次の状態になる保存は `400 Bad Request` を返し、何も保存しません（マニフェストの変更も含めてロールバックします）。判定は、その種別のロールの割当が変わった人だけに行います。
 
@@ -239,6 +270,7 @@ DB に保存されている宣言型ロールマニフェスト（全カテゴ�
 同時に持てない組の判定では、保存で割当が変わる種別は保存後の割当で、変わらない種別は割当または `user_memberships` の行で、その種別を持つかを判断します（行だけあり割当がない人に、同時に持てない種別を付けさせないため）。会員種別のロールの割当を送る保存は、トランザクションの最初に、会員種別を変える全経路（保存・`/members/member/add`・本会員化）で共通のアドバイザリーロックを取り、これらの経路と直列化します（[db.md](../../db.md) の `user_memberships`。#264）。
 
 注意点:
+- 保存によって OB/OG（obog の行があり member の行がない状態）になった人からは、学年のロール（[student.md](student.md) の対応表にあるもの）の割当も外します。Discord には次の push で反映します（#352）。学部学科のロールは残します。
 - `SUB_USER_ROLE_IDS` / `OBOG_ROLE_IDS` が未設定の場合、そのロールは一般ロールとして扱い、種別の更新も上の判定も行いません。
 - 既存のデータで member と sub垢 の両方の割当を持つ人の sub垢 だけを外すと、member の割当が残ります。この状態で push すると Discord の member ロールが残るため、先に member の割当を外してください（#251 段階 6 より前は、sync で member の行も作られていました）（既存データの整理は `python -m app.scripts.fix_membership_assignments`。[backend.md](../../backend.md) の「保守用スクリプト」）。
 - 管理画面は、PATCH で追加・削除したメンバーだけを送ります（#228）。画面を開いたあとに別の経路（入会フロー・`/members/member/add` など）で割当が増えた人は、管理者がそのロールを保存しても外れず、会員種別も失効しません。`PUT` は送った一覧に置き換えるため、送らなかった人の割当は外れます。

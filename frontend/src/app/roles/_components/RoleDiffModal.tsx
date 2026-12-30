@@ -1,14 +1,18 @@
 "use client";
 
-import type { ReactNode } from "react";
-import type { RoleDiffData } from "@/types/roles";
+import { useEffect, useState, type ReactNode } from "react";
+import type { Role, RoleDiffData } from "@/types/roles";
+import { fetchPushPreview } from "@/lib/api/roles";
 import { ArrowDownUp, Lock, Plus, TriangleAlert, Users, X, type LucideIcon } from "lucide-react";
 import { alertCaution } from "@/components/site/siteStyles";
 import ModalFrame from "@/components/site/ModalFrame";
+import DriftNotice, { type DriftState } from "./DriftNotice";
 import { btnPrimary, btnSecondary, modalFooter, modalHeader, modalSubtitle, modalTitle } from "./roleStyles";
 
 interface Props {
   diffData: RoleDiffData;
+  /** これから保存するロール。Discord で直接変更された値と比べる */
+  nextRoles: Role[];
   onClose: () => void;
   onConfirm: () => void;
 }
@@ -35,7 +39,16 @@ function DiffSection({ Icon, title, danger = false, children }: DiffSectionProps
   );
 }
 
-export default function RoleDiffModal({ diffData, onClose, onConfirm }: Props) {
+export default function RoleDiffModal({ diffData, nextRoles, onClose, onConfirm }: Props) {
+  const [drift, setDrift] = useState<DriftState>("loading");
+  useEffect(() => {
+    let ignore = false;
+    fetchPushPreview()
+      .then((result) => { if (!ignore) setDrift(result); })
+      .catch(() => { if (!ignore) setDrift("error"); });
+    return () => { ignore = true; };
+  }, []);
+
   const hasChanges =
     diffData.roleAdded.length > 0 ||
     diffData.memberAssigned.length > 0 ||
@@ -56,6 +69,13 @@ export default function RoleDiffModal({ diffData, onClose, onConfirm }: Props) {
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 text-sm text-slate-700">
+        <DriftNotice
+          drift={drift}
+          nextRoles={nextRoles}
+          guide="保存すると、次の変更は失われます。残したい場合はキャンセルし、この画面で同じ内容に編集してから保存してください。"
+          failedGuide="このまま保存すると、Discord で直接行われた変更が失われることがあります。"
+          className="mb-4"
+        />
         {hasChanges ? (
           <>
             {changesMembership && (
@@ -115,12 +135,12 @@ export default function RoleDiffModal({ diffData, onClose, onConfirm }: Props) {
             )}
 
             {diffData.orderChanged.length > 0 && (
-              <DiffSection Icon={ArrowDownUp} title={`表示する順番を変更（${diffData.orderChanged.length}件）`}>
+              <DiffSection Icon={ArrowDownUp} title={`Discord での順番を変更（${diffData.orderChanged.length}件）`}>
                 {diffData.orderChanged.map((item) => (
                   <li key={item.roleId}>
                     <strong>{item.roleName}</strong>
                     <div className={detailClass}>
-                      位置: {item.oldPosition} → {item.newPosition}
+                      上から {item.oldRank} 番目 → {item.newRank} 番目
                     </div>
                   </li>
                 ))}
@@ -159,7 +179,7 @@ export default function RoleDiffModal({ diffData, onClose, onConfirm }: Props) {
         <button type="button" className={btnSecondary} onClick={onClose}>
           キャンセル
         </button>
-        <button type="button" className={btnPrimary} onClick={onConfirm}>
+        <button type="button" className={btnPrimary} onClick={onConfirm} disabled={drift === "loading"}>
           保存してDiscordへ送信
         </button>
       </div>

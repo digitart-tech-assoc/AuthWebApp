@@ -5,7 +5,8 @@ import asyncio
 import bisect
 import logging
 import os
-from typing import Any
+import time
+from typing import Any, NamedTuple
 
 from fastapi import APIRouter, Depends, HTTPException
 import httpx
@@ -53,13 +54,16 @@ from app.core.membership_roles import (
 	membership_role_ids,
 	missing_membership_role_id_env_vars,
 )
+from app.core.role_order import sort_roles
 from app.core.rate_limit import SlidingWindowRateLimiter, enforce_rate_limit
 from app.db.manifest_repository import (
 	RoleNameConflictError,
 	insert_member_created_role,
 	normalize_role_name,
+	update_locked_roles,
 )
 from app.db.membership_assignment_repository import save_managed_role_types
+from app.db.push_baseline_repository import BASELINE_FIELDS, fetch_push_baselines, save_push_baselines
 from app.db.repository import (
 	batch_update_user_roles,
 	fetch_guild_members,
@@ -71,6 +75,7 @@ from app.db.repository import (
 	sync_member_lists,
 	update_role_id,
 )
+from app.services.admin_membership import admin_membership_lock
 from app.services.discord_client import (
 	DiscordAPIError,
 	add_role_to_member,
@@ -90,6 +95,7 @@ from app.services.discord_client import (
 	reorder_guild_roles,
 	set_member_roles,
 )
+from app.services.role_drift import detect_role_drift
 from app.services.role_notification import notify_roles_created
 
 
@@ -100,6 +106,11 @@ DISCORD_GUILD_ID = os.getenv("DISCORD_GUILD_ID")
 DISCORD_ROLE_AUDIT_FIELDS = ("name", "color", "hoist", "mentionable", "permissions", "position")
 SHARED_SECRET = os.getenv("SHARED_SECRET", "")
 _self_create_limiter = SlidingWindowRateLimiter(ROLE_SELF_CREATE_RATE_LIMIT, ROLE_SELF_CREATE_RATE_WINDOW_SECONDS)
+
+# マニフェストの取得で、Bot の操作可能範囲を Discord に問い合わせる時間の上限（超えたら操作不可として返す。#213）
+BOT_ROLE_CONTROL_TIMEOUT_SECONDS = 5.0
+# 取得した操作可能範囲を使い回す時間（多くの人が同時にロール画面を開いても、Discord のレート制限にかからないようにする）
+BOT_ROLE_CONTROL_CACHE_SECONDS = 30.0
 
 # Push の errors で、Discord のロール数の上限によるロール作成の失敗を表す文言
 PUSH_ERROR_ROLE_LIMIT_REACHED = "Discord guild role limit reached"
@@ -125,8 +136,10 @@ def _get_token() -> str:
 	return DISCORD_TOKEN.strip()
 
 
-async def _notify_bot_to_reconcile() -> bool:
+async def _notify_bot_to_reconcile(request_id: str) -> bool:
 	"""Discord Bot に対して reconcile を実行するよう要求する。
+
+	request_id を渡し、Bot が付け外ししたロールの監査ログを push と同じ request_id で記録する（#229）。
 	
 	成功した場合は True を返す。失敗した場合はログして False を返す。
 	"""
@@ -134,7 +147,7 @@ async def _notify_bot_to_reconcile() -> bool:
 		async with httpx.AsyncClient(timeout=10.0) as client:
 			resp = await client.post(
 				get_bot_sync_endpoint(),
-				json={"action": "sync_roles"},
+				json={"action": "sync_roles", "request_id": request_id},
 				headers={"Authorization": f"Bearer {SHARED_SECRET}"},
 			)
 			if resp.status_code == 200:
@@ -151,6 +164,12 @@ async def _notify_bot_to_reconcile() -> bool:
 	except Exception as e:
 		logger.warning("Failed to trigger bot reconcile: %s", e)
 		return False
+
+
+def _missing_membership_types(desired_role_ids: list[str], actual_role_ids: set[str]) -> list[str]:
+	"""DB にあるのに Discord にないロールを持つ会員種別を返す（_sync_role_definitions が作り直さないロール。#377）。"""
+	missing_ids = set(desired_role_ids) - actual_role_ids
+	return [m_type for m_type, role_ids in membership_role_ids().items() if missing_ids.intersection(role_ids)]
 
 
 async def _sync_role_definitions(
@@ -244,6 +263,8 @@ async def _sync_role_definitions(
 				{f: actual.get(f) for f in payload},
 				{f: role.get(f) for f in payload},
 			)])
+			# 以降は Discord の今の値として扱う（基準値の保存に使う。#323）
+			actual_by_id[role_id] = {**actual, **{f: role.get(f) for f in payload}}
 		except Exception as exc:
 			msg = f"Failed to update role {role_id} ({describe_exception(exc)})"
 			_log_push_error("update role", exc, target_id=role_id)
@@ -300,14 +321,17 @@ async def _reorder_roles(
 	created_real_ids: set[str],
 	token: str,
 	audit: AuditContext | None = None,
+	categories: list[dict] | None = None,
 ) -> tuple[int, list[str]]:
 	"""ロール順序の再編成（contiguous 1..N positions）
+
+	送る順序は sort_roles で導く（カテゴリ順。#327）。
 
 	返す件数は、並び順が変わったロールの数（_moved_role_ids を参照）。送信したロールの数ではない。
 	監査ログには、並び順が変わったロールだけを1ロール1行で記録する。
 	"""
 	errors: list[str] = []
-	desired_roles_sorted = sorted(desired_roles, key=lambda x: int(x.get("position", 0)))
+	desired_roles_sorted = reversed(sort_roles(categories or [], desired_roles))
 	position_payload = []
 	current_pos = 1
 	for role in desired_roles_sorted:
@@ -601,18 +625,120 @@ def _bot_top_role_position(roles: list[dict], bot_member: dict | None) -> int | 
 	return max(positions) if positions else None
 
 
-def _manageable_role_ids(roles: list[dict], bot_member: dict | None) -> set[str]:
-	"""Bot が付与・解除できるロール ID を返す。基準ロールを特定できない場合は全て拒否する。"""
+def _bot_effective_permissions(roles: list[dict], bot_member: dict | None) -> int:
+	"""Bot の実効権限（@everyone と、Bot メンバーが持つ全ロールの権限の和）を返す。"""
+	if bot_member is None:
+		return 0
+	held_role_ids = {*bot_member.get("role_ids", []), DISCORD_GUILD_ID}
+	permissions = 0
+	for role in roles:
+		if role["role_id"] in held_role_ids:
+			permissions |= int(role.get("permissions") or 0)
+	return permissions
+
+
+def _movable_role_ids(roles: list[dict], bot_member: dict | None) -> set[str]:
+	"""Bot が並び替えられるロール（Bot の最上位ロールより下のロール。managed ロールも含む）の ID を返す。
+
+	基準ロールを特定できない場合は全て拒否する。
+	"""
 	bot_position = _bot_top_role_position(roles, bot_member)
 	if bot_position is None:
 		return set()
 	return {
 		role["role_id"]
 		for role in roles
-		if not role.get("managed")
-		and role["role_id"] != DISCORD_GUILD_ID
-		and role.get("position", 0) < bot_position
+		if role["role_id"] != DISCORD_GUILD_ID and role.get("position", 0) < bot_position
 	}
+
+
+def _manageable_role_ids(roles: list[dict], bot_member: dict | None) -> set[str]:
+	"""Bot が付与・解除できるロール ID を返す。基準ロールを特定できない場合は全て拒否する。"""
+	managed = {role["role_id"] for role in roles if role.get("managed")}
+	return _movable_role_ids(roles, bot_member) - managed
+
+
+class BotRoleControl(NamedTuple):
+	"""Bot が操作できるロールの範囲（#213）。Discord にないロールは、push で作り直さない会員種別のロールだけを含める。"""
+
+	unmanageable: frozenset[str]
+	"""Bot が編集・削除・割当できないロールの ID"""
+	immovable: frozenset[str]
+	"""Bot が並び替えられないロールの ID（unmanageable のうち、Bot より下の managed ロールを除いたもの）"""
+	permissions: int
+	"""Bot の実効権限"""
+
+
+# 取得した操作可能範囲と取得した時刻、実行中の取得
+_bot_role_control_clock = time.monotonic
+_bot_role_control_cache: tuple[float, BotRoleControl] | None = None
+_bot_role_control_task: asyncio.Task[BotRoleControl | None] | None = None
+
+
+def clear_bot_role_control_cache() -> None:
+	"""取得した操作可能範囲を捨てる。実行中の取得の結果も、次からは使わない。"""
+	global _bot_role_control_cache, _bot_role_control_task
+	_bot_role_control_cache = None
+	_bot_role_control_task = None
+
+
+async def fetch_bot_role_control() -> BotRoleControl | None:
+	"""Bot が操作できるロールの範囲を取得する（#213）。
+
+	Discord から取得した結果は BOT_ROLE_CONTROL_CACHE_SECONDS の間使い回し、同時に呼ばれたときの取得は 1 回にまとめる。
+	Discord から取得できない場合と、Bot の最上位ロールを特定できない場合は None を返す（None は使い回さない）。
+	"""
+	global _bot_role_control_task
+	token = _get_token()
+	if not token:
+		return None
+	if _bot_role_control_cache is not None:
+		fetched_at, control = _bot_role_control_cache
+		if _bot_role_control_clock() - fetched_at < BOT_ROLE_CONTROL_CACHE_SECONDS:
+			return control
+	if _bot_role_control_task is None:
+		_bot_role_control_task = asyncio.create_task(_refresh_bot_role_control(token))
+	try:
+		# shield: 時間切れや切断で取得を止めない。レート制限の待ち時間が長くても、終われば次の呼び出しから使える
+		return await asyncio.wait_for(asyncio.shield(_bot_role_control_task), BOT_ROLE_CONTROL_TIMEOUT_SECONDS)
+	except TimeoutError:
+		logger.warning("Timed out determining the roles the bot can manage")
+		return None
+
+
+async def _refresh_bot_role_control(token: str) -> BotRoleControl | None:
+	"""操作可能範囲を取得し、特定できれば保存する。取得中に clear_bot_role_control_cache が呼ばれたら保存しない。"""
+	global _bot_role_control_cache, _bot_role_control_task
+	control = None
+	try:
+		control = await _load_bot_role_control(token)
+	finally:
+		if _bot_role_control_task is asyncio.current_task():
+			_bot_role_control_task = None
+			if control is not None:
+				_bot_role_control_cache = (_bot_role_control_clock(), control)
+	return control
+
+
+async def _load_bot_role_control(token: str) -> BotRoleControl | None:
+	try:
+		discord_roles, bot_member = await asyncio.gather(
+			fetch_guild_roles(DISCORD_GUILD_ID, token),
+			fetch_bot_guild_member(DISCORD_GUILD_ID, token),
+		)
+	except Exception as exc:
+		logger.warning("Failed to determine the roles the bot can manage (%s)", describe_exception(exc))
+		return None
+	if _bot_top_role_position(discord_roles, bot_member) is None:
+		return None
+	# 会員種別のロールは Discord になくても push で作り直さないため、操作できないものとして扱う（#322）
+	role_ids = {role["role_id"] for role in discord_roles}
+	role_ids |= {role_id for ids in membership_role_ids().values() for role_id in ids}
+	return BotRoleControl(
+		unmanageable=frozenset(role_ids - _manageable_role_ids(discord_roles, bot_member)),
+		immovable=frozenset(role_ids - _movable_role_ids(discord_roles, bot_member)),
+		permissions=_bot_effective_permissions(discord_roles, bot_member),
+	)
 
 
 async def fetch_protected_role_ids() -> frozenset[str]:
@@ -636,6 +762,83 @@ async def fetch_protected_role_ids() -> frozenset[str]:
 	return frozenset(role["role_id"] for role in discord_roles if role["role_id"] not in manageable)
 
 
+async def _refresh_locked_roles(actual_roles: list[dict], token: str, audit: AuditContext) -> None:
+	"""Bot の最上位ロール以上のロール（is_locked）を Discord に合わせる（#327）。
+
+	Bot の最上位ロールを特定できない場合は、保存済みの値のまま push を続ける。
+	"""
+	try:
+		bot_member = await fetch_bot_guild_member(DISCORD_GUILD_ID, token)
+	except Exception as exc:
+		logger.warning("Discord role push: failed to fetch the bot member (%s)", describe_exception(exc))
+		return
+	bot_position = _bot_top_role_position(actual_roles, bot_member)
+	if bot_position is None:
+		logger.warning("Discord role push: the bot's highest role could not be determined; locked roles are not updated")
+		return
+	positions = {r["role_id"]: int(r.get("position", 0)) for r in actual_roles if r["role_id"] != DISCORD_GUILD_ID}
+	await asyncio.to_thread(update_locked_roles, positions, bot_position, audit)
+
+
+async def _save_push_baselines(
+	actual_by_id: dict[str, dict],
+	desired_by_id: dict[str, dict],
+	created_real_ids: set[str],
+	deleted_role_ids: set[str],
+) -> None:
+	"""Discord に反映できたロールの値を、基準値として保存する（#323）。
+
+	更新・削除に失敗したロールの基準値は変えない。Discord で直接行われた変更はまだ残っていて、次の push で失われるため、
+	次の保存でももう一度知らせる。
+	保存に失敗しても、Discord への反映は済んでいるため push を続ける。
+	"""
+	def is_synced(role_id: str, actual: dict) -> bool:
+		if role_id in created_real_ids:
+			return True
+		desired = desired_by_id.get(role_id)
+		return desired is not None and not build_role_edit_payload(desired, actual)
+
+	roles = {rid: r for rid, r in actual_by_id.items() if rid not in deleted_role_ids and rid != DISCORD_GUILD_ID}
+	try:
+		await asyncio.to_thread(
+			save_push_baselines,
+			[
+				{"role_id": rid, **{f: r[f] for f in BASELINE_FIELDS}}
+				for rid, r in roles.items() if not r.get("managed") and is_synced(rid, r)
+			],
+			set(roles),
+		)
+	except Exception as exc:
+		logger.error("Discord role push: failed to save the baselines (%s)", describe_exception(exc))
+
+
+@router.get("/push/preview")
+async def preview_push(_principal: dict = Depends(require_admin)) -> dict:
+	"""push すると失われる、Discord で直接行われたロールの変更を返す（#323）。DB も Discord も変更しない。"""
+	token = _get_token()
+	if not token:
+		raise HTTPException(status_code=500, detail="DISCORD_TOKEN is not configured")
+	roles_result, bot_member = await asyncio.gather(
+		fetch_guild_roles(DISCORD_GUILD_ID, token),
+		fetch_bot_guild_member(DISCORD_GUILD_ID, token),
+		return_exceptions=True,
+	)
+	if isinstance(roles_result, Exception):
+		logger.error("Discord role push preview: fetch guild roles failed", exc_info=roles_result)
+		raise HTTPException(status_code=502, detail="Failed to fetch roles from Discord") from roles_result
+	if isinstance(bot_member, Exception):
+		logger.warning("Discord role push preview: failed to fetch the bot member (%s)", describe_exception(bot_member))
+		bot_member = None
+	bot_position = _bot_top_role_position(roles_result, bot_member)
+	manifest, baselines = await asyncio.gather(
+		asyncio.to_thread(fetch_manifest), asyncio.to_thread(fetch_push_baselines)
+	)
+	membership_ids = {role_id for ids in membership_role_ids().values() for role_id in ids}
+	return detect_role_drift(
+		manifest["roles"], roles_result, baselines, DISCORD_GUILD_ID, membership_ids, bot_position
+	)
+
+
 @router.post("/push")
 async def push_roles_to_discord(
 	_principal: dict = Depends(require_admin),
@@ -646,16 +849,18 @@ async def push_roles_to_discord(
 	if not token:
 		raise HTTPException(status_code=500, detail="DISCORD_TOKEN is not configured")
 
-	manifest = await asyncio.to_thread(fetch_manifest)
-	desired_roles = manifest.get("roles", [])
-
 	try:
 		actual_roles = await fetch_guild_roles(DISCORD_GUILD_ID, token)
 	except Exception as exc:  # noqa: BLE001
 		logger.exception("Discord role push: fetch guild roles failed")
 		raise HTTPException(status_code=502, detail="Failed to fetch roles from Discord") from exc
+	await _refresh_locked_roles(actual_roles, token, audit)
+
+	manifest = await asyncio.to_thread(fetch_manifest)
+	desired_roles = manifest.get("roles", [])
 
 	ids_before_sync = [str(r["role_id"]) for r in desired_roles]
+	missing_membership_types = _missing_membership_types(ids_before_sync, {str(r["role_id"]) for r in actual_roles})
 	(
 		updated, created, deleted, skipped_managed,
 		created_real_ids, deleted_role_ids, sync_errors,
@@ -667,9 +872,13 @@ async def push_roles_to_discord(
 		if r["role_id"] != old_id and not old_id.startswith("draft-")
 	}
 
+	await _save_push_baselines(actual_by_id, desired_by_id, created_real_ids, deleted_role_ids)
+
 	reordered, reorder_errors = await _reorder_roles(
-		desired_roles, actual_by_id, created_real_ids, token, audit
+		desired_roles, actual_by_id, created_real_ids, token, audit, manifest.get("categories", [])
 	)
+	# ロールの権限や並び順が変わるため、画面の再読み込みで取得し直す
+	clear_bot_role_control_cache()
 
 	assigned_adds, assigned_removes, skipped_members, assign_errors = await _apply_role_assignment_diffs(
 		actual_by_id, created_real_ids, deleted_role_ids, token, audit
@@ -693,7 +902,7 @@ async def push_roles_to_discord(
 
 	# Notify Discord Bot to reconcile member_list / pre_member_list
 	logger.debug("Notifying Discord Bot to reconcile member lists...")
-	bot_reconciled = await _notify_bot_to_reconcile()
+	bot_reconciled = await _notify_bot_to_reconcile(audit.request_id)
 
 	return {
 		"ok": len(all_errors) == 0,
@@ -709,6 +918,8 @@ async def push_roles_to_discord(
 		"bot_reconciled": bot_reconciled,
 		# Discord のロール数の上限により、ロールを作成できなかったか（#235）
 		"role_limit_reached": role_limit_reached,
+		# Discord にロールがないため反映できなかった会員種別（#377）
+		"missing_membership_types": missing_membership_types,
 		"errors": all_errors,
 	}
 
@@ -820,7 +1031,13 @@ async def sync_members_from_discord(
 	member / sub_user / obog / pre_member は書き込まず、Discord との差分（diff）を返すだけにする（#251）。
 	Bot が操作できないロールの割当（role_member_assignments）は、Discord に合わせて更新する（#239）。
 	同期の結果、操作者自身が admin でなくなったかを画面で示せるよう、operator_is_admin を返す（#210）。
+	Bot からの通知による admin の更新（#252）と並行すると、古い状態で上書きしうるため、直列化する。
 	"""
+	async with admin_membership_lock:
+		return await _sync_members(_principal, audit)
+
+
+async def _sync_members(principal: dict, audit: AuditContext) -> dict:
 	token = _get_token()
 	if not token:
 		raise HTTPException(status_code=500, detail="DISCORD_TOKEN is not configured")
@@ -891,7 +1108,7 @@ async def sync_members_from_discord(
 		)
 
 		# 内部サービスの呼び出しなど、操作者の Discord ID がない場合は判定できないため None にする
-		operator_id = _principal.get("discord_id")
+		operator_id = principal.get("discord_id")
 		operator_is_admin = (
 			any(row["discord_id"] == operator_id for row in result["admin_list"]) if operator_id else None
 		)
@@ -1163,6 +1380,8 @@ def _created_role_positions(
 	"""作成したロールを、マニフェストで直上にあるロールのすぐ下へ動かすために送る position を返す。
 
 	above_role_ids は、マニフェストで作成したロールより上にあるロールの ID（近い順）。
+	Discord で Bot の最上位ロール以上の位置にあるロールは、マニフェストの並びが古いと一般のロールの間に残っていることがあるため、
+	基準にしない。上にあるのがそのようなロールだけなら、Bot のすぐ下にする。
 	Bot は自分の最上位ロールより下のロールしか並び替えられないため、position が変わるロールだけを送る。
 	動かす必要がない場合と、Bot より下に収まる位置を決められない場合は空を返す。
 	"""
@@ -1174,11 +1393,11 @@ def _created_role_positions(
 	created = next((r for r in ordered if r["role_id"] == role_id), None)
 	others = [r for r in ordered if r["role_id"] != role_id]
 	index_by_id = {r["role_id"]: i for i, r in enumerate(others)}
-	index = next((index_by_id[rid] for rid in above_role_ids if rid in index_by_id), None)
-	if created is None or index is None:
+	above_indexes = [index_by_id[rid] for rid in above_role_ids if rid in index_by_id]
+	if created is None or not above_indexes:
 		return []
-	# Bot の最上位ロールより上には動かさない
-	index = min(index, sum(1 for r in others if int(r["position"]) < bot_position))
+	below_bot = sum(1 for r in others if int(r["position"]) < bot_position)
+	index = next((i for i in above_indexes if i < below_bot), below_bot)
 	if ordered.index(created) == index:
 		return []
 
@@ -1319,7 +1538,9 @@ async def self_create_role(
 
 	# --- 3. マニフェストに保存 ---
 	try:
-		saved, above_role_ids = await asyncio.to_thread(insert_member_created_role, {**role, "role_id": role_id}, audit)
+		saved, above_role_ids = await asyncio.to_thread(
+			insert_member_created_role, {**role, "role_id": role_id}, audit,
+		)
 	except RoleNameConflictError as exc:
 		# 検証後に同名のロールが作られた。作ったロールは取り消す
 		await _rollback_created_role(role_id, created, token, audit)

@@ -19,41 +19,38 @@ import { CSS } from "@dnd-kit/utilities";
 
 import { GripVertical, Shield, X } from "lucide-react";
 import { choiceClass } from "@/components/forms/FormField";
+import type { Role } from "@/types/roles";
 import { btnCompact, btnIconDanger, dragHandle, roleDot, roleDotColor } from "./roleStyles";
 
-type RoleItem = {
-  role_id: string;
-  name: string;
-  position: number;
-  color: string;
-  permissions: number;
-  hoist: boolean;
-  mentionable: boolean;
-  category_id: string | null;
-};
-
 type RoleListProps = {
-  roles: RoleItem[];
+  roles: Role[];
   showHeader?: boolean;
   selectedIds?: Set<string>;
   onToggleSelect?: (roleId: string) => void;
   onReorder?: (orderedRoleIds: string[]) => void;
-  onPermissions?: (role: RoleItem) => void;
+  onPermissions?: (role: Role) => void;
   onDelete?: (roleId: string) => void;
-  onMembers?: (role: RoleItem) => void;
-  onEdit?: (role: RoleItem) => void;
-  botPosition?: number;
+  onMembers?: (role: Role) => void;
+  /** onMembers で開く画面が閲覧専用か。閲覧だけなら、Bot が操作できないロールでも開ける */
+  membersReadOnly?: boolean;
+  onEdit?: (role: Role) => void;
 };
 
 type SortableRoleRowProps = {
-  role: RoleItem;
+  role: Role;
   enableDrag: boolean;
   isSelected: boolean;
+  /** 並び替えも編集もできない */
   isDisabled: boolean;
+  /** 並び替えできない一覧では、ドラッグハンドルを出さない */
+  showHandle: boolean;
+  /** 編集・削除・割当ができる。false でも isDisabled でなければ、並び替えとカテゴリの変更はできる（連携サービス用のロール） */
+  isEditable: boolean;
   onToggle?: () => void;
   onPermissions?: () => void;
   onDelete?: () => void;
   onMembers?: () => void;
+  membersReadOnly: boolean;
   onEdit?: () => void;
 };
 
@@ -62,10 +59,13 @@ function SortableRoleRow({
   enableDrag,
   isSelected,
   isDisabled,
+  showHandle,
+  isEditable,
   onToggle,
   onPermissions,
   onDelete,
   onMembers,
+  membersReadOnly,
   onEdit,
 }: SortableRoleRowProps) {
   const {
@@ -93,7 +93,13 @@ function SortableRoleRow({
       ref={setNodeRef}
       style={style}
       className={`flex min-h-11 flex-wrap items-center border-b border-slate-200 pr-3.5 pl-2.5 transition-colors duration-150 last:border-b-0 ${rowStateClass}`}
-      title={isDisabled ? "Botロール以上は編集できません" : undefined}
+      title={
+        isDisabled
+          ? "Bot が操作できないロールは編集できません"
+          : isEditable
+          ? undefined
+          : "連携サービス用のロールは、並び替えとカテゴリの変更だけできます"
+      }
     >
       {/* Col 1: handle or checkbox */}
       <div className="flex w-8 shrink-0 items-center justify-center">
@@ -106,7 +112,7 @@ function SortableRoleRow({
             aria-label={`${role.name} を選択`}
             disabled={isDisabled}
           />
-        ) : (
+        ) : showHandle && (
           <button
             type="button"
             className={`${dragHandle} ${isDisabled ? "cursor-not-allowed" : "cursor-grab active:cursor-grabbing"}`}
@@ -131,13 +137,13 @@ function SortableRoleRow({
 
       {/* Col 3: action buttons */}
       <div className="ml-auto flex min-h-11 shrink-0 items-center justify-end gap-2">
-        {onMembers && !onToggle && !isDisabled && (
+        {onMembers && !onToggle && (membersReadOnly || isEditable) && (
           <button
             type="button"
             className={btnCompact}
             onClick={onMembers}
-            aria-label={`${role.name} のメンバー編集`}
-            title="メンバーを編集"
+            aria-label={membersReadOnly ? `${role.name} のメンバー一覧` : `${role.name} のメンバー編集`}
+            title={membersReadOnly ? "メンバーを見る" : "メンバーを編集"}
           >
             メンバー
           </button>
@@ -147,13 +153,13 @@ function SortableRoleRow({
             type="button"
             className={btnCompact}
             onClick={onEdit}
-            aria-label={`${role.name} を編集`}
-            title="ロールを編集"
+            aria-label={isEditable ? `${role.name} を編集` : `${role.name} のカテゴリを変更`}
+            title={isEditable ? "ロールを編集" : "カテゴリを変更"}
           >
-            編集
+            {isEditable ? "編集" : "カテゴリ"}
           </button>
         )}
-        {onPermissions && !onToggle && !isDisabled && (
+        {onPermissions && !onToggle && isEditable && (
           <button
             type="button"
             className={btnCompact}
@@ -166,7 +172,7 @@ function SortableRoleRow({
           </button>
         )}
         
-        {onDelete && !onToggle && !isDisabled && (
+        {onDelete && !onToggle && isEditable && (
           <button
             type="button"
             className={btnIconDanger}
@@ -191,8 +197,8 @@ export default function RoleList({
   onPermissions,
   onDelete,
   onMembers,
+  membersReadOnly = false,
   onEdit,
-  botPosition,
 }: RoleListProps) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } })
@@ -236,7 +242,7 @@ export default function RoleList({
           strategy={verticalListSortingStrategy}
         >
           {roles.map((role) => {
-            const isDisabled = botPosition !== undefined && role.position >= botPosition;
+            const isDisabled = !role.bot_movable;
             return (
               <SortableRoleRow
                 key={role.role_id}
@@ -244,6 +250,8 @@ export default function RoleList({
                 enableDrag={enableDrag && !isDisabled}
                 isSelected={selectedIds?.has(role.role_id) ?? false}
                 isDisabled={isDisabled}
+                showHandle={enableDrag}
+                isEditable={role.bot_manageable}
                 onToggle={
                   onToggleSelect
                     ? () => onToggleSelect(role.role_id)
@@ -258,6 +266,7 @@ export default function RoleList({
                 onMembers={
                   onMembers ? () => onMembers(role) : undefined
                 }
+                membersReadOnly={membersReadOnly}
                 onEdit={
                   onEdit ? () => onEdit(role) : undefined
                 }

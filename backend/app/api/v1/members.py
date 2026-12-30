@@ -5,30 +5,48 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from dataclasses import replace
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, StringConstraints
 
 logger = logging.getLogger(__name__)
 
 from app.core.auth import require_admin
 from app.core.errors import log_exception_without_message
+from app.core.exceptions import PaymentRecordError
 from app.core.shared_secret import verify_internal_authorization
 from app.db.audit_repository import (
+	OP_ADMIN_RECONCILE,
+	ACTION_UPDATE,
+	OP_BOT_MEMBER_JOIN,
+	OP_BOT_RECONCILE,
+	OP_ADMIN_ROLE_CHANGE,
 	OP_MEMBER_ADD,
+	OP_PAYMENT_CANCEL,
+	OP_PAYMENT_RECORD,
 	OP_PRE_MEMBER_REGISTER,
+	SYSTEM_DISCORD,
+	TARGET_MEMBER_ROLES,
 	AuditContext,
+	AuditLog,
+	assignment_diff,
 	get_audit_context,
 	internal_audit_context,
+	record_audit_logs_once,
 )
 from app.db.repository import (
 	register_pre_member,
 	get_pre_member_list_with_users,
 	add_to_member_list,
 	register_paid_invitation,
+	cancel_paid_invitation,
+	get_paid_invitation_history,
     cleanup_expired_prospective_members,
     get_member_lists,
 )
+from app.services.admin_membership import AdminRoleConfigurationError, reconcile_admins, sync_admin_membership
 from app.services.discord_client import fetch_guild_member, redact_snowflakes
 
 
@@ -42,6 +60,29 @@ class PreMemberRequest(BaseModel):
 	source: str | None = None  # 'P' = prospective, 'S' = student
 
 
+class AdminSyncRequest(BaseModel):
+	# Discord API の URL に入れるため、数字だけを受け付ける
+	discord_id: str = Field(pattern=r"^[0-9]{1,20}$")
+	# サーバーからの退出の通知か。admin の行がない人の Discord への問い合わせを省くためだけに使う
+	left_guild: bool = False
+
+
+Snowflake = Annotated[str, Field(pattern=r"^[0-9]{1,20}$")]
+
+
+class BotRoleChange(BaseModel):
+	discord_id: Snowflake
+	added: list[Snowflake] = []
+	removed: list[Snowflake] = []
+
+
+class BotRoleAuditRequest(BaseModel):
+	operation: Literal[OP_BOT_MEMBER_JOIN, OP_BOT_RECONCILE]
+	# push から起動された reconcile では push の request_id、それ以外では Bot が作った UUID。同じ値の記録は 1 回だけ保存する
+	request_id: str | None = Field(default=None, pattern=r"^[0-9a-f-]{36}$")
+	changes: list[BotRoleChange]
+
+
 class AddMemberRequest(BaseModel):
 	discord_id: str
 	note: str | None = None
@@ -50,6 +91,11 @@ class AddMemberRequest(BaseModel):
 class PaidInvitationRequest(BaseModel):
 	discord_id: str
 	note: str | None = None
+
+
+class CancelPaidInvitationRequest(BaseModel):
+	discord_id: str
+	reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 
 
 @router.post("/pre_member/register")
@@ -89,6 +135,79 @@ async def internal_get_lists(authorization: str | None = Header(default=None)) -
 		raise HTTPException(status_code=500, detail="Failed to fetch member lists")
 
 
+@router.post("/internal/admin/sync")
+async def internal_sync_admin(
+	payload: AdminSyncRequest,
+	authorization: str | None = Header(default=None),
+) -> dict:
+	"""内部用: 1 人分の admin の行を Discord の状態に合わせる（Discord ボット専用。#252）。
+
+	admin ロールの有無は Discord API で取り直して判定する。失敗したときは行を変更しない。
+	認証: SHARED_SECRET によるベアラートークン
+	"""
+	verify_internal_authorization(authorization)
+	if not DISCORD_TOKEN or not DISCORD_GUILD_ID:
+		raise HTTPException(status_code=500, detail="DISCORD_TOKEN or DISCORD_GUILD_ID is not configured")
+
+	try:
+		result = await sync_admin_membership(
+			DISCORD_GUILD_ID, DISCORD_TOKEN, payload.discord_id, internal_audit_context(OP_ADMIN_ROLE_CHANGE),
+			left_guild=payload.left_guild,
+		)
+		return {"ok": True, "discord_id": payload.discord_id, **result}
+	except AdminRoleConfigurationError as e:
+		logger.error("internal_sync_admin: %s", e)
+		raise HTTPException(status_code=400, detail="Admin role IDs are not configured correctly")
+	except Exception as e:
+		log_exception_without_message(logger, "internal_sync_admin", e)
+		raise HTTPException(status_code=502, detail="Failed to sync admin membership")
+
+
+@router.post("/internal/admin/reconcile")
+async def internal_reconcile_admins(authorization: str | None = Header(default=None)) -> dict:
+	"""内部用: 全員分の admin の行を Discord の状態に合わせる（Discord ボット専用。#404）。
+
+	Bot が起動時と定期的に呼ぶ。Discord から取得できなかったときは行を変更しない。
+	認証: SHARED_SECRET によるベアラートークン
+	"""
+	verify_internal_authorization(authorization)
+	if not DISCORD_TOKEN or not DISCORD_GUILD_ID:
+		raise HTTPException(status_code=500, detail="DISCORD_TOKEN or DISCORD_GUILD_ID is not configured")
+
+	try:
+		result = await reconcile_admins(DISCORD_GUILD_ID, DISCORD_TOKEN, internal_audit_context(OP_ADMIN_RECONCILE))
+		return {"ok": True, **result}
+	except Exception as e:
+		log_exception_without_message(logger, "internal_reconcile_admins", e)
+		raise HTTPException(status_code=502, detail="Failed to reconcile admin memberships")
+
+
+@router.post("/internal/role-audit-logs")
+async def internal_record_role_changes(
+	payload: BotRoleAuditRequest,
+	authorization: str | None = Header(default=None),
+) -> dict:
+	"""内部用: Bot が Discord で付け外ししたロールを監査ログに記録する（Discord ボット専用。#229）。
+
+	認証: SHARED_SECRET によるベアラートークン
+	"""
+	verify_internal_authorization(authorization)
+	audit = internal_audit_context(payload.operation)
+	if payload.request_id:
+		audit = replace(audit, request_id=payload.request_id)
+	logs = [
+		AuditLog(SYSTEM_DISCORD, TARGET_MEMBER_ROLES, change.discord_id, ACTION_UPDATE, None, diff)
+		for change in payload.changes
+		if (diff := assignment_diff(change.added, change.removed))
+	]
+	try:
+		recorded = await asyncio.to_thread(record_audit_logs_once, audit, logs)
+	except Exception as e:
+		log_exception_without_message(logger, "internal_record_role_changes", e)
+		raise HTTPException(status_code=500, detail="Failed to record role changes")
+	return {"ok": True, "recorded": recorded}
+
+
 @router.post("/pre_member/cleanup")
 async def cleanup_pre_members_endpoint(
 	authorization: str | None = Header(default=None),
@@ -110,17 +229,19 @@ async def cleanup_pre_members_endpoint(
 @router.get("/pre_member/list")
 async def get_pre_member_list(
 	search: str | None = Query(None),
+	include_joined: bool = Query(False),
 	_principal: dict = Depends(require_admin),
 ) -> dict:
 	"""Pre-member一覧を取得（admin のみ）。
 	
 	クエリパラメータ:
 	- search: discord_id で検索
-	
+	- include_joined: 今年度に本入会を終えた人も含める
+
 	Discord APIからユーザー名を取得して附属させる。
 	"""
 	try:
-		result = await asyncio.to_thread(get_pre_member_list_with_users, search)
+		result = await asyncio.to_thread(get_pre_member_list_with_users, search, include_joined)
 		
 		# Discord API から各ユーザーの username を取得（セマフォで並列化 + リトライ付き）
 		if DISCORD_TOKEN and DISCORD_GUILD_ID:
@@ -205,31 +326,79 @@ async def add_member(
 		raise HTTPException(status_code=500, detail="Failed to add member")
 
 
+_PAYMENT_ERROR_STATUS = {"not_recorded": 404, "not_recorder": 403}
+
+
+def _payment_error(error: PaymentRecordError) -> HTTPException:
+	return HTTPException(
+		status_code=_PAYMENT_ERROR_STATUS.get(error.code, 409),
+		detail={"code": error.code, "message": error.response_detail},
+	)
+
+
+def _actor_ids(principal: dict) -> set[str]:
+	"""paid_invitations.assigned_by に入りうる、操作する admin の ID"""
+	return {str(value) for value in (principal.get("discord_id"), principal.get("sub")) if value}
+
+
 @router.post("/paid_invitation/register")
 async def register_paid_invitation_endpoint(
 	payload: PaidInvitationRequest,
 	_principal: dict = Depends(require_admin),
+	audit: AuditContext = Depends(get_audit_context),
 ) -> dict:
-	"""入会費支払い済みユーザーを paid_invitations に登録（admin のみ）。"""
+	"""入会費の支払いを paid_invitations に記録する（admin のみ）。すでに記録がある人は 409"""
 	try:
-		# assigned_by を確実に取得（複数の試行方法）
-		assigned_by = (
-			_principal.get("discord_id") 
-			or _principal.get("sub") 
-			or _principal.get("user_id")
-			or "unknown"
-		)
-		
+		assigned_by = _principal.get("discord_id") or _principal.get("sub") or "unknown"
+
 		# principal（JWT のクレーム）にはメールアドレス等が含まれるため、内部 ID だけを出す
 		logger.info("register_paid_invitation: user=%s", _principal.get("sub"))
-		
+
 		result = await asyncio.to_thread(
 			register_paid_invitation,
 			payload.discord_id,
 			payload.note,
 			assigned_by,
+			audit.with_operation(OP_PAYMENT_RECORD),
 		)
 		return {"ok": True, "data": result}
+	except PaymentRecordError as e:
+		raise _payment_error(e)
 	except Exception as e:
 		log_exception_without_message(logger, "register_paid_invitation", e)
 		raise HTTPException(status_code=400, detail="Failed to register paid invitation")
+
+
+@router.post("/paid_invitation/cancel")
+async def cancel_paid_invitation_endpoint(
+	payload: CancelPaidInvitationRequest,
+	_principal: dict = Depends(require_admin),
+	audit: AuditContext = Depends(get_audit_context),
+) -> dict:
+	"""入会費の支払い記録を取り消す（記録した admin 本人のみ。#349）"""
+	try:
+		await asyncio.to_thread(
+			cancel_paid_invitation,
+			payload.discord_id,
+			payload.reason,
+			_actor_ids(_principal),
+			audit.with_operation(OP_PAYMENT_CANCEL),
+		)
+		return {"ok": True}
+	except PaymentRecordError as e:
+		raise _payment_error(e)
+	except Exception as e:
+		log_exception_without_message(logger, "cancel_paid_invitation", e)
+		raise HTTPException(status_code=500, detail="Failed to cancel paid invitation")
+
+
+@router.get("/paid_invitation/{discord_id}/history")
+async def get_paid_invitation_history_endpoint(discord_id: str, _principal: dict = Depends(require_admin)) -> dict:
+	"""入会費の支払いの記録と取り消しの履歴を取得する（admin のみ。#349）"""
+	try:
+		result = await asyncio.to_thread(get_paid_invitation_history, discord_id, _actor_ids(_principal))
+		return {"ok": True, "data": result}
+	except Exception as e:
+		log_exception_without_message(logger, "get_paid_invitation_history", e)
+		raise HTTPException(status_code=500, detail="Failed to fetch payment history")
+

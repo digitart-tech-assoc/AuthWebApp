@@ -6,48 +6,52 @@
 
 ## GET `/api/v1/members/pre_member/list`
 
-仮入会ロール（`pre_member`）を持つユーザーの一覧と、部費の支払いステータスを取得します。
+仮入会者（`user_memberships` の `pre_member`）の一覧と、入会費の支払い状態、結び付いた申請の内容を取得します。
 
 * **認可レベル**: `Admin`
 * **リクエストヘッダー**: `Authorization: Bearer <SUPABASE_JWT_TOKEN>`
+* **クエリパラメータ**（どちらも任意）:
+  * `search`: Discord ID の部分一致
+  * `include_joined`: `true` で、今年度に本入会を終えた人（`member`）も含める（#325）。年度は 4 月 1 日 0 時（日本時間）に切り替わり、`member` の行の `assigned_at` で判定する
 
 ### レスポンス (200 OK)
 ```json
 {
-  "pre_members": [
+  "ok": true,
+  "data": [
     {
       "discord_id": "123456789012345678",
-      "username": "taro_yamada",
-      "display_name": "山田太郎",
-      "avatar": "avatar_hash",
-      "assigned_at": "2026-03-25T10:00:00Z",
+      "discord_username": "sample_user",
+      "discord_display_name": "見本",
+      "assigned_at": "2026-04-10T10:00:00+00:00",
+      "joined_at": null,
+      "join_status": "not_applied",
       "is_paid": true,
-      "paid_at": "2026-03-26T14:30:00Z",
-      "note": "PayPay支払い確認済み"
-    },
-    {
-      "discord_id": "987654321098765432",
-      "username": "hanako_suzuki",
-      "display_name": "鈴木花子",
-      "avatar": null,
-      "assigned_at": "2026-03-27T08:00:00Z",
-      "is_paid": false,
-      "paid_at": null,
-      "note": null
+      "name": "見本 太郎",
+      "student_number": "1A125001",
+      "form_type": "aoyama-student"
     }
   ]
 }
 ```
 
+* `name`・`student_number`・`form_type`: 「Discord で参加」で結び付いた申請（[join.md](join.md#post-apiv1joindiscord)）の内容。結び付きがない人は `null`。複数の申請に結び付いている人は、最後に結び付けた申請を使う
+* 本入会を終えた人（`join_status` が `completed`）の `name`・`student_number` は、登録済みのプロフィール（`student_profiles`）の値を優先し、なければ申請の値を使う（#422）
+* `student_number`: 在学生向けフォーム（`aoyama-student`）の大学メールから求める。ほかの区分は、プロフィールの値がなければ `null`
+* `join_status`: `not_applied`（仮入会のまま）または `completed`（本入会を終えた）。申請だけして完了していない状態は、本入会の処理にないため設けていない
+* `assigned_at` は仮入会日、`joined_at` は本入会日。本入会で `pre_member` の行を消すため、本入会を終えた人の `assigned_at` は `null` になる
+
+氏名・学生番号は個人情報のため、ログ・エラーには出しません。
+
 ---
 
 ## POST `/api/v1/members/paid_invitation/register`
 
-管理者が入会費の支払いを確認した際、対象の Discord ID に対して支払い済みレコードを登録します。
+管理者が入会費の支払いを確認した際、対象の Discord ID に対して支払いを記録します。記録したことは、同じトランザクションで監査ログに残します（[db.md](../../db.md) の `role_audit_logs`。#349）。
 
 * **認可レベル**: `Admin`
 * **リクエストヘッダー**: `Authorization: Bearer <SUPABASE_JWT_TOKEN>`
-* **リクエストボディ**:
+* **リクエストボディ**（`note` は任意。個人情報は書かない）:
 ```json
 {
   "discord_id": "123456789012345678",
@@ -59,10 +63,86 @@
 ```json
 {
   "ok": true,
-  "discord_id": "123456789012345678",
-  "result": "registered"
+  "data": {
+    "discord_id": "123456789012345678",
+    "created": true,
+    "assigned_at": "2026-04-10T10:00:00+00:00",
+    "assigned_by": "987654321098765432"
+  }
 }
 ```
+
+### エラー
+* `409 Conflict`（`detail.code = "already_recorded"`）: すでに記録がある。取り消せる人が入れ替わらないよう、上書きしない
+
+---
+
+## POST `/api/v1/members/paid_invitation/cancel`
+
+入会費の支払い記録を取り消します（#349）。記録の行を削除し、取り消した記録と理由を監査ログに残します。
+
+* **認可レベル**: `Admin`（その支払いを記録した本人だけ）
+* **リクエストヘッダー**: `Authorization: Bearer <SUPABASE_JWT_TOKEN>`
+* **リクエストボディ**（`reason` は必須。前後の空白を除いて 1〜500 文字。個人情報は書かない）:
+```json
+{
+  "discord_id": "123456789012345678",
+  "reason": "別の人に記録したため"
+}
+```
+
+### レスポンス (200 OK)
+```json
+{ "ok": true }
+```
+
+### エラー
+`detail` は `{"code": "...", "message": "..."}` です。
+
+| ステータス | `code` | 意味 |
+|---|---|---|
+| `404` | `not_recorded` | 支払いの記録がない |
+| `403` | `not_recorder` | 記録した本人ではない |
+| `409` | `already_joined` | 本入会が済んでいる（会員種別が `member` または `obog`） |
+
+---
+
+## GET `/api/v1/members/paid_invitation/{discord_id}/history`
+
+入会費の支払いの記録と取り消しの履歴を、新しい順に取得します（#349）。
+
+* **認可レベル**: `Admin`
+* **リクエストヘッダー**: `Authorization: Bearer <SUPABASE_JWT_TOKEN>`
+
+### レスポンス (200 OK)
+```json
+{
+  "ok": true,
+  "data": {
+    "can_cancel": false,
+    "history": [
+      {
+        "occurred_at": "2026-04-10T10:05:00+00:00",
+        "action": "canceled",
+        "note": "新歓ブースにて現金受取",
+        "reason": "別の人に記録したため",
+        "actor_name": "admin_sample"
+      },
+      {
+        "occurred_at": "2026-04-10T10:00:00+00:00",
+        "action": "recorded",
+        "note": "新歓ブースにて現金受取",
+        "reason": null,
+        "actor_name": "admin_sample"
+      }
+    ]
+  }
+}
+```
+
+* `can_cancel`: 呼び出した admin が、今の記録を取り消せるか
+* `actor_name`: 操作した管理者の名前（`guild_members` の表示名、なければユーザー名）。取得できない場合は `null`
+* #349 より前の記録は含まない
 
 ---
 
@@ -157,3 +237,100 @@ Discord Bot が新規参加者を検知した際に呼び出す内部登録エ�
 
 ### エラーレスポンス
 * `400 Bad Request`: 登録に失敗した場合（`"Failed to register pre-member"`。やり直してもデッドロックした場合を含む）。何も変更しません。
+
+---
+
+## POST `/api/v1/members/internal/admin/sync`
+
+Discord Bot が admin ロールの変更、またはサーバーからの退出を検知した際に呼び出す内部エンドポイント（[discord-bot.md](../../discord-bot.md)。#252）。1 人分の `user_memberships` の `admin` の行を、Discord の状態に合わせます。
+
+* **認可レベル**: `Internal`（`SHARED_SECRET`）
+* **リクエストボディ**:
+```json
+{
+  "discord_id": "123456789012345678",
+  "left_guild": false
+}
+```
+
+* `left_guild`（省略可。既定は `false`）は、サーバーからの退出の通知であることを表します。`true` で `admin` の行がない場合は、消すものがないため、Discord API を呼ばずに `is_admin: false`、`changed: false` を返します（一度に多くの人が抜けたときに、直列化の待ちが長くならないようにするため）。行がある場合は、`false` のときと同じく Discord の状態で判定します。
+* admin かどうかは、Backend が Discord API で取り直したロールと `ADMIN_ROLE_IDS` で判定します。通知の順序が入れ替わっても、最後は Discord の状態に一致します。
+* `ADMIN_ROLE_IDS` のいずれかのロールを持っていれば行を追加し、持っていない場合やサーバーにいない場合は削除します。サーバーにいない人の行は、`ADMIN_ROLE_IDS` の設定が正しくなくても削除します（どのロールが設定されていても admin ではないため）。既存の行の `assigned_by` / `assigned_at` は変更しません。
+* 変更するのは `admin` の行だけです。ほかの会員種別の行と、ロールの割当（`role_member_assignments`）は変更しません。admin ロールの割当の表示は、次の `POST /api/v1/roles/members/sync` で更新されます。
+* 行を追加または削除したときだけ、同じトランザクションで監査ログ（`operation = 'admin_role_change'`、`target_type = 'membership'`）に記録します。
+* `POST /api/v1/roles/members/sync`、`POST /api/v1/members/internal/admin/reconcile` と、このエンドポイント同士は、Discord の取得から DB の更新までを直列化します（Backend のプロセス内のロック）。先に取得した古い状態で、後から上書きしないためです。
+
+### レスポンス (200 OK)
+```json
+{
+  "ok": true,
+  "discord_id": "123456789012345678",
+  "is_admin": false,
+  "changed": true
+}
+```
+
+`is_admin` は Discord で admin ロールを持っているか、`changed` は行を追加または削除したかを表します。
+
+### エラーレスポンス
+どの場合も行は変更しません。
+* `400 Bad Request`: `ADMIN_ROLE_IDS` が未設定、または設定したロールが Discord にない場合（サーバーにいる人だけ。`"Admin role IDs are not configured correctly"`）
+* `401 Unauthorized`: `SHARED_SECRET` がない、または誤っている場合
+* `422 Unprocessable Entity`: `discord_id` が数字でない場合
+* `502 Bad Gateway`: Discord API の取得、または DB の更新に失敗した場合（`"Failed to sync admin membership"`）
+
+---
+
+## POST `/api/v1/members/internal/admin/reconcile`
+
+全員分の `user_memberships` の `admin` の行を、Discord の状態に合わせる内部エンドポイントです（#404）。Bot の停止中の変更など、`internal/admin/sync` の通知では反映できなかったものを補うため、Discord Bot が起動時・再接続時と 1 時間ごとに呼び出します（[discord-bot.md](../../discord-bot.md)）。
+
+* **認可レベル**: `Internal`（`SHARED_SECRET`）
+* **リクエストボディ**: なし
+* Discord API でサーバーの全メンバーを取得し、`ADMIN_ROLE_IDS` のいずれかのロールを持つ人の行を追加し、持たない人とサーバーにいない人の行を削除します。既存の行の `assigned_by` / `assigned_at` は変更しません。
+* `ADMIN_ROLE_IDS` が未設定、または設定したロールが Discord にない場合は、サーバーにいる人の行を変更せず、サーバーにいない人の行だけを削除します。`admin_roles_valid` が `false` になります。
+* 変更するのは `admin` の行だけです。追加または削除した行ごとに、同じトランザクションで監査ログ（`operation = 'admin_reconcile'`、`target_type = 'membership'`）に記録します。
+* `internal/admin/sync`、`POST /api/v1/roles/members/sync` と直列化します。
+
+### レスポンス (200 OK)
+```json
+{
+  "ok": true,
+  "admin_roles_valid": true,
+  "added": 0,
+  "removed": 1
+}
+```
+
+`added` / `removed` は、追加・削除した `admin` の行の数です。
+
+### エラーレスポンス
+どの場合も行は変更しません。
+* `401 Unauthorized`: `SHARED_SECRET` がない、または誤っている場合
+* `502 Bad Gateway`: Discord API の取得（メンバーが 0 件の場合を含む）、または DB の更新に失敗した場合（`"Failed to reconcile admin memberships"`）
+
+---
+
+## POST `/api/v1/members/internal/role-audit-logs`
+
+Discord Bot が Discord で付け外ししたロールを、監査ログ（`role_audit_logs`）に記録する内部エンドポイント（#229）。
+
+* **認可レベル**: `Internal`（`SHARED_SECRET`）
+* **リクエストボディ**:
+```json
+{
+  "operation": "bot_reconcile",
+  "request_id": "00000000-0000-4000-8000-000000000001",
+  "changes": [{ "discord_id": "123456789012345678", "added": ["1111"], "removed": [] }]
+}
+```
+
+* `operation` は `bot_member_join`（サーバー参加時の付与）か `bot_reconcile` です。
+* `request_id` は、push から起動された reconcile では push と同じ値、それ以外では Bot が作った UUID を送ります。省略すると新しい値で記録します。
+* 同じ `request_id`・`operation` の記録がすでにあれば、何も書かずに `recorded: 0` を返します。Bot は通信エラーと 5xx のときに同じ内容を送り直すため、記録した後に応答だけが失われても二重になりません。
+* 1 人につき 1 行を `system = 'discord'`、`target_type = 'member_roles'` で記録します。付け外しのない人は記録しません。
+
+### レスポンス (200 OK)
+```json
+{ "ok": true, "recorded": 1 }
+```

@@ -54,14 +54,15 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
 | `ADMIN_ROLE_IDS` | ○ | admin ロールの Discord ロール ID（カンマ区切りで複数指定可）。会員種別はロール名ではなく ID で判定する |
 | `MEMBER_ROLE_IDS` | ○ | member ロールの Discord ロール ID（カンマ区切りで複数指定可） |
 | `PRE_MEMBER_ROLE_ID` | ○ | pre-member ロールの Discord ロール ID |
-| `OBOG_ROLE_IDS` | - | OBOG ロールの Discord ロール ID（カンマ区切りで複数指定可）。未設定の場合、`/members/sync` で obog の差分を計算しない |
-| `SUB_USER_ROLE_IDS` | - | sub垢 ロールの Discord ロール ID（カンマ区切りで複数指定可）。未設定の場合、`/members/sync` で sub_user の差分を計算しない |
+| `OBOG_ROLE_IDS` | - | OBOG ロールの Discord ロール ID（カンマ区切りで複数指定可）。未設定の場合、`/members/sync` で obog の差分を計算せず、退会した人のサブアカウントも自動で外さない（[manifest.md](./api/v1/manifest.md)） |
+| `SUB_USER_ROLE_IDS` | - | sub垢 ロールの Discord ロール ID（カンマ区切りで複数指定可）。未設定の場合、`/members/sync` で sub_user の差分を計算せず、退会した人のサブアカウントも自動で外さない（[manifest.md](./api/v1/manifest.md)） |
 | `BOT_INTERNAL_URL` | - | Discord Bot サーバーの内部 URL（`http://host:8000` でも、`/internal/sync` までを含む URL でもよい。デフォルト: `http://discord-bot:8000`）。旧名の `DISCORD_BOT_URL` は、`BOT_INTERNAL_URL` が未設定のときだけ読む |
 | `BREVO_API_KEY` | ○ | Brevo メール送信 API キー |
 | `BREVO_SENDER_EMAIL` | ○ | 送信元メールアドレス |
 | `BREVO_SENDER_NAME` | ○ | 送信元表示名 |
-| `CONTACT_CHANNEL_ID` | - | お問い合わせ通知先 Discord チャンネル ID |
-| `ROLE_NOTIFY_CHANNEL_ID` | - | 新規ロールの作成を知らせる Discord チャンネル ID。未設定の場合は通知しない（[api/v1/roles.md](./api/v1/roles.md#新規ロールの作成の通知)） |
+| `DISCORD_ANNOUNCEMENT_CHANNEL_ID` | - | 全体へのお知らせを投稿する Discord チャンネル ID。進級・卒業の確認のお知らせと回答ボタンに使う。お知らせに載せる届け出ページの URL には、`FRONTEND_ORIGIN` の先頭の値を使う。未設定の場合は確認を始められない（[api/v1/year-end.md](./api/v1/year-end.md)） |
+| `DISCORD_SYSTEM_MEMBER_CHANNEL_ID` | - | member が見られる、システムのメッセージを投稿する Discord チャンネル ID。新規ロールの作成を知らせる。未設定の場合は通知しない（[api/v1/roles.md](./api/v1/roles.md#新規ロールの作成の通知)） |
+| `DISCORD_SYSTEM_ADMIN_CHANNEL_ID` | ○ | admin だけが見られる、システムのメッセージを投稿する Discord チャンネル ID。お問い合わせ（個人情報を含む）と、退学・転出の届け出を知らせる。未設定の場合、お問い合わせの送信は 500 になり、届け出は警告ログだけを残す |
 | `FASTAPI_ENV` | - | 稼働環境（`production`, `development`, `local` 等）。`production` では `ADMIN_ROLE_IDS` / `MEMBER_ROLE_IDS` / `PRE_MEMBER_ROLE_ID` が未設定だと起動しない（それ以外の環境では警告のみ） |
 
 ---
@@ -103,6 +104,42 @@ docker stop migration-test
 ```
 
 ## 5. 保守用スクリプト
+
+### 学年の一括設定（`app.scripts.set_student_grades`、#350）
+
+学年（`student_profiles.grade`）が空欄の人に、学生番号から計算した学年を設定します。学年の列を追加したあとに、Backend のコンテナ内で 1 回だけ実行します（本人が後から空欄にした行も対象になるため）。学年が入っている行は変えません。
+
+```bash
+python -m app.scripts.set_student_grades           # 件数の確認だけ（dry-run。何も書き込まない）
+python -m app.scripts.set_student_grades --apply   # 反映する
+```
+
+出力は件数だけです。`not_calculable` は、学生番号から計算できず空欄のまま残る人数です。
+
+### 学部学科・学年のロールの一括反映（`app.scripts.sync_profile_roles`、#351・#352）
+
+member / obog の人（sub垢 を除く）のロールの割当（`role_member_assignments`）を、学生プロフィールの学部学科と学年に合わせます。対応表（`backend/app/core/profile_roles.py` の `DEPARTMENT_ROLE_NAMES` と `GRADE_ROLE_NAMES`）にあるロールだけを変えます。学年が空欄の人の学年ロールは変えず、OB/OG（obog の行があり member の行がない人）の学年ロールは外します。手作業で付けたロールとの差分は、dry-run で確認できます。
+
+対応表には、学部学科名や学年と、管理画面のロール名を書きます。ロール ID は「学部学科」「学年」カテゴリのロールから名前で引くため、環境ごとの設定は要りません。
+
+```bash
+python -m app.scripts.sync_profile_roles             # 件数の確認だけ（dry-run）
+python -m app.scripts.sync_profile_roles --details   # 人ごとの差分（Discord ID とロール ID）も表示する
+python -m app.scripts.sync_profile_roles --apply     # 反映する（監査ログに operation = 'profile_role_backfill' で記録する）
+```
+
+1. 管理画面の「Discord同期」を実行し、手作業で付けたロールを DB に取り込む。
+2. `--details` で差分を確認する。
+3. `--apply` で反映する。変わるのは DB だけなので、管理画面から push して Discord にも反映する。
+
+出力の `unresolved_role_names` は、「学部学科」「学年」カテゴリにないか、同じ名前のロールが複数あるロール名です。これらのロールは変えません。これらを付けるはずの人では、同じ種類（学部学科または学年）のほかのロールも変えません。`skipped_members` は、そのために学部学科のロールを変えなかった人数です（学年の人数は含みません）。管理画面のロール名か対応表を直してから、もう一度実行してください。
+
+学部のロールを学科ごとに分けるときは、次の順に行います。
+
+1. 管理画面の「学部学科」カテゴリに学科のロールを作り、push して Discord にも作成する（push の前に対応表をデプロイすると、次の push まで Discord のロールは変わらない）。
+2. 対応表に「学部 学科」の行を足してデプロイする。学科の行が優先されるため、一部の学科だけを先に分けることもできる。「学部」の行はまだ消さない。
+3. 上の手順で一括反映する。
+4. 「学部」の行が不要になったら、対応表から消す（一括反映の前に消すと、古い学部のロールが外れずに残る）。
 
 ### 会員種別とロールの割当の整理（`app.scripts.fix_membership_assignments`、#251）
 `user_memberships`（会員種別）と `role_member_assignments`（ロールの割当）の既存データの食い違いを整理します。内容は `app/db/membership_backfill.py` を参照してください。

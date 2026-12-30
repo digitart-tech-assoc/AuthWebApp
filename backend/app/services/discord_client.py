@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import re
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -610,6 +611,23 @@ async def fetch_bot_guild_member(
 		return await fetch_guild_member(guild_id, bot_id, token, client=client)
 
 
+async def add_guild_member(
+	guild_id: str,
+	user_id: str,
+	access_token: str,
+	token: str,
+	client: httpx.AsyncClient | None = None,
+) -> None:
+	"""本人が guilds.join を認可したアクセストークンで、サーバーに追加する（参加済みなら何も変わらない）。
+
+	access_token が user_id の人のものでなければ、Discord が拒否する。
+	"""
+	url = f"{DISCORD_API_BASE}/guilds/{guild_id}/members/{user_id}"
+	async with _client_scope(client, DISCORD_API_TIMEOUT) as client:
+		response = await _request(client, "PUT", url, headers=_headers(token), json={"access_token": access_token})
+	response.raise_for_status()
+
+
 async def create_channel_invite(
 	channel_id: str,
 	token: str,
@@ -645,6 +663,20 @@ async def create_channel_invite(
 		return response.json()
 
 
+async def create_single_use_invite_url(token: str) -> str | None:
+	"""DISCORD_INVITE_CHANNEL_ID のチャンネルへの、1 回限り・1 週間有効の招待 URL を作る。未設定・失敗なら None を返す。"""
+	channel_id = os.getenv("DISCORD_INVITE_CHANNEL_ID")
+	if not channel_id:
+		return None
+	try:
+		invite = await create_channel_invite(channel_id, token, max_uses=1, max_age_seconds=7 * 24 * 60 * 60)
+	except Exception as exc:
+		logger.warning("Failed to create Discord channel invite: %s", exc, exc_info=True)
+		return None
+	code = invite.get("code") or invite.get("id")
+	return f"https://discord.gg/{code}" if code else None
+
+
 async def send_message_to_channel(
 	channel_id: str,
 	token: str,
@@ -654,6 +686,8 @@ async def send_message_to_channel(
 	*,
 	silent: bool = False,
 	mention_role_ids: list[str] | None = None,
+	components: list[dict] | None = None,
+	nonce: str | None = None,
 ) -> dict:
 	"""チャンネルにメッセージを送信する
 
@@ -665,6 +699,8 @@ async def send_message_to_channel(
 		client: 使い回す httpx.AsyncClient（省略時はこの呼び出しの間だけ生成する）
 		silent: True なら @silent と同じ扱いで送信する（プッシュ・デスクトップ通知を出さない）
 		mention_role_ids: 指定すると、本文のメンションのうち、これらのロールだけを有効にする
+		components: ボタンなど（Discord の Message Components 形式）
+		nonce: 25 文字以内。同じ値で短時間に送り直しても、Discord は新しく投稿しない（enforce_nonce）
 
 	Returns:
 		送信されたメッセージのペイロード
@@ -684,6 +720,11 @@ async def send_message_to_channel(
 		payload["flags"] = MESSAGE_FLAG_SUPPRESS_NOTIFICATIONS
 	if mention_role_ids is not None:
 		payload["allowed_mentions"] = {"parse": [], "roles": mention_role_ids}
+	if components:
+		payload["components"] = components
+	if nonce is not None:
+		payload["nonce"] = nonce
+		payload["enforce_nonce"] = True
 
 	async with _client_scope(client, DISCORD_API_TIMEOUT) as client:
 		response = await _request(client, "POST", url, headers=_headers(token), json=payload)
