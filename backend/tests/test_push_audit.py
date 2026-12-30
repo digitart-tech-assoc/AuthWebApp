@@ -287,6 +287,7 @@ def test_push_endpoint_passes_same_audit_context_to_each_step(monkeypatch):
 			patch.object(roles_api, "fetch_manifest", return_value={"roles": []}), \
 			patch.object(roles_api, "fetch_guild_roles", new_callable=AsyncMock, return_value=[]), \
 			patch.object(roles_api, "_refresh_locked_roles", refresh), \
+			patch.object(roles_api, "_save_push_baselines", new_callable=AsyncMock), \
 			patch.object(roles_api, "_sync_role_definitions", sync), \
 			patch.object(roles_api, "_reorder_roles", reorder), \
 			patch.object(roles_api, "_apply_role_assignment_diffs", assign), \
