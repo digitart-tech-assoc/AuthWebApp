@@ -115,12 +115,12 @@ export default function RoleDiffModal({ diffData, onClose, onConfirm }: Props) {
             )}
 
             {diffData.orderChanged.length > 0 && (
-              <DiffSection Icon={ArrowDownUp} title={`表示する順番を変更（${diffData.orderChanged.length}件）`}>
+              <DiffSection Icon={ArrowDownUp} title={`Discord での順番を変更（${diffData.orderChanged.length}件）`}>
                 {diffData.orderChanged.map((item) => (
                   <li key={item.roleId}>
                     <strong>{item.roleName}</strong>
                     <div className={detailClass}>
-                      位置: {item.oldPosition} → {item.newPosition}
+                      上から {item.oldRank} 番目 → {item.newRank} 番目
                     </div>
                   </li>
                 ))}
