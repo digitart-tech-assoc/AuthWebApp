@@ -281,10 +281,12 @@ def test_push_endpoint_passes_same_audit_context_to_each_step(monkeypatch):
 	sync = AsyncMock(return_value=(0, 0, 0, 0, set(), set(), [], {}, {}))
 	reorder = AsyncMock(return_value=(0, []))
 	assign = AsyncMock(return_value=(0, 0, 0, []))
+	refresh = AsyncMock()
 	try:
 		with patch.object(roles_api, "_get_token", return_value="token"), \
 			patch.object(roles_api, "fetch_manifest", return_value={"roles": []}), \
 			patch.object(roles_api, "fetch_guild_roles", new_callable=AsyncMock, return_value=[]), \
+			patch.object(roles_api, "_refresh_locked_roles", refresh), \
 			patch.object(roles_api, "_sync_role_definitions", sync), \
 			patch.object(roles_api, "_reorder_roles", reorder), \
 			patch.object(roles_api, "_apply_role_assignment_diffs", assign), \
@@ -295,6 +297,7 @@ def test_push_endpoint_passes_same_audit_context_to_each_step(monkeypatch):
 
 	assert res.status_code == 200
 	expected = AuditContext("fixed-req", "sub-1", "111", "push")
+	assert refresh.await_args.args[-1] == expected
 	assert sync.await_args.args[-1] == expected
-	assert reorder.await_args.args[-1] == expected
+	assert reorder.await_args.args[4] == expected
 	assert assign.await_args.args[-1] == expected
