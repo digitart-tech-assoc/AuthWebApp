@@ -97,6 +97,18 @@ def test_role_missing_in_discord_is_not_changed(db):
 	assert _state(db)["admin"] == (True, 6)
 
 
+def test_deadlock_is_retried_once(db):
+	db.deadlock_on = "UPDATE role_manifests SET is_locked"
+	db.deadlocks = 1
+
+	manifest_repository.update_locked_roles({"admin": 7, "bot": 8, "a": 2, "b": 1}, 7, AUDIT)
+
+	assert db.rollbacks == 1
+	assert _state(db) == {"admin": (True, 7), "bot": (True, 8), "a": (False, 4), "b": (False, 3)}
+	# 1 回目の監査ログはロールバックされ、二重に残らない
+	assert sorted(log["target_id"] for log in db.audit_logs) == ["admin", "bot"]
+
+
 def test_saving_role_does_not_change_is_locked(db):
 	row = {**db.roles["admin"], "is_locked": False, "name": "changed"}
 	manifest_repository.patch_manifest_db([], [], [row], [], {}, AUDIT)
