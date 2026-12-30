@@ -101,7 +101,7 @@ DB のマニフェスト（`role_manifests`）を Desired State として読み�
 
 ## GET `/api/v1/roles/push/preview`
 
-push すると失われる、Discord で直接行われたロールの変更を返します（#323）。DB も Discord も変更しません。管理画面が、保存前の確認ダイアログに表示するために使います。push は、この API の結果に関わらず実行できます。
+push すると失われる、Discord で直接行われたロールの変更を返します（#323）。DB も Discord も変更しません。ロール管理の保存前と、進級・卒業の反映前（`/members/year-end`）の確認ダイアログに表示するために使います。push は、この API の結果に関わらず実行できます。
 
 * **認可レベル**: `Admin`
 
