@@ -38,6 +38,7 @@ OP_MEMBERS_SYNC = "members_sync"
 OP_ADMIN_ROLE_CHANGE = "admin_role_change"
 OP_ADMIN_RECONCILE = "admin_reconcile"
 OP_MEMBERSHIP_BACKFILL = "membership_backfill"
+OP_SUB_ACCOUNT_REGISTER = "sub_account_register"
 OP_PROFILE_ROLE_BACKFILL = "profile_role_backfill"
 # Discord Bot が行ったロールの付け外し（#229）
 OP_BOT_MEMBER_JOIN = "bot_member_join"
