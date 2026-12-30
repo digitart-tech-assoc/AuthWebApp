@@ -15,6 +15,7 @@ export type Role = {
   hoist: boolean;
   mentionable: boolean;
   permissions: number;
+  /** カテゴリ内の順序（大きいほど上）。全体の並び順は sortRoles（roleOrder.ts）で導く（#327） */
   position: number;
   color: string;
   category_id: string | null;
@@ -25,7 +26,7 @@ export type Role = {
   bot_manageable: boolean;
   /** Bot が並び替えられるロールか。Bot より下の連携サービス用のロールは、編集できなくても true（GET でだけ返る） */
   bot_movable: boolean;
-  /** Discord で Bot の最上位ロール以上の位置にあるロールか。新規ロールは、これらより下に入れる（GET でだけ返る） */
+  /** Bot の最上位ロール以上のロールか。並び順の最上部に固定する（GET /api/v1/manifest でだけ返る。保存では使わない。#327） */
   is_locked: boolean;
 };
 
@@ -64,7 +65,7 @@ export type RoleDiffData = {
   roleAdded: { role: Role; memberCount: number }[];
   memberAssigned: { roleId: string; roleName: string; added: string[]; removed: string[]; changesMembership: boolean }[];
   permissionEdited: { roleId: string; roleName: string; oldPermissions: string; newPermissions: string }[];
-  orderChanged: { roleId: string; roleName: string; oldPosition: number; newPosition: number }[];
+  orderChanged: { roleId: string; roleName: string; oldRank: number; newRank: number }[];
   roleDeleted: Role[];
   categoriesAdded: Category[];
   categoriesDeleted: Category[];
