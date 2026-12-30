@@ -1,6 +1,6 @@
 "use client"
 
-// 役割: 支払済みの人の詳細と履歴。記録した管理者は、理由を入力して記録を取り消せる
+// 役割: 支払済みの人と本入会を終えた人の詳細と履歴。記録した管理者は、理由を入力して記録を取り消せる
 
 import { useState } from "react"
 import { CircleAlert, CircleCheck } from "lucide-react"

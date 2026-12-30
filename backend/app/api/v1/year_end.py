@@ -13,6 +13,7 @@ from pydantic import BaseModel, model_validator
 from app.core.auth import require_admin, require_member
 from app.core.errors import log_exception_without_message
 from app.core.exceptions import YearEndError
+from app.core.grade import academic_year
 from app.core.year_end import is_valid_closing_date, review_year, startable_year
 from app.core.shared_secret import verify_internal_authorization
 from app.db import year_end_repository
@@ -134,6 +135,16 @@ async def save_button_answer(
 	return {"ok": True}
 
 
+@router.get("/pending-leaves")
+async def get_pending_leaves(_principal: dict = Depends(require_admin)) -> dict:
+	"""退学・転出を届け出て、まだ会員のままの人の数を、年度ごとに取得する（admin のみ）"""
+	try:
+		return {"years": await asyncio.to_thread(year_end_repository.count_pending_leaves)}
+	except Exception as e:
+		log_exception_without_message(logger, "get_pending_leaves", e)
+		raise HTTPException(status_code=500, detail="Failed to fetch pending leaves")
+
+
 def _own_discord_id(principal: dict) -> str:
 	discord_id = principal.get("discord_id")
 	if not discord_id:
@@ -146,7 +157,7 @@ async def get_own_year_end(principal: dict = Depends(require_member)) -> dict:
 	"""本人の回答と、受付の状況を取得する（会員向け）"""
 	discord_id = _own_discord_id(principal)
 	try:
-		return await asyncio.to_thread(year_end_repository.get_own_answer, review_year(), discord_id)
+		return await asyncio.to_thread(year_end_repository.get_own_answer, review_year(), academic_year(), discord_id)
 	except Exception as e:
 		log_exception_without_message(logger, "get_own_year_end", e)
 		raise HTTPException(status_code=500, detail="Failed to fetch the answer")
@@ -154,15 +165,25 @@ async def get_own_year_end(principal: dict = Depends(require_member)) -> dict:
 
 @router.put("/me")
 async def put_own_year_end(payload: OwnAnswerRequest, principal: dict = Depends(require_member)) -> dict:
-	"""本人の届け出（留年・休学、退学・転出）を保存する。answer が null なら取り消す（会員向け）"""
+	"""本人の届け出（留年・休学、退学・転出）を保存する。answer が null なら取り消す（会員向け）
+
+	退学・転出は、受付期間の外でも出せる。
+	"""
 	discord_id = _own_discord_id(principal)
 	try:
-		await asyncio.to_thread(
-			year_end_repository.save_own_answer, review_year(), discord_id, payload.answer, payload.after_leaving,
+		is_new_leave = await asyncio.to_thread(
+			year_end_repository.save_own_answer,
+			review_year(),
+			academic_year(),
+			discord_id,
+			payload.answer,
+			payload.after_leaving,
 		)
 	except YearEndError as e:
 		raise _http_error(e)
 	except Exception as e:
 		log_exception_without_message(logger, "put_own_year_end", e)
 		raise HTTPException(status_code=500, detail="Failed to save the answer")
+	if is_new_leave:
+		await year_end_posts.notify_leave()
 	return {"ok": True}

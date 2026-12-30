@@ -491,10 +491,15 @@ CREATE TABLE year_end_responses (
   answer        TEXT CHECK (answer IN ('graduate', 'graduate_school', 'stay', 'leave', 'other')),
   after_leaving TEXT CHECK (after_leaving IN ('obog', 'withdraw')),
   answered_at   TIMESTAMPTZ,
+  answer_before_leave      TEXT       -- 締め切り後の退学・転出の届け出で上書きした、元の回答（なければ NULL）
+    CHECK (answer_before_leave IN ('graduate', 'graduate_school', 'stay', 'other')),
+  answered_at_before_leave TIMESTAMPTZ,  -- 元の回答の answered_at
   PRIMARY KEY (fiscal_year, discord_id),
   CONSTRAINT year_end_responses_leaving_check
     CHECK ((after_leaving IS NOT NULL) = (answer IS NOT DISTINCT FROM 'leave')),
-  CONSTRAINT year_end_responses_answered_check CHECK ((answer IS NULL) = (answered_at IS NULL))
+  CONSTRAINT year_end_responses_answered_check CHECK ((answer IS NULL) = (answered_at IS NULL)),
+  CONSTRAINT year_end_responses_before_leave_check
+    CHECK ((answer_before_leave IS NULL) = (answered_at_before_leave IS NULL))
 );
 ```
 
