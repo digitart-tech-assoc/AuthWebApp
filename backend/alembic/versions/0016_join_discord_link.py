@@ -1,7 +1,7 @@
 """link join_requests to a Discord account
 
-Revision ID: 0015_join_discord_link
-Revises: 0014_role_push_baselines
+Revision ID: 0016_join_discord_link
+Revises: 0015_year_end
 Create Date: 2026-12-25
 
 仮入会の申請に、「Discord で参加」で認可した Discord アカウントを結び付ける（#347）。
@@ -12,8 +12,8 @@ from __future__ import annotations
 from alembic import op
 
 
-revision = "0015_join_discord_link"
-down_revision = "0014_role_push_baselines"
+revision = "0016_join_discord_link"
+down_revision = "0015_year_end"
 branch_labels = None
 depends_on = None
 
