@@ -107,7 +107,7 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
 
 ```bash
 docker run -d --rm --name migration-test -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:15-alpine
-MIGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres pytest tests/test_schema_from_alembic.py tests/test_people.py
+MIGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres pytest tests/test_schema_from_alembic.py tests/test_people.py tests/test_purge_withdrawn.py
 docker stop migration-test
 ```
 
@@ -143,6 +143,47 @@ python -m app.scripts.sync_people --apply   # 反映する
 - 出力は件数だけです。何度実行しても、人・アカウント・支払いは重複しません。新しいコードで取り消した支払いも、復活しません。
 - 適用からデプロイまでの間に退会・失効した人の `people.withdrawn_at` は、補正できません（今のテーブルに、失った会員種別が残らないため）。
 - `payments` に切り替えた後は `paid_invitations` に書きません。切り替える前のバージョンに戻すと、その後の記録と取り消しは反映されていないように見えます。マイグレーションを取り消す（downgrade）と、その分の記録は失われます。
+
+### 退会した人の情報の削除（`app.scripts.purge_withdrawn`、#428）
+
+退会した人と、仮会員の期限が切れた人の情報を、[プライバシーポリシー](pages/privacy/index.md)の期限に合わせて消します。自動では動かないため、**退会・失効から 14 日たった後、30 日になる前に、サーバーを操作できる担当者が実行してください。**
+
+> **消した情報は元に戻せません。** Supabase の Free プランの公式ページには、日次バックアップの記載がありません。必ず先に引数なしで件数を確認してください。
+
+```bash
+python -m app.scripts.purge_withdrawn                                  # 件数の確認だけ（dry-run。何も消さない）
+python -m app.scripts.purge_withdrawn --apply --summary-saved          # 消す
+python -m app.scripts.purge_withdrawn --discord-id <Discord ID>        # 本人から削除の申し出があった人の件数の確認
+python -m app.scripts.purge_withdrawn --discord-id <Discord ID> --apply --summary-saved   # その人を消す
+```
+
+1. 管理画面の「Discord から同期」を実行する（サーバーを抜けたことを反映するため）。
+2. 引数なしで実行し、件数を確認する。
+3. `rows` に `join_requests` があれば、[匿名の集計](analytics/retention.md)を保存する。`--summary-saved` は、保存したことを示すためのもので、付けないと申請を消せない。
+4. `--apply` を付けて実行する。
+5. `still_in_server` に Discord ID が出たら、その人をサーバーから外し、手順 1 からやり直す。
+
+| 時期 | 消すもの |
+| :--- | :--- |
+| 退会・失効から 14 日後 | プロフィール、仮入会の申請、アンケート、メールの確認の記録、3 月の確認の回答、サブアカウントの招待、支払いのメモと取り消しの理由、ログイン用のアカウント（`users` と Supabase の `auth.users`）、Discord の名前とロールの割当 |
+| サーバーを抜けて 14 日後（どの人にも結び付いていないアカウント） | 上と同じものと、Discord ID。退会で本アカウントとの対応が消えたサブアカウントが当たる |
+| 退会・失効した年度の 4 年後の年度末の後 | Discord ID。支払いの記録（`payments`）は、誰のものか分からない形で残る |
+| 本人から削除の申し出があったとき（`--discord-id`） | 上のすべて。期限を待たない |
+
+**消さない人・情報**
+
+- 会員種別（admin を含む）が残っている人。`has_membership` に Discord ID を表示します。
+- サーバーにいる人の名前・割当・Discord ID。次の同期で戻るため、登録情報だけを消します。
+- 退会した後に出し直した申請。
+- Discord ID とも、確認済みのメールとも結び付かない申請と、本人を特定できないアンケート（学生番号もプロフィールとの対応もないもの）。
+- 監査ログ（`role_audit_logs`）。保存期間が別（1 年）のため残します。支払いのメモと取り消しの理由の写しも、ここには残ります。
+
+**出力の読み方**
+
+- 出力は件数と Discord ID だけです。`waiting` は、退会・失効から 14 日たっていない人数です。その間に会員種別を戻せば、対象から外れます。
+- 1 人ずつ確定します。`errors` があるときは終了コードが 1 になり、失敗した人の情報は元のまま残ります。もう一度実行してください。
+- `sync_people` との食い違いがあると、何もせずに終わります。先に `sync_people --apply` を実行してください。
+- ログインしたままの人は、アカウントを消しても、発行済みのトークンの期限が切れるまでアクセスできます。その間に `users` の行が作り直されることがありますが、次に実行したときに消えます。
 
 ### 学年の一括設定（`app.scripts.set_student_grades`、#350）
 

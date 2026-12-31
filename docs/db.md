@@ -305,6 +305,7 @@ CREATE UNIQUE INDEX uq_payments_active ON payments (person_id) WHERE voided_at I
 - **サブアカウント:** 支払いは持ち主のものとして扱います。サブアカウントの Discord ID で調べても、持ち主の支払いが見つかります。取り消した支払いだけがある人をサブアカウントにすると、その記録は持ち主に移ります。
 - **取り消し:** 取り消せるのは、記録した admin 本人だけです。本入会が済んだ人の記録は取り消せません。
 - 記録と取り消しは、同じトランザクションで `role_audit_logs` にも残します（#349）。
+- **退会した後:** 退会・失効した年度の 4 年後の年度末までは、誰の支払いかが分かる形で残します（メモと取り消しの理由は、退会の 14 日後以降に消します）。その後は `discord_accounts` の行を消し、誰のものか分からない行だけを残します（#428）。
 
 ### `paid_invitations`
 `payments` に移す前の、支払いの記録のテーブル。**今は読み書きしません**（#365。#370 で削除します）。マイグレーションからデプロイまでの間に古いコードが書いた記録は、`python -m app.scripts.sync_people --apply` で `payments` に取り込みます（[backend.md](backend.md) の「保守用スクリプト」）。
@@ -371,6 +372,7 @@ CREATE UNIQUE INDEX uq_discord_accounts_active_main ON discord_accounts (person_
 - **サブアカウント:** `user_memberships.owner_discord_id` の人に結び付け、`account_type` を `sub` にします。参加したときに作られた人は、アカウントがなくなるため消します。サブアカウントでなくなると `main` に戻し、`person_id` を `NULL` にします（申請などの記録がある人には、新しい人を作ります）。持ち主が会員のままなら、退会にはしません。持ち主の分からない既存の `sub_user` は、`main` のまま `person_id` を `NULL` にします。
 - **`former`:** アカウントの統合（#429）で使う、前に使っていたアカウントです。今は、この値を入れる処理はありません。
 - **退会と退出の違い:** 会員種別を失うと `people.withdrawn_at` に、サーバーを抜けると `discord_accounts.left_at` に日時が入ります。サーバーを抜けただけでは退会にしません。
+- **退会した後の削除:** `python -m app.scripts.purge_withdrawn` で、`withdrawn_at` から 14 日たった人の登録情報を消します（#428。[backend.md](backend.md) の「保守用スクリプト」）。この 2 つのテーブルでは名前とアイコンを空にし、保存期限を過ぎたら `discord_accounts` の行も消します。`people` の行は残します。
 - **`joined_at` と `left_at` の更新:** 参加はすぐに、退出は次の「Discord から同期」で反映します。移行のときは仮の日時が入り、最初の同期で、参加中の人の `joined_at` が Discord の参加日時に変わります。
 
 今のテーブルとの食い違いは、`python -m app.scripts.sync_people` で確認・補正できます（[backend.md](backend.md) の「保守用スクリプト」）。
