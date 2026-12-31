@@ -69,7 +69,7 @@ CREATE TABLE role_push_baselines (
 
 ### `role_audit_logs`
 ロール定義・割り当ての変更履歴（監査ログ）。DB への変更と、Backend が Discord に加えた変更の両方を記録します（Alembic `0007_add_role_audit_logs`）。
-保存するのは ID（Supabase UUID / Discord ID）とロール定義、進級・卒業の一括反映で変えた学年、入会費の支払い記録のメモと取り消しの理由（#349）で、メンバーの名前などの個人情報は保存しません（メモと理由は自由記述のため、入力欄に個人情報を書かないよう注意書きを出しています）。支払いの履歴だけは `/members` で確認できます。ほかは閲覧用の API・画面がないため、Supabase の SQL エディタで確認します。
+保存するのは ID（Supabase UUID / Discord ID）とロール定義、進級・卒業の一括反映で変えた学年、入会費の支払い記録のメモと取り消しの理由（#349）で、メンバーの名前などの個人情報は保存しません（メモと理由は自由記述のため、入力欄に個人情報を書かないよう注意書きを出しています）。監査ログには閲覧用の API・画面がないため、Supabase の SQL エディタで確認します。
 
 ```sql
 CREATE TABLE role_audit_logs (
@@ -140,7 +140,7 @@ CREATE INDEX idx_role_audit_logs_occurred_at ON role_audit_logs (occurred_at DES
   - 対象は「順序を保ったまま残せる最大のロールの集まり（最長増加部分列）に含まれないロール」です。最長増加部分列が複数ある場合はそのうち1つを使うため、**どのロールが記録されるかは一意ではありません**（件数は push のレスポンスの `reordered` と一致します）。
 - **割り当て（`role_assignment` / `member_roles`）:** 実際に追加・削除されたものだけを `after = {"added": [...], "removed": [...]}` で記録します（`before` は NULL）。
 - **会員種別（`membership`）:** 実際に追加・削除された種別（`member` / `sub_user` / `obog` / `pre_member` / `admin`）だけを `after = {"added": [...], "removed": [...]}` で記録します（`before` は NULL。本アカウントとの対応がある `sub_user` の行を削除したときだけ `{"owner_discord_id": "<Discord ID>"}`。#343）。`sub_user` の行を持ち主つきで追加したときは、`after` に `owner_discord_id` も入れます（#345・#364）。`admin` を記録するのは `admin_role_change` と `admin_reconcile` だけで、`members_sync` による admin の追加・削除は記録しません。
-- **入会費の支払い（`paid_invitation`）:** 記録（`create`）は `after = {"note": <メモ>}`。取り消し（`delete`）は、`before` に取り消した記録（`note`, `assigned_by`, `assigned_at`）、`after` に `{"reason": <理由>}` を入れます（削除でも `after` を使います）。#349 より前の記録はありません。
+- **入会費の支払い（`paid_invitation`）:** 記録（`create`）は `after = {"note": <メモ>}`。取り消し（`delete`）は、`before` に取り消した記録（`payment_id`, `note`, `assigned_by`, `assigned_at`。`payment_id` は #365 から）、`after` に `{"reason": <理由>}` を入れます（削除でも `after` を使います）。#349 より前の記録はありません。
 
 #### `color` の表記
 `color` は正規化していないため、大文字・小文字の表記が混ざります。
@@ -281,8 +281,33 @@ SELECT
 FROM users u;
 ```
 
+### `payments`
+入会費（部費）の支払いの記録（#365）。`people` の人ごとに持ち、取り消しても行を残します。
+
+```sql
+CREATE TABLE payments (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  person_id UUID NOT NULL REFERENCES people(id) ON DELETE RESTRICT,
+  note TEXT,
+  recorded_by TEXT, -- 記録した admin の Discord ID。ない場合は Supabase のユーザー ID
+  recorded_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  voided_by TEXT,   -- 取り消した admin の ID（recorded_by と同じ）
+  voided_at TIMESTAMPTZ,
+  void_reason TEXT,
+  CONSTRAINT payments_void_check CHECK (voided_at IS NOT NULL OR (voided_by IS NULL AND void_reason IS NULL))
+);
+CREATE INDEX idx_payments_person_id ON payments (person_id);
+-- 取り消していない支払いは、1 人 1 件まで
+CREATE UNIQUE INDEX uq_payments_active ON payments (person_id) WHERE voided_at IS NULL;
+```
+
+- **支払い済みの判定:** 取り消していない行（`voided_at` が `NULL`）がある人を、支払い済みとします。入会費は入会時の 1 回だけのため、年度は持ちません。
+- **サブアカウント:** 支払いは持ち主のものとして扱います。サブアカウントの Discord ID で調べても、持ち主の支払いが見つかります。取り消した支払いだけがある人をサブアカウントにすると、その記録は持ち主に移ります。
+- **取り消し:** 取り消せるのは、記録した admin 本人だけです。本入会が済んだ人の記録は取り消せません。
+- 記録と取り消しは、同じトランザクションで `role_audit_logs` にも残します（#349）。
+
 ### `paid_invitations`
-管理者が入会費（部費）の支払いを照合・承認・管理するためのテーブル。
+`payments` に移す前の、支払いの記録のテーブル。**今は読み書きしません**（#365。#370 で削除します）。マイグレーションからデプロイまでの間に古いコードが書いた記録は、`python -m app.scripts.sync_people --apply` で `payments` に取り込みます（[backend.md](backend.md) の「保守用スクリプト」）。
 
 ```sql
 CREATE TABLE paid_invitations (
@@ -296,8 +321,6 @@ CREATE TABLE paid_invitations (
   created_at TIMESTAMPTZ DEFAULT now()
 );
 ```
-
-記録があるときは上書きしない。取り消せるのは `assigned_by`（記録した admin の Discord ID。ない場合は Supabase のユーザー ID）の本人だけで、行を削除し、記録と取り消しを `role_audit_logs` に残す（#349）。
 
 ### `guild_members`
 Discord サーバーに所属するメンバーのキャッシュ情報。`POST /api/v1/roles/members/sync` で全メンバーを保存し、サーバーを退出したユーザーの行は削除します（#188）。
@@ -315,7 +338,7 @@ CREATE TABLE guild_members (
 ### `people`・`discord_accounts`
 会員を「人」の単位で持つためのテーブル（#364）。1 人が複数の Discord アカウント（本アカウント・サブアカウント）を持てます。
 
-**移行の途中のため、読み取りにはまだ使いません。** `user_memberships` などの今のテーブルを正とし、Backend は今のテーブルを変えるのと同じトランザクションで、この 2 つも合わせます（`backend/app/db/people_repository.py`）。
+**移行の途中のため、支払い（`payments`）の人を求めるとき以外は、読み取りにまだ使いません。** `user_memberships` などの今のテーブルを正とし、Backend は今のテーブルを変えるのと同じトランザクションで、この 2 つも合わせます（`backend/app/db/people_repository.py`）。
 
 ```sql
 CREATE TABLE people (
@@ -344,7 +367,7 @@ CREATE UNIQUE INDEX uq_discord_accounts_active_main ON discord_accounts (person_
   WHERE account_type = 'main' AND joined_at IS NOT NULL AND left_at IS NULL;
 ```
 
-- **人を作るとき:** 会員種別（`member` / `obog` / `pre_member`）・学生情報・支払い・申請のどれかがある Discord ID に、1 人ずつ作ります。ログインしただけの人・Bot・`admin` だけの人は、`person_id` が `NULL` です。
+- **人を作るとき:** 会員種別（`member` / `obog` / `pre_member`）・学生情報・支払い・申請のどれかがある Discord ID に、1 人ずつ作ります（支払いは、記録するときに作ります）。ログインしただけの人・Bot・`admin` だけの人は、`person_id` が `NULL` です。
 - **サブアカウント:** `user_memberships.owner_discord_id` の人に結び付け、`account_type` を `sub` にします。参加したときに作られた人は、アカウントがなくなるため消します。サブアカウントでなくなると `main` に戻し、`person_id` を `NULL` にします（申請などの記録がある人には、新しい人を作ります）。持ち主が会員のままなら、退会にはしません。持ち主の分からない既存の `sub_user` は、`main` のまま `person_id` を `NULL` にします。
 - **`former`:** アカウントの統合（#429）で使う、前に使っていたアカウントです。今は、この値を入れる処理はありません。
 - **退会と退出の違い:** 会員種別を失うと `people.withdrawn_at` に、サーバーを抜けると `discord_accounts.left_at` に日時が入ります。サーバーを抜けただけでは退会にしません。
