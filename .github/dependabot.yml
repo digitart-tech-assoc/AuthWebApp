@@ -1,9 +1,11 @@
 # ワークフローの外部 Action はコミット SHA で固定しているため、更新の PR を Dependabot に作らせる（#270）
 version: 2
 updates:
-  # Backend の依存。requirements.in から作った requirements.txt で、間接的な依存も含めて固定している（#430）
+  # Backend と Discord Bot の依存。requirements.in から作った requirements.txt で、間接的な依存も含めて固定している（#430）
   - package-ecosystem: pip
-    directory: /backend
+    directories:
+      - /backend
+      - /discord-bot
     schedule:
       interval: weekly
       day: monday
@@ -12,7 +14,7 @@ updates:
     cooldown:
       default-days: 7
     groups:
-      backend:
+      python:
         patterns:
           - "*"
     commit-message:

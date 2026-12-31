@@ -111,6 +111,7 @@ docker stop migration-test
   ```bash
   docker run --rm -v "$PWD:/w" -w /w python:3.11-slim sh -c "pip install -q pip-tools && pip-compile -q --strip-extras requirements.in && pip-compile -q --strip-extras requirements-dev.in"
   ```
+  Discord Bot も同じ方法で固定しています。`discord-bot/requirements.in` を編集し、`discord-bot/` で上のコマンドの `requirements.in` までを実行します（テスト用のファイルはありません）。
 - **手元へのインストール:** `pip install -r requirements.txt -r requirements-dev.txt`
 - Windows だけで必要なパッケージ（`colorama` など）は固定の対象外で、インストールした時点の版が入ります。
 
