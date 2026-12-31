@@ -28,6 +28,10 @@ class FakeCursor:
 	def __exit__(self, exc_type, exc, tb):
 		return None
 
+	def fetchall(self):
+		# 使うのは discord_accounts の処理だけ（内容は test_people.py で確かめる）
+		return []
+
 	def execute(self, sql, params=None):
 		if is_people_sql(sql):
 			return

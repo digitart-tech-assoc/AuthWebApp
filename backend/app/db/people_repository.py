@@ -227,7 +227,16 @@ def save_guild_accounts(cur: Any, members: list[dict[str, Any]]) -> None:
 	members には必ず全メンバーを、user_id の重複なしで渡すこと。joined_at は Discord の参加日時（ISO 8601）。
 	"""
 	ids = [m["user_id"] for m in members]
-	_ensure_and_lock_accounts(cur, sorted(ids))
+	cur.execute(
+		"""
+		SELECT discord_id FROM discord_accounts
+		WHERE discord_id <> ALL(%s) AND joined_at IS NOT NULL AND left_at IS NULL
+		""",
+		(ids,),
+	)
+	left_ids = [row[0] for row in cur.fetchall()]
+	# いなくなった人の行も一緒に、ID の順にロックする（後から別にロックすると、sync_people とデッドロックしうる）
+	_ensure_and_lock_accounts(cur, sorted([*ids, *left_ids]))
 	cur.execute(
 		f"""
 		UPDATE discord_accounts a SET
@@ -248,9 +257,9 @@ def save_guild_accounts(cur: Any, members: list[dict[str, Any]]) -> None:
 	cur.execute(
 		"""
 		UPDATE discord_accounts SET left_at = now(), updated_at = now()
-		WHERE discord_id <> ALL(%s) AND joined_at IS NOT NULL AND left_at IS NULL
+		WHERE discord_id = ANY(%s) AND joined_at IS NOT NULL AND left_at IS NULL
 		""",
-		(ids,),
+		(left_ids,),
 	)
 
 

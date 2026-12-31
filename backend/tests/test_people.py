@@ -5,6 +5,7 @@ MIGRATION_TEST_DATABASE_URL があるときだけ実行する（test_schema_from
 
 import os
 import threading
+import time
 
 import httpx
 import psycopg
@@ -210,6 +211,36 @@ def test_concurrent_writes_create_only_one_person(db):
 	assert errors == []
 	assert _accounts(db) == {"5": ("main", "5", "in")}
 	assert _people(db) == (1, 0)
+
+
+def test_guild_sync_locks_left_accounts_in_id_order(db):
+	"""退出した人（1）の行を先にロックした処理が、参加中の持ち主（2）の行を待っても、デッドロックしない"""
+	stay = {"user_id": "2", "username": "sample"}
+	save_guild_members([{"user_id": "1", "username": "sample"}, stay])
+	errors = []
+
+	def _sync():
+		try:
+			save_guild_members([stay])
+		except Exception as exc:  # noqa: BLE001 スレッドの失敗を、下の assert で示す
+			errors.append(exc)
+
+	lock = "SELECT 1 FROM discord_accounts WHERE discord_id = %s FOR UPDATE"
+	waiting = "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
+	thread = threading.Thread(target=_sync)
+	with psycopg.connect(db) as conn:
+		conn.execute(lock, ("1",))
+		thread.start()
+		deadline = time.monotonic() + 10
+		while not _query(db, waiting):
+			assert time.monotonic() < deadline, "同期が、退出した人の行を待っていない"
+			time.sleep(0.05)
+		# 同期が 2 の行を先にロックしていれば、ここで待たずに失敗する
+		conn.execute(lock + " NOWAIT", ("2",))
+	thread.join(timeout=20)
+
+	assert errors == []
+	assert {i: row[2] for i, row in _accounts(db).items()} == {"1": "left", "2": "in"}
 
 
 def test_payment_creates_person(db):
