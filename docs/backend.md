@@ -55,7 +55,7 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
 | `MEMBER_ROLE_IDS` | ○ | member ロールの Discord ロール ID（カンマ区切りで複数指定可） |
 | `PRE_MEMBER_ROLE_ID` | ○ | pre-member ロールの Discord ロール ID |
 | `OBOG_ROLE_IDS` | - | OBOG ロールの Discord ロール ID（カンマ区切りで複数指定可）。未設定の場合、`/members/sync` で obog の差分を計算せず、退会した人のサブアカウントも自動で外さない（[manifest.md](./api/v1/manifest.md)） |
-| `SUB_USER_ROLE_IDS` | - | sub垢 ロールの Discord ロール ID（カンマ区切りで複数指定可）。未設定の場合、`/members/sync` で sub_user の差分を計算せず、退会した人のサブアカウントも自動で外さない（[manifest.md](./api/v1/manifest.md)） |
+| `SUB_USER_ROLE_IDS` | - | sub垢 ロールの Discord ロール ID（カンマ区切りで複数指定可）。未設定の場合、`/members/sync` で sub_user の差分を計算せず、退会した人のサブアカウントも自動で外さない（[manifest.md](./api/v1/manifest.md)）。サブアカウントの招待の発行・確認・登録も断る（[sub-accounts.md](./api/v1/sub-accounts.md)。#419） |
 | `BOT_INTERNAL_URL` | - | Discord Bot サーバーの内部 URL（`http://host:8000` でも、`/internal/sync` までを含む URL でもよい。デフォルト: `http://discord-bot:8000`）。旧名の `DISCORD_BOT_URL` は、`BOT_INTERNAL_URL` が未設定のときだけ読む |
 | `BREVO_API_KEY` | ○ | Brevo メール送信 API キー |
 | `BREVO_SENDER_EMAIL` | ○ | 送信元メールアドレス |
