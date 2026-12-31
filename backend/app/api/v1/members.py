@@ -238,7 +238,7 @@ async def get_pre_member_list(
 	- search: discord_id で検索
 	- include_joined: 今年度に本入会を終えた人も含める
 
-	Discord APIからユーザー名を取得して附属させる。
+	Discord APIからユーザー名と表示名を取得して附属させる。
 	"""
 	try:
 		result = await asyncio.to_thread(get_pre_member_list_with_users, search, include_joined)
@@ -280,8 +280,7 @@ async def get_pre_member_list(
 			discord_members = await asyncio.gather(*tasks)
 			for member, discord_member in zip(result, discord_members):
 				if discord_member and isinstance(discord_member, dict):
-					# サーバー表示名を優先、なければグローバルユーザー名を使用
-					member["discord_username"] = discord_member.get("display_name") or discord_member.get("username") or "(unknown)"
+					member["discord_username"] = discord_member.get("username") or "(unknown)"
 					member["discord_display_name"] = discord_member.get("display_name")
 				else:
 					member["discord_username"] = "(ユーザー情報取得失敗)"
