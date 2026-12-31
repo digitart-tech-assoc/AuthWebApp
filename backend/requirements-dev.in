@@ -1,0 +1,5 @@
+# 直接使うパッケージと、その範囲。変更したら requirements-dev.txt を作り直す（手順は docs/backend.md の「依存パッケージの更新」）
+# 本番と共通のパッケージは、同じ版にそろえる
+-c requirements.txt
+pytest>=8.0.0
+pytest-asyncio>=0.24.0

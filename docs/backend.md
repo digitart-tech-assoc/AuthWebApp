@@ -103,6 +103,17 @@ MIGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postg
 docker stop migration-test
 ```
 
+### 依存パッケージの更新
+使う版は、間接的に入るものも含めて `requirements.txt`（本番）と `requirements-dev.txt`（テスト用）に固定しています。CI と本番用のイメージは、どちらも同じ `requirements.txt` を使います。この 2 つは生成されるファイルのため、直接編集しません。
+
+- **ふだんの更新:** Dependabot が週に 1 回、更新の PR を作ります。CI の結果を確認してマージします。
+- **パッケージの追加・範囲の変更:** `requirements.in`（テスト用は `requirements-dev.in`）を編集し、`backend/` で次を実行します。本番と同じ Python 3.11（Linux）で生成するため、Docker を使います。すでに固定されている版は、変える必要がなければそのまま残ります。
+  ```bash
+  docker run --rm -v "$PWD:/w" -w /w python:3.11-slim sh -c "pip install -q pip-tools && pip-compile -q --strip-extras requirements.in && pip-compile -q --strip-extras requirements-dev.in"
+  ```
+- **手元へのインストール:** `pip install -r requirements.txt -r requirements-dev.txt`
+- Windows だけで必要なパッケージ（`colorama` など）は固定の対象外で、インストールした時点の版が入ります。
+
 ## 5. 保守用スクリプト
 
 ### 人とアカウントの補正（`app.scripts.sync_people`、#364）

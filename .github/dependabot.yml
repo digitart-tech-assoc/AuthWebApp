@@ -1,6 +1,23 @@
 # ワークフローの外部 Action はコミット SHA で固定しているため、更新の PR を Dependabot に作らせる（#270）
 version: 2
 updates:
+  # Backend の依存。requirements.in から作った requirements.txt で、間接的な依存も含めて固定している（#430）
+  - package-ecosystem: pip
+    directory: /backend
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Tokyo
+    cooldown:
+      default-days: 7
+    groups:
+      backend:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: refactor
+
   - package-ecosystem: github-actions
     directory: /
     schedule:
