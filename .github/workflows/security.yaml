@@ -53,6 +53,12 @@ jobs:
   # ==========================================
   # 2. Dependency Vulnerability Audit
   # ==========================================
+  # 脆弱性が見つかったら失敗させる（#270）。1 つが失敗しても、残りの監査は続ける
+  # - pip-audit: 重大度で絞る機能がないため、すべて
+  # - npm audit: high 以上
+  # まず修正版に上げる。すぐに直せないときだけ、理由と Issue 番号をコメントに書いて、1 件ずつ除外する
+  # - pip-audit: --ignore-vuln <ID> を付ける
+  # - npm audit: npm-audit.mjs に --ignore <GHSA の ID> を付ける
   dependency-audit:
     name: Dependency Audit (pip & npm)
     runs-on: ubuntu-latest
@@ -71,23 +77,32 @@ jobs:
             discord-bot/requirements.txt
             .github/ci-tools/requirements.txt
 
+      - name: Install pip-audit
+        id: pip-audit
+        # 版とハッシュは .github/ci-tools で固定し、Dependabot が更新する
+        run: pip install --require-hashes -r .github/ci-tools/requirements.txt
+
       - name: Run pip-audit (Backend)
-        run: |
-          # 版とハッシュは .github/ci-tools で固定し、Dependabot が更新する
-          pip install --require-hashes -r .github/ci-tools/requirements.txt
-          pip-audit -r backend/requirements.txt || echo "::warning::pip-audit found vulnerabilities in Python packages"
+        run: pip-audit -r backend/requirements.txt
 
       - name: Run pip-audit (Discord Bot)
-        run: |
-          pip-audit -r discord-bot/requirements.txt || echo "::warning::pip-audit found vulnerabilities in Discord Bot Python packages"
+        if: ${{ !cancelled() && steps.pip-audit.outcome == 'success' }}
+        run: pip-audit -r discord-bot/requirements.txt
 
       # Frontend (Node.js) Audit
       - name: Set up Node.js
+        id: node
+        if: ${{ !cancelled() }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
 
+      - name: Test npm audit script
+        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        run: node --test .github/ci-tools/npm-audit.test.mjs
+
       - name: Run npm audit (Frontend)
+        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
         working-directory: frontend
-        run: |
-          npm audit || echo "::warning::npm audit found vulnerabilities in Node packages"
+        # --audit-level=none: 失敗させるかどうかは npm-audit.mjs だけで決める
+        run: npm audit --json --audit-level=none | node ../.github/ci-tools/npm-audit.mjs
