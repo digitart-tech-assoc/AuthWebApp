@@ -112,6 +112,22 @@ def test_migration_links_existing_rows():
 		assert _query(url, "SELECT count(*) FROM join_requests") == [(6,)]
 
 
+def test_migration_links_last_of_answers_without_version():
+	"""2026 年度のアンケートは版が NULL だった。同じ人が 2 回答えていても、最後の回答だけを結び付け、次のマイグレーションまで進める"""
+	with _temporary_db() as url:
+		_alembic(url, "upgrade", "0021_payments")
+		_query(url, """
+			INSERT INTO people (id) VALUES (md5('1')::uuid);
+			INSERT INTO discord_accounts (discord_id, person_id) VALUES ('1', md5('1')::uuid);
+			INSERT INTO student_profiles (id, discord_id, student_number, name, furigana, department, phone, email_aoyama)
+				VALUES ('p1', '1', '1A126001', '見本', 'みほん', '学科', '000', 'm1@example.com');
+			INSERT INTO member_survey_responses (id, profile_id, student_number) VALUES (1, 'p1', '1A126001'), (2, 'p1', '1A126001');
+		""")
+		_alembic(url, "upgrade", "head")
+		assert _links(url, "member_survey_responses") == [("1", None), ("2", "1")]
+		assert _query(url, "SELECT DISTINCT survey_version FROM member_survey_responses") == [("2026-v1",)]
+
+
 def test_script_links_like_migration(db):  # noqa: F811
 	"""マイグレーションからデプロイまでの間に、古いコードが書いた行"""
 	_query(db, OLD_ROWS)
