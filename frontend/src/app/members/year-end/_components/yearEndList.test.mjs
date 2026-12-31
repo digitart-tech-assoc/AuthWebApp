@@ -66,7 +66,12 @@ test("一括反映で行うことを表示し、人数を数える", () => {
   assert.deepEqual(countActions(list), { obog: 1, grade_up: 2, keep: 1, manual: 1, applied: 1 });
 });
 
+test("会員種別が重なっている人の名前を、反映できない理由に出す", () => {
+  assert.match(applyErrorMessage("membership_assignment_invalid", "見本 太郎"), /^見本 太郎 さんに、/);
+  assert.match(applyErrorMessage("membership_assignment_invalid"), /^一部の人に、/);
+});
+
 test("反映できない理由ごとに文言を変える", () => {
   const codes = ["plan_changed", "still_open", "obog_role_not_configured", "unexpected", null];
-  assert.equal(new Set(codes.map(applyErrorMessage)).size, 4);
+  assert.equal(new Set(codes.map((code) => applyErrorMessage(code))).size, 4);
 });

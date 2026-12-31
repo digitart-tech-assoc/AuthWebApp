@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from app import main
 from app.api.v1 import roles as roles_api
 from app.core.auth import get_current_principal
-from app.core.exceptions import YearEndError
+from app.core.exceptions import MembershipAssignmentError, YearEndError
 from app.core.year_end import decide_action, needs_new_student_number
 from app.db import year_end_repository as repo
 
@@ -82,6 +82,14 @@ def test_tells_why_it_is_rejected(client, monkeypatch, code):
 	monkeypatch.setattr(repo, "apply_round", MagicMock(side_effect=YearEndError(code)))
 	response = client("admin").post(URL, json=BODY)
 	assert (response.status_code, response.json()["detail"]["code"]) == (409, code)
+
+
+def test_tells_who_has_invalid_membership(client, monkeypatch):
+	error = MembershipAssignmentError(MembershipAssignmentError.EXCLUSIVE, "200", ("obog", "sub_user"))
+	monkeypatch.setattr(repo, "apply_round", MagicMock(side_effect=error))
+	response = client("admin").post(URL, json=BODY)
+	detail = response.json()["detail"]
+	assert (response.status_code, detail["code"], detail["discord_id"]) == (409, "membership_assignment_invalid", "200")
 
 
 @pytest.mark.parametrize(("answer", "number", "before", "grade", "expected"), [

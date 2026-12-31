@@ -219,6 +219,49 @@ def test_year_end_apply(db, monkeypatch):  # noqa: F811
 	assert _differences() == ({}, [])
 
 
+def _prepare_graduates(url, monkeypatch, *ids):
+	"""卒業して抜ける会員を用意し、反映に使う plan_token を返す"""
+	_save({MEMBER: _add(*ids)})
+	monkeypatch.setattr(year_end_repository, "is_open", lambda closes_on: False)
+	_query(url, "INSERT INTO year_end_rounds (fiscal_year, closes_on) VALUES (2026, '2027-03-20')")
+	for i in ids:
+		_query(url, f"""
+			INSERT INTO year_end_responses (fiscal_year, discord_id, kind, grade_before, answer, answered_at)
+				VALUES (2026, '{i}', 'graduating', 4, 'graduate', now());
+			INSERT INTO student_profiles (id, discord_id, student_number, name, furigana, department, phone, email_aoyama, grade)
+				VALUES ('p{i}', '{i}', '1582300{i}', '見本', 'みほん', '学科', '000', 'm{i}@example.com', 4);
+		""")
+	sync_people.run(apply=True)
+	return year_end_repository._plan_token([(i, year_end_repository.ACTION_OBOG, 4) for i in ids])
+
+
+@pytest.mark.parametrize("leftover", [
+	pytest.param(f"INSERT INTO role_member_assignments VALUES ('{PRE}', '2')", id="assignment"),
+	pytest.param("INSERT INTO user_memberships (discord_id, membership_type) VALUES ('2', 'pre_member')", id="row"),
+])
+def test_year_end_apply_removes_leftover_pre_member(db, monkeypatch, leftover):  # noqa: F811
+	"""仮会員の割当か行が残っている人がいても、全員の反映が失敗しない"""
+	token = _prepare_graduates(db, monkeypatch, "1", "2")
+	_query(db, leftover)
+
+	assert year_end_repository.apply_round(2026, token, AUDIT) == {"obog": 2, "grade_up": 0}
+	assert _query(db, "SELECT discord_id, membership_type FROM user_memberships ORDER BY 1") == [("1", "obog"), ("2", "obog")]
+	assert _query(db, "SELECT user_id, role_id FROM role_member_assignments ORDER BY 1") == [("1", OBOG), ("2", OBOG)]
+	assert _differences() == ({}, [])
+
+
+def test_year_end_apply_tells_who_is_also_sub_account(db, monkeypatch):  # noqa: F811
+	"""サブアカウントは持ち主との関係があるため自動では外さず、だれが原因かを示して、何も変えない"""
+	token = _prepare_graduates(db, monkeypatch, "1", "2")
+	_query(db, f"INSERT INTO role_member_assignments VALUES ('{SUB}', '2')")
+
+	with pytest.raises(MembershipAssignmentError) as error:
+		year_end_repository.apply_round(2026, token, AUDIT)
+	assert error.value.discord_id == "2"
+	assert _query(db, "SELECT DISTINCT membership_type FROM user_memberships") == [("member",)]
+	assert _query(db, "SELECT count(applied_at) FROM year_end_responses") == [(0,)]
+
+
 def test_expiry_and_return(db):  # noqa: F811
 	register_pre_member("1", "P")
 	_query(db, "UPDATE user_memberships SET assigned_at = '2020-04-01'; UPDATE memberships SET started_at = '2020-04-01', expires_at = NULL")
