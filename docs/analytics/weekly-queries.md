@@ -61,6 +61,7 @@ base AS (
     -- metadata は環境によって json 型・jsonb 型のどちらもあるため、jsonb にそろえる
     jr.metadata::jsonb -> 'survey' AS survey,
     jr.src,
+    jr.status AS request_status,
     split_part(jr.department, ' ', 1) AS faculty,
     left(regexp_replace(upper(coalesce(jr.student_id, '')), '^A', ''), 3) AS student_code,
     -- 形式（docs/analytics/src.md）に合う src だけをコードとして扱う。2 桁は全体、3 桁はキャンパス指定。
@@ -79,7 +80,7 @@ provisional AS (
       WHEN b.form_type = 'prospective-student' THEN coalesce(fg.affiliation, 'その他・不明')
       ELSE coalesce(cg.affiliation, 'その他・不明')
     END AS affiliation,
-    -- 状態: 本入会 > 認証済み > 申請のみ（#306 が直るまで join_requests.status は使わない）
+    -- 状態: 本入会 > 認証済み > 申請のみ
     CASE
       WHEN EXISTS (SELECT 1 FROM member_survey_responses m WHERE m.join_request_id = b.id)
         OR EXISTS (
@@ -87,8 +88,7 @@ provisional AS (
           WHERE lower(sp.email_aoyama) = lower(b.email) AND sp.profile_submitted_at IS NOT NULL
         )
         THEN '本入会'
-      WHEN EXISTS (SELECT 1 FROM otp_codes oc WHERE oc.join_request_id = b.id AND oc.verified_at IS NOT NULL)
-        THEN '認証済み'
+      WHEN b.request_status IN ('verified', 'completed') THEN '認証済み'
       ELSE '申請のみ'
     END AS status,
     b.survey,
