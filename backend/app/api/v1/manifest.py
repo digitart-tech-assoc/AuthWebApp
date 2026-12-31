@@ -62,6 +62,13 @@ class Manifest(BaseModel):
 	bot_permissions: int | None = None
 
 
+class ManifestPut(Manifest):
+	"""PUT で受け取るマニフェスト。"""
+
+	# sub垢 を新しく付ける人の Discord ID -> 持ち主の Discord ID（#364）
+	sub_account_owners: dict[str, str] = Field(default_factory=dict)
+
+
 class RoleAssignmentChange(BaseModel):
 	"""1 ロール分の割当の差分（#228）。送ったメンバーだけを追加・削除し、それ以外のメンバーには触れない。"""
 
@@ -81,6 +88,8 @@ class ManifestPatch(BaseModel):
 	upsert_roles: list[Role] = Field(default_factory=list)
 	delete_role_ids: list[str] = Field(default_factory=list)
 	role_assignment_changes: dict[str, RoleAssignmentChange] = Field(default_factory=dict)
+	# sub垢 を新しく付ける人の Discord ID -> 持ち主の Discord ID（#364）
+	sub_account_owners: dict[str, str] = Field(default_factory=dict)
 
 
 def _role_membership_types() -> dict[str, str]:
@@ -129,10 +138,14 @@ def _role_limit_error(exc: RoleLimitExceededError) -> HTTPException:
 	return _error(400, RoleLimitExceededError.CODE, exc.response_detail, limit=exc.limit)
 
 
-async def _save(func, *args, protected_role_ids: frozenset[str]) -> None:
+async def _save(
+	func, *args, protected_role_ids: frozenset[str], sub_account_owners: dict[str, str],
+) -> None:
 	"""保存を実行し、割当・ロール数の検証エラーを HTTP エラーにする（#251, #228, #235）。"""
 	try:
-		await asyncio.to_thread(func, *args, protected_role_ids=protected_role_ids)
+		await asyncio.to_thread(
+			func, *args, protected_role_ids=protected_role_ids, sub_account_owners=sub_account_owners,
+		)
 	except RoleLimitExceededError as exc:
 		raise _role_limit_error(exc) from exc
 	except RoleAssignmentChangeConflictError as exc:
@@ -164,13 +177,14 @@ async def get_manifest(_principal: dict = Depends(require_member)) -> Manifest:
 
 @router.put("/manifest", response_model=Manifest)
 async def put_manifest(
-	payload: Manifest,
+	payload: ManifestPut,
 	_principal: dict = Depends(require_admin),
 	audit: AuditContext = Depends(get_audit_context),
 ) -> Manifest:
 	"""マニフェスト保存。admin のみ許可。
 
 	会員種別のロールの割当を変えると、user_memberships も更新する。種別として成り立たない割当は 400 を返す。
+	sub垢 を新しく付ける人は、sub_account_owners で持ち主を指定する。なければ 400 を返す（#364）。
 	Discord で直接付け外しするロールの割当を変えようとした場合は 403 を返す（#251）。
 	ロール数が DISCORD_GUILD_ROLE_LIMIT を超える場合は、保存せずに 400 を返す（#235）。
 	"""
@@ -184,6 +198,7 @@ async def put_manifest(
 		payload.role_assignments,
 		audit.with_operation(OP_MANIFEST_PUT),
 		protected_role_ids=await _protected_role_ids_for(payload.role_assignments.keys()),
+		sub_account_owners=payload.sub_account_owners,
 	)
 	return payload
 
@@ -197,6 +212,7 @@ async def patch_manifest(
 	"""マニフェスト差分保存。admin のみ許可。
 
 	会員種別のロールの割当を変えると、user_memberships も更新する。種別として成り立たない割当は 400 を返す。
+	sub垢 を新しく付ける人は、sub_account_owners で持ち主を指定する。なければ 400 を返す（#364）。
 	Discord で直接付け外しするロールの割当を変えようとした場合は 403 を返す（#251）。
 
 	割当は role_assignment_changes で送ったメンバーだけを追加・削除する（#228）。
@@ -219,5 +235,6 @@ async def patch_manifest(
 		changes,
 		audit.with_operation(OP_MANIFEST_PATCH),
 		protected_role_ids=await _protected_role_ids_for(changed_role_ids),
+		sub_account_owners=payload.sub_account_owners,
 	)
 	return {"ok": True}

@@ -174,7 +174,7 @@ def test_patch_endpoint_passes_protected_role_ids(client, monkeypatch):
 	res = client.patch("/api/v1/manifest", json={"role_assignment_changes": {"role-game": _add("100")}})
 
 	assert res.status_code == 200
-	assert calls == [{"protected_role_ids": frozenset({ADMIN_ROLE})}]
+	assert calls == [{"protected_role_ids": frozenset({ADMIN_ROLE}), "sub_account_owners": {}}]
 
 
 def test_patch_without_assignments_does_not_call_discord(client, monkeypatch):

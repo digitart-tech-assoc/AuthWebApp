@@ -228,11 +228,13 @@ def replace_manifest(
 	role_assignments: dict[str, list[str]],
 	audit: AuditContext | None = None,
 	protected_role_ids: frozenset[str] = frozenset(),
+	sub_account_owners: dict[str, str] | None = None,
 ) -> None:
 	"""PUT /api/v1/manifest の保存。マニフェストと割り当てを1つのトランザクションで置き換える。
 
 	会員種別のロールの割当が変わった人の user_memberships も同じトランザクションで更新する（apply_membership_changes）。
 	種別として成り立たない割当なら MembershipAssignmentError を送出し、すべてロールバックする。
+	sub垢 を新しく付ける人の持ち主は sub_account_owners（サブアカウント -> 持ち主の Discord ID）で渡す（#364）。
 	protected_role_ids（Discord で直接付け外しするロール）の割当が実際に変わる場合は ProtectedRoleAssignmentError を送出し、すべてロールバックする。
 	ロール数が DISCORD_GUILD_ROLE_LIMIT を超える場合は、DB に触れずに RoleLimitExceededError を送出する（#235）。
 	会員種別のロールの割当を送るときは、トランザクションの最初に lock_memberships を取る。
@@ -254,7 +256,7 @@ def replace_manifest(
 			changes = replace_role_assignments(cur, role_assignments)
 			_reject_protected_assignment_changes(changes, protected_role_ids)
 			# 会員種別のロールの割当が変わった人の user_memberships を同じトランザクションで更新する（#251）
-			apply_membership_changes(cur, changes, audit)
+			apply_membership_changes(cur, changes, audit, sub_account_owners)
 			if audit is not None:
 				insert_audit_logs(cur, audit, [
 					*_row_audit_logs(TARGET_CATEGORY, CATEGORY_AUDIT_FIELDS, before_categories, _snapshot_categories(cur, None, lock=False)),
@@ -291,6 +293,7 @@ def patch_manifest_db(
 	role_assignment_changes: dict[str, dict[str, list[str]]],
 	audit: AuditContext | None = None,
 	protected_role_ids: frozenset[str] = frozenset(),
+	sub_account_owners: dict[str, str] | None = None,
 ) -> None:
 	"""差分更新（PATCH）を使ってマニフェストを更新する
 
@@ -299,6 +302,7 @@ def patch_manifest_db(
 	同じメンバーを added と removed の両方に指定した場合は RoleAssignmentChangeConflictError を送出し、すべてロールバックする。
 	会員種別のロールの割当が変わった人の user_memberships も同じトランザクションで更新する（apply_membership_changes）。
 	種別として成り立たない割当なら MembershipAssignmentError を送出し、すべてロールバックする。
+	sub垢 を新しく付ける人の持ち主は sub_account_owners（サブアカウント -> 持ち主の Discord ID）で渡す（#364）。
 	protected_role_ids（Discord で直接付け外しするロール）の割当が実際に変わる場合は ProtectedRoleAssignmentError を送出し、すべてロールバックする。
 	ロールを追加して、保存後のロール数が DISCORD_GUILD_ROLE_LIMIT を超える場合は RoleLimitExceededError を送出し、すべてロールバックする（#235）。
 	件数は同じトランザクションの中で、削除・UPSERT の後に数える。保存前より減る（増えない）保存は、上限を超えていても拒否しない。
@@ -342,7 +346,7 @@ def patch_manifest_db(
 			changes = apply_role_assignment_changes(cur, role_assignment_changes)
 			_reject_protected_assignment_changes(changes, protected_role_ids)
 			# 会員種別のロールの割当が変わった人の user_memberships を同じトランザクションで更新する（#251）
-			apply_membership_changes(cur, changes, audit)
+			apply_membership_changes(cur, changes, audit, sub_account_owners)
 
 			if audit is not None:
 				after_categories = _snapshot_categories(cur, category_ids, lock=False)

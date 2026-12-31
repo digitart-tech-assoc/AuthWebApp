@@ -53,7 +53,7 @@ def db(monkeypatch):
 
 
 def _patch(changes, audit=AUDIT):
-	manifest_repository.patch_manifest_db([], [], [], [], changes, audit)
+	manifest_repository.patch_manifest_db([], [], [], [], changes, audit, sub_account_owners={USER: "500"})
 
 
 def _add(*user_ids):
@@ -61,7 +61,7 @@ def _add(*user_ids):
 
 
 def _put(assignments, audit=AUDIT):
-	manifest_repository.replace_manifest([], [], assignments, audit)
+	manifest_repository.replace_manifest([], [], assignments, audit, sub_account_owners={USER: "500"})
 
 
 def _patch_to(db, assignments):
@@ -139,6 +139,7 @@ ROW_TYPES = {MEMBER: "member", SUB: "sub_user", OBOG: "obog", PRE: "pre_member"}
 @pytest.mark.parametrize("save", SAVES)
 @pytest.mark.parametrize("role_id", [MEMBER, SUB, OBOG, PRE])
 def test_save_takes_lock_first_for_each_membership_role(db, save, role_id):
+	db.add_membership("500", "member")
 	save(db, {role_id: [USER]})
 
 	assert db.executed[0] == LOCK_SQL

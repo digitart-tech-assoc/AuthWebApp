@@ -122,9 +122,12 @@ Discord のロールと Bot のメンバー情報を読み、push・`POST /api/v
   "roles": [ ... ],
   "role_assignments": {
     "role_id_1": ["user_id_1"]
-  }
+  },
+  "sub_account_owners": { "user_id_1": "owner_user_id" }
 }
 ```
+
+`sub_account_owners` は、sub垢 を新しく付ける人がいるときだけ必要です（「サブアカウントの持ち主」を参照）。
 
 ### レスポンス (200 OK)
 保存された `Manifest` オブジェクトが返却されます。
@@ -139,7 +142,7 @@ Discord のロールと Bot のメンバー情報を読み、push・`POST /api/v
 
 | `code` | ステータス | 意味 | 追加の項目 |
 |---|---|---|---|
-| `membership_assignment_invalid` | 400 | 会員種別として成り立たない割当 | `discord_id`（原因のメンバー）、`membership_types`（原因の種別の配列）、`reason`（`partial` / `exclusive`） |
+| `membership_assignment_invalid` | 400 | 会員種別として成り立たない割当 | `discord_id`（原因のメンバー）、`membership_types`（原因の種別の配列）、`reason`（「会員種別のロールの割当」を参照） |
 | `protected_role_assignment` | 403 | Discord で直接付け外しするロールの割当の変更 | `role_id`（原因のロール） |
 | `role_limit_exceeded` | 400 | 保存後のロール数が上限を超える（「ロール数の上限」を参照。#235） | `limit`（上限の値） |
 | `discord_unavailable` | 502 | Discord からロールの情報を取得できない | なし |
@@ -185,9 +188,12 @@ Discord のロールと Bot のメンバー情報を読み、push・`POST /api/v
   "delete_role_ids": [],
   "role_assignment_changes": {
     "role_id_1": { "added": ["user_id_1"], "removed": ["user_id_2"] }
-  }
+  },
+  "sub_account_owners": { "user_id_1": "owner_user_id" }
 }
 ```
+
+`sub_account_owners` は、sub垢 を新しく付ける人がいるときだけ必要です（「サブアカウントの持ち主」を参照）。
 
 ### 割当の差分（`role_assignment_changes`、#228）
 
@@ -224,7 +230,7 @@ Discord のロールと Bot のメンバー情報を読み、push・`POST /api/v
 
 | `code` | ステータス | 意味 | 追加の項目 |
 |---|---|---|---|
-| `membership_assignment_invalid` | 400 | 会員種別として成り立たない割当 | `discord_id`（原因のメンバー）、`membership_types`（原因の種別の配列）、`reason`（`partial` / `exclusive`） |
+| `membership_assignment_invalid` | 400 | 会員種別として成り立たない割当 | `discord_id`（原因のメンバー）、`membership_types`（原因の種別の配列）、`reason`（「会員種別のロールの割当」を参照） |
 | `assignment_change_conflict` | 400 | 同じメンバーを同じロールの `added` と `removed` の両方に指定した（#228） | `role_id`（原因のロール）、`discord_id`（原因のメンバー） |
 | `protected_role_assignment` | 403 | Discord で直接付け外しするロールの割当の変更 | `role_id`（原因のロール） |
 | `role_limit_exceeded` | 400 | 保存後のロール数が上限を超える（「ロール数の上限」を参照。#235） | `limit`（上限の値） |
@@ -242,7 +248,7 @@ Discord のロールと Bot のメンバー情報を読み、push・`POST /api/v
 - 新しく追加する行の `assigned_by` は、保存した管理者の Discord ID です。既存の行の `assigned_by` / `assigned_at` は変更しません。
 - `admin` の行は保存では変更しません（admin ロールは Discord で直接付け外しし、`POST /api/v1/roles/members/sync` で取り込みます）。
 - 変更は監査ログ（`role_audit_logs`、`target_type = 'membership'`）に同じトランザクションで記録します。
-- `member` と `obog` の両方を失った人に紐づくサブアカウント（`owner_discord_id` がその人の行）は、`sub_user` の行と sub垢 ロールの割当も同じトランザクションで削除します（#343）。`member` から `obog` への付け替えでは外しません。手作業で sub垢 を付けた、本アカウントとの対応がない人は対象外です。
+- `member` と `obog` の両方を失った人に紐づくサブアカウント（`owner_discord_id` がその人の行）は、`sub_user` の行と sub垢 ロールの割当も同じトランザクションで削除します（#343）。`member` から `obog` への付け替えでは外しません。持ち主の指定が必須になる前（#364）に管理画面で sub垢 を付けた、本アカウントとの対応がない人は対象外です。
   - 行がなくても、`member` か `obog` のロールの割当が残っている人のサブアカウントは外しません。
   - `MEMBER_ROLE_IDS` / `OBOG_ROLE_IDS` / `SUB_USER_ROLE_IDS` のどれかが未設定の場合は、サブアカウントを外さず、Backend のログに警告を出します（退会と付け替えを区別できない、または sub垢 の割当を外せないため）。設定した後に自動では外れないので、管理画面で sub垢 を外してください。
 
@@ -259,13 +265,29 @@ Discord のロールと Bot のメンバー情報を読み、push・`POST /api/v
 |---|---|
 | `discord_id` | 原因のメンバーの Discord ID |
 | `membership_types` | 原因の種別の配列（`reason` が `partial` なら 1 件、`exclusive` なら 2 件） |
-| `reason` | `partial`（種別のロールの一部だけを持つ状態になる）/ `exclusive`（同時に持てない種別を持つ状態になる） |
+| `reason` | `partial`（種別のロールの一部だけを持つ状態になる）/ `exclusive`（同時に持てない種別を持つ状態になる）/ 「サブアカウントの持ち主」の表の値 |
 
 `detail` の例: `{"code": "membership_assignment_invalid", "message": "<Discord ID>: 会員種別 'member' と 'sub_user' のロールを同時に付けることはできません", "discord_id": "<Discord ID>", "membership_types": ["member", "sub_user"], "reason": "exclusive"}`
 
 画面は、これらの ID から読み込み済みのメンバー一覧・ロール一覧で名前を引き、Frontend の固定文言に埋めて表示します（一覧にない場合は ID を表示します）。氏名・ユーザー名はレスポンスに含めません（[logging-and-errors.md](../../logging-and-errors.md) §3.2）。
 
 既存のデータで、すでに両方を持っている人については、どちらかを外す保存はできます。
+
+### サブアカウントの持ち主（`sub_account_owners`、#364）
+
+`sub_user` の行がない人に sub垢 を付ける保存では、`sub_account_owners`（サブアカウントの Discord ID → 持ち主の Discord ID）で持ち主を指定します。持ち主は `sub_user` の行の `owner_discord_id` に入れ、監査ログの `after` にも残します（招待での登録と同じ形）。
+
+次の場合は `400 Bad Request`（`code` は `membership_assignment_invalid`）を返し、何も保存しません。`discord_id` はサブアカウント側の ID、`membership_types` は `["sub_user"]` です。
+
+| `reason` | 条件 |
+|---|---|
+| `owner_required` | 持ち主の指定がない |
+| `owner_not_eligible` | 持ち主が、保存後の状態で `member` でも `obog` でもない、サブアカウントである、または本人である |
+| `owner_limit_reached` | 持ち主のサブアカウントが上限（`SUB_ACCOUNT_LIMIT`。1 つ）を超える |
+| `has_member_records` | サブアカウントにする人に、支払いの記録（`paid_invitations`）か学生情報（`student_profiles`）がある |
+
+- すでに `sub_user` の行がある人の分と、sub垢 を付けない人の分は使いません（エラーにもしません）。
+- 持ち主を変えるときは、sub垢 をいったん外して保存してから、付け直します。
 
 同時に持てない組の判定では、保存で割当が変わる種別は保存後の割当で、変わらない種別は割当または `user_memberships` の行で、その種別を持つかを判断します（行だけあり割当がない人に、同時に持てない種別を付けさせないため）。会員種別のロールの割当を送る保存は、トランザクションの最初に、会員種別を変える全経路（保存・`/members/member/add`・本会員化）で共通のアドバイザリーロックを取り、これらの経路と直列化します（[db.md](../../db.md) の `user_memberships`。#264）。
 

@@ -486,3 +486,146 @@ def test_failed_save_keeps_sub_accounts(sub_accounts):
 
 	assert _sub_users(sub_accounts) == {"901", "902", "903", "300"}
 	assert sub_accounts.owners["901"] == USER
+
+
+# --- サブアカウントの持ち主（#364） ---
+
+OWNER = "500"
+
+
+def _patch_sub(changes, owners):
+	manifest_repository.patch_manifest_db([], [], [], [], changes, AUDIT, sub_account_owners=owners)
+
+
+@pytest.mark.parametrize("owner_type", ["member", "obog"])
+def test_sub_account_is_saved_with_owner(db, owner_type):
+	db.add_membership(OWNER, owner_type)
+	db.assign(PRE, USER)
+	db.add_membership(USER, "pre_member")
+
+	_patch_sub({SUB: _add(USER), PRE: _remove(USER)}, {USER: OWNER})
+
+	assert db.membership_types_of(USER) == {"sub_user"}
+	assert db.memberships[(USER, "sub_user")] == "111"
+	assert db.owners == {USER: OWNER}
+	assert [log["after"] for log in _membership_logs(db)] == [
+		{"added": ["sub_user"], "removed": ["pre_member"], "owner_discord_id": OWNER},
+	]
+
+
+def test_put_saves_sub_account_with_owner(db):
+	db.add_membership(OWNER, "member")
+
+	manifest_repository.replace_manifest([], [], {SUB: [USER]}, AUDIT, sub_account_owners={USER: OWNER})
+
+	assert db.owners == {USER: OWNER}
+
+
+def _owner_has_sub_account(db):
+	db.add_membership(OWNER, "member")
+	db.add_membership("901", "sub_user", owner=OWNER)
+
+
+def _with_owner(db):
+	db.add_membership(OWNER, "member")
+
+
+def _paid(db):
+	_with_owner(db)
+	db.paid_invitations.add(USER)
+
+
+def _has_profile(db):
+	_with_owner(db)
+	db.student_profiles[USER] = "profile-1"
+
+
+@pytest.mark.parametrize(("arrange", "owners", "reason"), [
+	pytest.param(_with_owner, {}, "owner_required", id="missing"),
+	pytest.param(_with_owner, {USER: ""}, "owner_required", id="empty"),
+	pytest.param(_with_owner, {USER: USER}, "owner_not_eligible", id="self"),
+	pytest.param(lambda db: None, {USER: OWNER}, "owner_not_eligible", id="no membership"),
+	pytest.param(lambda db: db.add_membership(OWNER, "pre_member"), {USER: OWNER}, "owner_not_eligible", id="pre_member"),
+	pytest.param(lambda db: db.add_membership(OWNER, "sub_user"), {USER: OWNER}, "owner_not_eligible", id="sub_user"),
+	pytest.param(_owner_has_sub_account, {USER: OWNER}, "owner_limit_reached", id="limit"),
+	pytest.param(_paid, {USER: OWNER}, "has_member_records", id="paid"),
+	pytest.param(_has_profile, {USER: OWNER}, "has_member_records", id="profile"),
+])
+def test_invalid_sub_account_owner_is_rejected(db, arrange, owners, reason):
+	arrange(db)
+	before = (dict(db.memberships), dict(db.owners))
+
+	with pytest.raises(MembershipAssignmentError) as exc_info:
+		_patch_sub({SUB: _add(USER)}, owners)
+
+	assert (exc_info.value.reason, exc_info.value.discord_id) == (reason, USER)
+	assert (dict(db.memberships), dict(db.owners)) == before
+	assert db.members_of(SUB) == set()
+	assert db.audit_logs == []
+
+
+def test_one_owner_cannot_get_two_sub_accounts_in_same_save(db):
+	db.add_membership(OWNER, "member")
+
+	with pytest.raises(MembershipAssignmentError) as exc_info:
+		_patch_sub({SUB: _add(USER, "200")}, {USER: OWNER, "200": OWNER})
+
+	assert exc_info.value.reason == "owner_limit_reached"
+	assert db.owners == {}
+
+
+def test_owner_is_checked_with_state_after_save(db):
+	# 持ち主（500）の種別は、サブアカウント（100）より後に更新される
+	_patch_sub({SUB: _add(USER), MEMBER: _add(OWNER)}, {USER: OWNER})
+	assert db.owners == {USER: OWNER}
+
+	# 会員でなくなる人は、同じ保存で持ち主にできない
+	db.assign(MEMBER, "600")
+	db.add_membership("600", "member")
+	with pytest.raises(MembershipAssignmentError):
+		_patch_sub({SUB: _add("200"), MEMBER: _remove("600")}, {"200": "600"})
+
+
+def test_sub_account_can_be_replaced_in_same_save(db):
+	_owner_has_sub_account(db)
+	db.assign(SUB, "901")
+
+	_patch_sub({SUB: {"added": [USER], "removed": ["901"]}}, {USER: OWNER})
+
+	assert db.owners == {USER: OWNER}
+
+
+def test_existing_sub_account_does_not_need_owner(db):
+	# 行だけあり割当がない人に sub垢 の割当を付ける保存は、持ち主も支払いの記録も確認しない
+	db.add_membership(USER, "sub_user")
+	db.paid_invitations.add(USER)
+
+	_patch_sub({SUB: _add(USER)}, {})
+
+	assert db.members_of(SUB) == {USER}
+	assert db.owners == {}
+
+
+@pytest.mark.parametrize(("method", "func", "body"), [
+	("patch", "patch_manifest_db", {"role_assignment_changes": {SUB: _add(USER)}}),
+	("put", "replace_manifest", {"role_assignments": {SUB: [USER]}}),
+])
+def test_endpoints_pass_owners_and_return_reason(client, monkeypatch, method, func, body):
+	received = {}
+
+	def _reject(*_args, **kwargs):
+		received.update(kwargs)
+		raise MembershipAssignmentError(MembershipAssignmentError.OWNER_LIMIT_REACHED, USER, ("sub_user",))
+
+	monkeypatch.setattr(manifest_api, "fetch_protected_role_ids", AsyncMock(return_value=frozenset()))
+	monkeypatch.setattr(manifest_api, func, _reject)
+
+	res = getattr(client, method)("/api/v1/manifest", json={**body, "sub_account_owners": {USER: OWNER}})
+
+	assert received["sub_account_owners"] == {USER: OWNER}
+	assert res.status_code == 400
+	assert res.json()["detail"] == {
+		"code": "membership_assignment_invalid",
+		"message": "100: 持ち主のサブアカウントの数が上限に達しています",
+		"discord_id": USER, "membership_types": ["sub_user"], "reason": "owner_limit_reached",
+	}
