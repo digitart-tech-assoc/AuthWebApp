@@ -1,4 +1,6 @@
-# ワークフローの外部 Action はコミット SHA で固定しているため、更新の PR を Dependabot に作らせる（#270）
+# 版を固定しているものの更新の PR を、Dependabot に作らせる
+# - ワークフローの外部 Action（コミット SHA で固定、#270）
+# - CI で使うツール（wrangler・pip-audit、#417）
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -14,6 +16,40 @@ updates:
     # PR が増えすぎないよう、1 つにまとめる
     groups:
       github-actions:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: refactor
+
+  # wrangler。マージすると本番の Worker がデプロイされるため、自動マージにしない（maintenance-worker/README.md 参照）
+  - package-ecosystem: npm
+    directory: /maintenance-worker
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Tokyo
+    cooldown:
+      default-days: 7
+    groups:
+      maintenance-worker:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: refactor
+
+  # pip-audit（CI 専用。Backend の依存は対象外）
+  - package-ecosystem: pip
+    directory: /.github/ci-tools
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Tokyo
+    cooldown:
+      default-days: 7
+    groups:
+      ci-tools:
         patterns:
           - "*"
     commit-message:
