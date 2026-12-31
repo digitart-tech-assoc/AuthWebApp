@@ -40,13 +40,13 @@ WHERE j.discord_id IS NULL AND j.status = 'verified' AND p.email_verified AND lo
     )
 """
 
-# 同じ人が同じ版に 2 回答えていれば、最後の回答だけを結び付ける
+# 同じ人が同じ版に 2 回答えていれば、最後の回答だけを結び付ける。2026 年度の回答は版が NULL のため、= では比べられない
 LINK_SURVEYS = """
 UPDATE member_survey_responses s SET person_id = p.person_id
 FROM student_profiles p
 WHERE p.id = s.profile_id AND NOT EXISTS (
     SELECT 1 FROM member_survey_responses o
-    WHERE o.profile_id = s.profile_id AND o.survey_version = s.survey_version AND o.id > s.id
+    WHERE o.profile_id = s.profile_id AND o.survey_version IS NOT DISTINCT FROM s.survey_version AND o.id > s.id
 )
 """
 
