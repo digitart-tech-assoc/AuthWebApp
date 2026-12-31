@@ -89,7 +89,7 @@ jobs:
         if: ${{ !cancelled() && steps.pip-audit.outcome == 'success' }}
         run: pip-audit -r discord-bot/requirements.txt
 
-      # Frontend (Node.js) Audit
+      # Frontend / Maintenance Worker (Node.js) Audit
       - name: Set up Node.js
         id: node
         if: ${{ !cancelled() }}
@@ -105,4 +105,9 @@ jobs:
         if: ${{ !cancelled() && steps.node.outcome == 'success' }}
         working-directory: frontend
         # --audit-level=none: 失敗させるかどうかは npm-audit.mjs だけで決める
+        run: npm audit --json --audit-level=none | node ../.github/ci-tools/npm-audit.mjs
+
+      - name: Run npm audit (Maintenance Worker)
+        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        working-directory: maintenance-worker
         run: npm audit --json --audit-level=none | node ../.github/ci-tools/npm-audit.mjs
