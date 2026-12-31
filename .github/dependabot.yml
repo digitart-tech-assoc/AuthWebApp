@@ -2,6 +2,7 @@
 # - ワークフローの外部 Action（コミット SHA で固定、#270）
 # - CI で使うツール（wrangler・pip-audit、#417）
 # - Backend と Discord Bot の依存パッケージ（#430）
+# - Frontend の依存パッケージ
 version: 2
 updates:
   # Backend と Discord Bot の依存。requirements.in から作った requirements.txt で、間接的な依存も含めて固定している（#430）
@@ -20,6 +21,36 @@ updates:
       python:
         patterns:
           - "*"
+    commit-message:
+      prefix: refactor
+
+  # Frontend の依存。package-lock.json で、間接的な依存も含めて固定している
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Tokyo
+    cooldown:
+      default-days: 7
+    groups:
+      # メジャー更新は動かなくなることがあるため、まとめずに 1 件ずつ別の PR にする
+      frontend:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    # 開発用ツールのメジャー更新は、対応を確認してから手動で行う。
+    # 例: typescript-eslint 8.79.0 と eslint-config-next 16.5.3 は、TypeScript 6.1 以上に対応していない
+    ignore:
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      - dependency-name: eslint
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: refactor
 

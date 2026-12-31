@@ -30,6 +30,8 @@ npx wrangler deploy --dry-run   # 設定とビルドの確認のみ。反映は�
 
 版は `package.json` と `package-lock.json` で固定し、Dependabot が更新の PR を作る。マージすると本番へのデプロイも動くため、自動マージにはせず、マージ後に下の「デプロイ」の確認をする。
 
+`package.json` の `overrides` では、wrangler が間接的に使う `ws` を脆弱性の修正版に固定している（wrangler 4.177.0 が使う miniflare は、脆弱性のある `ws` 8.23.1 を指定している）。wrangler の更新で miniflare が `ws` 8.23.4 以上を使うようになったら、`overrides` を消す。
+
 ## デプロイ
 
 `main` にマージすると、Cloudflare Workers Builds の Git 連携がテストを実行し、成功したときだけ本番へデプロイする。結果は GitHub のコミットのチェックに表示される。
