@@ -5,9 +5,13 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 
+from app.api.v1 import roles as roles_api
+from app.api.v1 import student as student_api
+from app.api.v1.roles import BotRoleControl
 from app.core import profile_roles
 from app.core.grade import max_grade
 from app.core.profile_roles import (
@@ -40,8 +44,20 @@ def role_names(monkeypatch):
 	monkeypatch.setattr(profile_role_repository, "DEPARTMENT_ROLE_NAMES", ROLE_NAMES)
 
 
-def _plan(department, category_roles=CATEGORY_ROLES):
-	return department_role_plan(department, resolve_roles("学部学科", ROLE_NAMES.values(), category_roles))
+@pytest.fixture(autouse=True)
+def bot_control(monkeypatch):
+	"""一括反映のスクリプトで、Bot が操作できるロールの判定を差し替える関数"""
+	def _set(control):
+		monkeypatch.setattr(script, "fetch_bot_role_control", AsyncMock(return_value=control))
+
+	_set(BotRoleControl(frozenset(), frozenset(), 0))
+	return _set
+
+
+def _plan(department, category_roles=CATEGORY_ROLES, unmanageable=frozenset()):
+	return department_role_plan(
+		department, resolve_roles("学部学科", ROLE_NAMES.values(), category_roles, frozenset(unmanageable)),
+	)
 
 
 # --- 対応表 ---
@@ -110,6 +126,21 @@ def test_graduate_role_replaces_undergraduate_role(monkeypatch):
 
 	assert plan([undergraduate, graduate]) == RolePlan(frozenset({"1", "2"}), frozenset({"2"}))
 	assert plan([undergraduate]) is None
+
+
+# --- Bot が操作できないロール（#418） ---
+
+def test_unmanageable_role_is_excluded_from_plan(caplog):
+	# 付けるロールを操作できないときは、古いロールも外さないよう、何も変えない
+	assert _plan("見本学部 A学科", unmanageable={"101"}) is None
+	assert "cannot manage in category 学部学科 are not changed: 101 " in caplog.text
+	# ほかの学部学科の人では、操作できないロールにだけ触れない
+	assert _plan("見本学部 B学科", unmanageable={"101"}) == RolePlan(frozenset({"102", "103"}), frozenset({"102"}))
+
+
+def test_unmanageable_role_outside_the_table_is_not_logged(caplog):
+	assert _plan("見本学部", unmanageable={"900", "999"}) == RolePlan(MANAGED, frozenset({"102"}))
+	assert "cannot manage" not in caplog.text
 
 
 # --- DB の割当 ---
@@ -195,11 +226,11 @@ def test_apply_changes_only_managed_roles():
 	assert cur.held == {("102", "1"), ("999", "1"), ("101", "2")}
 
 
-def _save(monkeypatch, cur, department, require_eligibility=False):
+def _save(monkeypatch, cur, department, require_eligibility=False, **kwargs):
 	monkeypatch.setattr(student_repository, "_connect", lambda: _Conn(cur))
 	return student_repository.upsert_student_profile_and_promote(
 		"prof", "1", "1A124001", "見本 太郎", "ミホン タロウ", department, None, "09000000000",
-		"a@example.com", [], require_eligibility, sub_user_role_ids=[],
+		"a@example.com", [], require_eligibility, sub_user_role_ids=[], **kwargs,
 	).role_plans
 
 
@@ -231,6 +262,53 @@ def test_save_keeps_old_role_when_new_role_is_not_found(monkeypatch):
 	)
 	assert _save(monkeypatch, cur, "見本学部 B学科") == ()
 	assert cur.held == {("101", "1")}
+
+
+@pytest.mark.parametrize(("unmanageable", "held"), [
+	pytest.param({"102", "202"}, {("101", "1"), ("201", "1")}, id="new roles"),
+	pytest.param({"101", "201"}, {("101", "1"), ("102", "1"), ("201", "1"), ("202", "1")}, id="old roles"),
+	pytest.param({"102"}, {("101", "1"), ("202", "1")}, id="department only"),
+])
+def test_save_does_not_touch_unmanageable_roles(monkeypatch, unmanageable, held):
+	cur = _Cursor(
+		held={("101", "1"), ("201", "1")}, existing=("prof", "1A124001", 1, "見本学部 A学科"), types=["member"],
+		grade_roles=GRADE_CATEGORY_ROLES,
+	)
+
+	plans = _save(
+		monkeypatch, cur, "見本学部 B学科", grade=2, grade_specified=True, unmanageable_role_ids=frozenset(unmanageable),
+	)
+
+	assert cur.held == held
+	# Discord にも反映しようとしない
+	assert not any(plan.managed & unmanageable for plan in plans)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("control", "expected"), [
+	pytest.param(BotRoleControl(frozenset({"101"}), frozenset(), 0), frozenset({"101"}), id="determined"),
+	# 特定できなくても、除くロールなしで保存を続ける
+	pytest.param(None, frozenset(), id="unknown"),
+])
+async def test_api_passes_unmanageable_roles(monkeypatch, caplog, control, expected):
+	called = {}
+
+	def _upsert(**kwargs):
+		called.update(kwargs)
+		return student_repository.PromotionResult("prof", False, 3)
+
+	monkeypatch.setattr(roles_api, "fetch_bot_role_control", AsyncMock(return_value=control))
+	monkeypatch.setattr(student_api.student_repository, "upsert_student_profile_and_promote", _upsert)
+
+	await student_api.create_student_profile(
+		student_api.StudentProfileRequest(
+			student_number="1A124001", name="見本 太郎", furigana="ミホン タロウ", department="見本学部", phone="09000000000",
+		),
+		principal={"discord_id": "1", "app_role": "member"}, audit=TEST_AUDIT,
+	)
+
+	assert called["unmanageable_role_ids"] == expected
+	assert ("could not be determined" in caplog.text) == (control is None)
 
 
 # --- Discord ---
@@ -344,6 +422,32 @@ def test_script_reports_unresolved_role_names(monkeypatch, capsys):
 	assert output["unresolved_role_names"] == ["別C", "見本", "B1", "B2", "B3", "B4", "M1", "M2", "院生"]
 	assert (output["skipped_members"], output["added_by_role"], output["removed_by_role"]) == (1, {"101": 1}, {})
 	assert cur.held == {("101", "1"), ("101", "2")}
+
+
+@pytest.mark.parametrize(("unmanageable", "roles", "skipped", "held"), [
+	pytest.param({"102", "999"}, {"見本": "102"}, 1, {("101", "1"), ("101", "2")}, id="one role"),
+	# すべて操作できなくても、除いたロールを出力する
+	pytest.param(MANAGED, {"別C": "103", "見本": "102", "見本A": "101"}, 2, {("101", "1")}, id="all roles"),
+])
+def test_script_reports_unmanageable_roles(monkeypatch, capsys, bot_control, unmanageable, roles, skipped, held):
+	bot_control(BotRoleControl(frozenset(unmanageable), frozenset(), 0))
+	cur = _Cursor(held={("101", "1")}, targets=[
+		("1", "見本学部 B学科", "1A124001", 2, False), ("2", "見本学部 A学科", "1A124001", 2, False),
+	])
+	monkeypatch.setattr(script, "_connect", lambda: _Conn(cur))
+
+	assert script.main(["--apply"]) == 0
+
+	output = json.loads(capsys.readouterr().out)
+	assert (output["unmanageable_roles"], output["skipped_members"]) == (roles, skipped)
+	assert cur.held == held
+
+
+def test_script_stops_when_manageable_roles_are_unknown(monkeypatch, capsys, bot_control):
+	bot_control(None)
+	monkeypatch.setattr(script, "_connect", lambda: pytest.fail("must not connect"))
+	assert script.main(["--apply"]) == 1
+	assert "could not be determined" in capsys.readouterr().err
 
 
 def test_script_refuses_without_roles(monkeypatch):

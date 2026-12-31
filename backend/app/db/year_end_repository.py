@@ -45,7 +45,7 @@ def fetch_graduating_role_ids() -> list[str]:
 	_log_db_access("fetch_graduating_role_ids")
 	with _connect() as conn:
 		with conn.cursor() as cur:
-			return grade_only_role_ids(GRADUATING_KEYS, fetch_grade_roles(cur))
+			return grade_only_role_ids(GRADUATING_KEYS, fetch_grade_roles(cur, frozenset()))
 
 
 def start_round(fiscal_year: int, closes_on: date, started_by: str | None) -> int:
@@ -468,7 +468,7 @@ def apply_round(fiscal_year: int, plan_token: str, audit: AuditContext) -> dict[
 			grade_up = [discord_id for discord_id, action in actions.items() if action == ACTION_GRADE_UP]
 			if obog:
 				_convert_to_obog(cur, obog, audit)
-			grade_roles = fetch_grade_roles(cur)
+			grade_roles = fetch_grade_roles(cur, frozenset())
 			for discord_id in grade_up:
 				_, _, _, student_number, _, grade = members[discord_id]
 				cur.execute(

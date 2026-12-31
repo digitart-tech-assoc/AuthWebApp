@@ -33,17 +33,18 @@ def _fetch_category_roles(cur: Any, category: str) -> list[tuple[str, str]]:
 	return cur.fetchall()
 
 
-def fetch_department_roles(cur: Any) -> ResolvedRoles:
-	"""学部学科の対応にあるロール名を、「学部学科」カテゴリのロールから引く。"""
+def fetch_department_roles(cur: Any, unmanageable_role_ids: frozenset[str]) -> ResolvedRoles:
+	"""学部学科の対応にあるロール名を、「学部学科」カテゴリのロールから引く。Bot が操作できないロールは除く。"""
 	return resolve_roles(
 		DEPARTMENT_CATEGORY_NAME, DEPARTMENT_ROLE_NAMES.values(), _fetch_category_roles(cur, DEPARTMENT_CATEGORY_NAME),
+		unmanageable_role_ids,
 	)
 
 
-def fetch_grade_roles(cur: Any) -> ResolvedRoles:
-	"""学年の対応にあるロール名を、「学年」カテゴリのロールから引く。"""
+def fetch_grade_roles(cur: Any, unmanageable_role_ids: frozenset[str]) -> ResolvedRoles:
+	"""学年の対応にあるロール名を、「学年」カテゴリのロールから引く。Bot が操作できないロールは除く。"""
 	names = {name for role_names in GRADE_ROLE_NAMES.values() for name in role_names}
-	return resolve_roles(GRADE_CATEGORY_NAME, names, _fetch_category_roles(cur, GRADE_CATEGORY_NAME))
+	return resolve_roles(GRADE_CATEGORY_NAME, names, _fetch_category_roles(cur, GRADE_CATEGORY_NAME), unmanageable_role_ids)
 
 
 def apply_role_plans(
@@ -82,7 +83,7 @@ def remove_grade_roles_from_obog(cur: Any, discord_ids: Iterable[str], audit: Au
 	obog_ids = [discord_id for discord_id in sorted(discord_ids) if is_obog(cur, discord_id)]
 	if not obog_ids:
 		return
-	plan = grade_role_plan("", None, fetch_grade_roles(cur), is_obog=True)
+	plan = grade_role_plan("", None, fetch_grade_roles(cur, frozenset()), is_obog=True)
 	if plan is None:
 		return
 	for discord_id in obog_ids:
