@@ -17,6 +17,7 @@ const CODE_MESSAGES: ReadonlyMap<string, string> = new Map([
   [SELF_INVITE, "招待を発行した本アカウントでログインしています。サブアカウントに切り替えてください。"],
   ["already_member", "このアカウントは会員として登録されているため、サブアカウントにはできません。"],
   ["already_sub_account", "このアカウントは、すでにサブアカウントとして登録されています。"],
+  ["has_member_records", "このアカウントには支払いの記録か学生情報があるため、サブアカウントとして登録できません。管理者に連絡してください。"],
 ]);
 
 const STATUS_MESSAGES: StatusMessages = {
@@ -41,6 +42,7 @@ export function inviteErrorAction(code: string | null): InviteErrorAction {
       return "switch-guide";
     case "already_member":
     case "already_sub_account":
+    case "has_member_records":
       return "switch";
     case SESSION_EXPIRED:
       return "login";

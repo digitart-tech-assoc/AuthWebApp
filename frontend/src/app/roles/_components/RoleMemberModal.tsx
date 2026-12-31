@@ -9,6 +9,7 @@ import { choiceClass } from "@/components/forms/FormField";
 import ModalFrame from "@/components/site/ModalFrame";
 import { btnDanger, btnPrimary, btnSecondary, modalCloseBtn, modalHeader, modalSubtitle, modalTitle, tagNeutral, textInput } from "./roleStyles";
 
+import type { SubAccountOwners } from "./subAccountOwners";
 import type { Member } from "@/types/roles";
 export type { Member };
 
@@ -21,11 +22,19 @@ type Props = {
   isLocked?: boolean;
   /** trueの場合：閉覧のみ（付与・削除ボタン非表示） */
   readOnly?: boolean;
-  onCommit: (add: string[], remove: string[]) => void;
+  /** sub垢 のロールのときだけ渡す。付与する人ごとに持ち主を選ばせる（#364） */
+  ownerSelection?: {
+    candidates: Member[];
+    /** 保存済みの割当。ここにいる人は新しいサブアカウントではないため、持ち主を選ばせない */
+    savedMemberIds: string[];
+    /** 選択済みで、まだ保存していない持ち主 */
+    selected: SubAccountOwners;
+  };
+  onCommit: (add: string[], remove: string[], owners: SubAccountOwners) => void;
   onClose: () => void;
 };
 
-type Screen = "list" | "grant" | "revoke";
+type Screen = "list" | "grant" | "owner" | "revoke";
 
 const headerClass = `${modalHeader} border-b border-slate-200 pb-3`;
 const searchWrapClass = "shrink-0 px-4 pt-3 pb-2";
@@ -74,6 +83,7 @@ export default function RoleMemberModal({
   currentMemberIds,
   isLocked,
   readOnly = false,
+  ownerSelection,
   onCommit,
   onClose,
 }: Props) {
@@ -85,6 +95,11 @@ export default function RoleMemberModal({
   const [selectedForGrant, setSelectedForGrant] = useState<Set<string>>(new Set());
   const [selectedForRevoke, setSelectedForRevoke] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState("");
+  // この画面で確定した持ち主と、選択中の持ち主
+  const [owners, setOwners] = useState<SubAccountOwners>({});
+  const [draftOwners, setDraftOwners] = useState<SubAccountOwners>({});
+  // 持ち主を選んでいる人の番号（1 人ずつ順に選ぶ）
+  const [ownerStep, setOwnerStep] = useState(0);
 
   // 割り当てを基準にする。guild_members に未保存のユーザーも表示・削除できるよう、末尾に代替表示で加える
   const currentMembers = useMemo(() => {
@@ -109,8 +124,31 @@ export default function RoleMemberModal({
       selectedForGrant.forEach((id) => next.add(id));
       return next;
     });
+    setOwners((prev) => ({ ...prev, ...draftOwners }));
+    setDraftOwners({});
     setSelectedForGrant(new Set());
     setScreen("list");
+  }
+
+  // 新しくサブアカウントになる人だけ、持ち主を選ぶ
+  const savedMemberIds = new Set(ownerSelection?.savedMemberIds);
+  const ownerTargets = ownerSelection
+    ? allMembers.filter((m) => selectedForGrant.has(m.user_id) && !savedMemberIds.has(m.user_id))
+    : [];
+
+  function submitGrant() {
+    if (ownerTargets.length === 0) {
+      confirmGrant();
+      return;
+    }
+    setDraftOwners({});
+    moveToOwnerStep(0);
+    setScreen("owner");
+  }
+
+  function moveToOwnerStep(step: number) {
+    setSearch("");
+    setOwnerStep(step);
   }
 
   function confirmRevoke() {
@@ -127,10 +165,13 @@ export default function RoleMemberModal({
     const original = new Set(currentMemberIds);
     const add = [...localMemberIds].filter((id) => !original.has(id));
     const remove = [...original].filter((id) => !localMemberIds.has(id));
-    onCommit(add, remove);
+    onCommit(add, remove, pendingOwners);
   }
 
+  const pendingOwners = Object.fromEntries(Object.entries(owners).filter(([id]) => localMemberIds.has(id)));
   const hasChanges =
+    // 付け直して持ち主だけを変えた場合も、確定できるようにする
+    Object.keys(pendingOwners).length > 0 ||
     JSON.stringify([...localMemberIds].sort()) !== JSON.stringify([...currentMemberIds].sort());
 
   // ── Screen: 付与相手を選ぶ ──
@@ -193,10 +234,85 @@ export default function RoleMemberModal({
           <button
             type="button"
             className={btnPrimary}
-            onClick={confirmGrant}
+            onClick={submitGrant}
             disabled={selectedForGrant.size === 0}
           >
-            決定 ({selectedForGrant.size}名)
+            {ownerTargets.length > 0 ? "持ち主を選ぶ" : "決定"} ({selectedForGrant.size}名)
+          </button>
+        </div>
+      </ModalFrame>
+    );
+  }
+
+  // ── Screen: サブアカウントの持ち主を選ぶ ──
+  const ownerTarget = ownerTargets[ownerStep];
+  if (screen === "owner" && ownerSelection && ownerTarget) {
+    const candidateIds = new Set(ownerSelection.candidates.map((m) => m.user_id));
+    const candidates = filteredAll.filter((m) => candidateIds.has(m.user_id) && !selectedForGrant.has(m.user_id));
+    const isLast = ownerStep === ownerTargets.length - 1;
+    const goBack = () => {
+      if (ownerStep > 0) {
+        moveToOwnerStep(ownerStep - 1);
+        return;
+      }
+      setSearch("");
+      setScreen("grant");
+    };
+    return (
+      <ModalFrame onBackdropClick={goBack} fixedHeight labelledBy="role-member-title">
+        <div className={headerClass}>
+          <div className="min-w-0">
+            <h2 id="role-member-title" className={modalTitle}>
+              サブアカウントの持ち主を選択{ownerTargets.length > 1 && `（${ownerStep + 1}/${ownerTargets.length}）`}
+            </h2>
+            <p className={modalSubtitle}>member か OB/OG の人から選びます。サブアカウントは 1 人 1 つまでです</p>
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-2.5 border-b border-slate-200 bg-slate-50 px-6 py-3">
+          <span className="shrink-0 text-xs text-slate-600">サブアカウント</span>
+          <MemberAvatar member={ownerTarget} />
+          <span className={memberNameClass}>{ownerTarget.display_name || ownerTarget.username}</span>
+          <span className="shrink-0 text-xs text-slate-600">@{ownerTarget.username}</span>
+        </div>
+        <div className={searchWrapClass}>
+          <input
+            className={textInput}
+            aria-label="持ち主を名前で検索"
+            placeholder="名前で検索..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        <div key={ownerTarget.user_id} className={memberListClass} role="radiogroup" aria-labelledby="role-member-title">
+          {candidates.length === 0 && (
+            <p className={emptyClass}>該当するメンバーが見つかりません</p>
+          )}
+          {candidates.map((m) => (
+            <label key={m.user_id} className={memberRowClass}>
+              <input
+                type="radio"
+                name={`sub-account-owner-${ownerTarget.user_id}`}
+                className={checkboxClass}
+                checked={draftOwners[ownerTarget.user_id] === m.user_id}
+                onChange={() => setDraftOwners((prev) => ({ ...prev, [ownerTarget.user_id]: m.user_id }))}
+              />
+              <MemberAvatar member={m} />
+              <span className={memberNameClass}>{m.display_name || m.username}</span>
+              <span className="shrink-0 text-xs text-slate-600">@{m.username}</span>
+            </label>
+          ))}
+        </div>
+        <div className={footerClass}>
+          <button type="button" className={btnSecondary} onClick={goBack}>
+            戻る
+          </button>
+          <button
+            type="button"
+            className={btnPrimary}
+            onClick={() => (isLast ? confirmGrant() : moveToOwnerStep(ownerStep + 1))}
+            disabled={!draftOwners[ownerTarget.user_id]}
+          >
+            {isLast ? `決定 (${selectedForGrant.size}名)` : "次へ"}
           </button>
         </div>
       </ModalFrame>
@@ -278,6 +394,13 @@ export default function RoleMemberModal({
 
   // ── Screen: メンバー一覧（デフォルト） ──
   const displayName = (m: Member) => m.display_name || m.username;
+  // 保存前の持ち主だけを示す（保存済みの対応は、この画面では読み込んでいない）
+  const ownerLabel = (userId: string): string | null => {
+    if (!ownerSelection || savedMemberIds.has(userId)) return null;
+    const ownerId = owners[userId] ?? ownerSelection.selected[userId];
+    const owner = allMembers.find((m) => m.user_id === ownerId);
+    return owner ? `持ち主: ${displayName(owner)}` : null;
+  };
   return (
     <ModalFrame onBackdropClick={onClose} fixedHeight labelledBy="role-member-title">
       <div className={headerClass}>
@@ -295,6 +418,7 @@ export default function RoleMemberModal({
           <div key={m.user_id} className={memberRowBaseClass}>
             <MemberAvatar member={m} />
             <span className={memberNameClass}>{displayName(m)}</span>
+            {ownerLabel(m.user_id) && <span className={tagNeutral}>{ownerLabel(m.user_id)}</span>}
             <span className="shrink-0 text-xs text-slate-600">{m.username ? `@${m.username}` : m.user_id}</span>
           </div>
         ))}

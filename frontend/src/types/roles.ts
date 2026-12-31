@@ -84,6 +84,8 @@ export interface ManifestPatchPayload {
   delete_role_ids: string[];
   /** role_id -> 割当の差分。追加・削除のどちらもないロールは含めない */
   role_assignment_changes: Record<string, RoleAssignmentChange>;
+  /** sub垢 を新しく付ける人の Discord ID -> 持ち主の Discord ID（#364） */
+  sub_account_owners: Record<string, string>;
 }
 
 
