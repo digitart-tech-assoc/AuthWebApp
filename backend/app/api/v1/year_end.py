@@ -10,6 +10,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, model_validator
 
+from app.api.v1.roles import fetch_unmanageable_role_ids
 from app.core.auth import require_admin, require_member
 from app.core.errors import log_exception_without_message
 from app.core.exceptions import YearEndError
@@ -132,12 +133,15 @@ async def apply_year_end(
 
 	Discord のロールには、次の push（POST /api/v1/roles/push）で反映する。
 	"""
+	# DB のトランザクションの中で Discord の応答を待たないよう、先に取得する（#418）
+	unmanageable_role_ids = await fetch_unmanageable_role_ids()
 	try:
 		result = await asyncio.to_thread(
 			year_end_repository.apply_round,
 			payload.fiscal_year,
 			payload.plan_token,
 			audit.with_operation(OP_YEAR_END_APPLY),
+			unmanageable_role_ids,
 		)
 	except YearEndError as e:
 		raise _http_error(e)

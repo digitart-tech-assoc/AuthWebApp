@@ -197,6 +197,7 @@ def upsert_student_profile_and_promote(
 	sub_user_role_ids: list[str],
 	grade: int | None = None,
 	grade_specified: bool = False,
+	unmanageable_role_ids: frozenset[str] = frozenset(),
 ) -> PromotionResult:
 	"""学生プロフィールを保存し、pre_memberからmemberへ昇格する。
 
@@ -228,6 +229,7 @@ def upsert_student_profile_and_promote(
 	新規入会のとき・初めて保存するとき・学部学科が変わるときは、学部学科のロールの割当も同じトランザクションで合わせる（#351）。
 	学年のロールも、課程か学年が変わるときに同じように合わせる（#352。学年が空欄なら変えない。OB/OG なら空欄でも外す）。
 	それ以外の保存では、管理者が変えたロールを戻さないよう、割当に触れない。
+	unmanageable_role_ids（Bot が操作できないロール）は、学部学科・学年のロールの付け外しの対象から除く（#418）。
 
 	デッドロックで失敗した場合は、1 回だけ呼び直す（retry_on_deadlock。#264）。
 	"""
@@ -396,7 +398,7 @@ def upsert_student_profile_and_promote(
 
 			role_plans: list[RolePlan] = []
 			if require_eligibility or existing is None or existing[3] != department:
-				department_plan = department_role_plan(department, fetch_department_roles(cur))
+				department_plan = department_role_plan(department, fetch_department_roles(cur, unmanageable_role_ids))
 				if department_plan is not None:
 					role_plans.append(department_plan)
 			if (
@@ -404,7 +406,8 @@ def upsert_student_profile_and_promote(
 				or grade_role_key(existing[1], existing[2]) != grade_role_key(student_number, saved_grade)
 			):
 				grade_plan = grade_role_plan(
-					student_number, saved_grade, fetch_grade_roles(cur), is_obog=is_obog(cur, discord_id),
+					student_number, saved_grade, fetch_grade_roles(cur, unmanageable_role_ids),
+					is_obog=is_obog(cur, discord_id),
 				)
 				if grade_plan is not None:
 					role_plans.append(grade_plan)

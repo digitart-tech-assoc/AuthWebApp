@@ -93,10 +93,21 @@ class ResolvedRoles(NamedTuple):
 	"""ロール名 -> ロール ID（1 つに決まったものだけ）"""
 	unresolved: tuple[str, ...]
 	"""カテゴリにないか、同じ名前のロールが複数あるロール名"""
+	unmanageable: dict[str, str]
+	"""ロール名 -> ロール ID（1 つに決まったが、Bot が操作できないため role_ids から除いたもの。#418）"""
 
 
-def resolve_roles(category: str, names: Iterable[str], category_roles: Iterable[tuple[str, str]]) -> ResolvedRoles:
-	"""対応にあるロール名を、カテゴリのロール (ロール ID, ロール名) から引く。1 つに決まらない名前は警告ログに出す。"""
+def resolve_roles(
+	category: str,
+	names: Iterable[str],
+	category_roles: Iterable[tuple[str, str]],
+	unmanageable_role_ids: frozenset[str] = frozenset(),
+) -> ResolvedRoles:
+	"""対応にあるロール名を、カテゴリのロール (ロール ID, ロール名) から引く。1 つに決まらない名前は警告ログに出す。
+
+	unmanageable_role_ids（Bot が操作できないロール）は、割当を変えても push で Discord に反映されないため、
+	付け外しの対象から除いて警告ログに出す（#418）。
+	"""
 	ids_by_name: defaultdict[str, list[str]] = defaultdict(list)
 	for role_id, name in category_roles:
 		ids_by_name[name].append(role_id)
@@ -108,8 +119,15 @@ def resolve_roles(category: str, names: Iterable[str], category_roles: Iterable[
 			"profile roles: some roles in category %s are not changed (missing: %s, duplicated: %s)",
 			category, missing, duplicated,
 		)
-	role_ids = {name: ids_by_name[name][0] for name in unique_names if len(ids_by_name.get(name, ())) == 1}
-	return ResolvedRoles(role_ids, tuple(missing + duplicated))
+	found = {name: ids_by_name[name][0] for name in unique_names if len(ids_by_name.get(name, ())) == 1}
+	unmanageable = {name: role_id for name, role_id in found.items() if role_id in unmanageable_role_ids}
+	if unmanageable:
+		logger.warning(
+			"profile roles: roles the bot cannot manage in category %s are not changed: %s (check the bot role position)",
+			category, ", ".join(sorted(unmanageable.values())),
+		)
+	role_ids = {name: role_id for name, role_id in found.items() if name not in unmanageable}
+	return ResolvedRoles(role_ids, tuple(missing + duplicated), unmanageable)
 
 
 def department_role_name(department: str) -> str | None:
@@ -121,8 +139,8 @@ def department_role_name(department: str) -> str | None:
 def department_role_plan(department: str, roles: ResolvedRoles) -> RolePlan | None:
 	"""学部学科のロールの付け外しを返す。対応にない学部学科（手入力など）では、どのロールも付けない。
 
-	付けるロールが 1 つに決まらないときは None（今のロールを変えない）。管理画面でロール名を変えたときに、
-	今のロールまで外さないため。
+	付けるロールが 1 つに決まらないときと、Bot が操作できないときは None（今のロールを変えない）。
+	管理画面でロール名を変えたときなどに、今のロールまで外さないため。
 	"""
 	name = department_role_name(department)
 	if not roles.role_ids or (name is not None and name not in roles.role_ids):
@@ -162,7 +180,7 @@ def grade_role_plan(
 ) -> RolePlan | None:
 	"""学年のロールの付け外しを返す。OB/OG では、学年が空欄でもすべて外す。
 
-	学年が空欄・課程が分からないときと、付けるロールが 1 つでも決まらないときは None（今のロールを変えない）。
+	学年が空欄・課程が分からないときと、付けるロールが 1 つでも決まらないか Bot が操作できないときは None（今のロールを変えない）。
 	"""
 	key = grade_role_key(student_number, grade)
 	names = () if is_obog else GRADE_ROLE_NAMES.get(key) if key is not None else None
