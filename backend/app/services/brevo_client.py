@@ -12,6 +12,8 @@ from typing import Any
 
 import httpx
 
+from app.services.mail_backend import SMTP, mail_backend, send_via_smtp
+
 logger = logging.getLogger(__name__)
 
 
@@ -24,7 +26,7 @@ class BrevoClient:
 		self.sender_name = os.getenv("BREVO_SENDER_NAME", "Digitart Technology Society")
 		self.base_url = "https://api.brevo.com/v3"
 
-		if not self.api_key:
+		if not self.api_key and mail_backend() != SMTP:
 			raise ValueError("BREVO_API_KEY environment variable not set")
 
 	async def send_otp_email(
@@ -98,7 +100,17 @@ Digitart Technology Association
 		return await self._send_smtp_email(payload, "send_otp")
 
 	async def _send_smtp_email(self, payload: dict[str, Any], operation_name: str = "email") -> dict[str, Any]:
-		"""Brevo API への SMTP メール送信共通処理"""
+		"""メール送信の共通処理。MAIL_BACKEND が smtp なら、Brevo を呼ばずに SMTP で送る"""
+		if mail_backend() == SMTP:
+			try:
+				await asyncio.to_thread(send_via_smtp, payload)
+			except Exception as e:
+				# 例外のメッセージには宛先のメールアドレスが含まれることがあるため、種類だけを出す
+				logger.error(f"SMTP error ({operation_name}): {type(e).__name__}")
+				return {"error": type(e).__name__, "status": "failed"}
+			logger.info(f"SMTP {operation_name} success")
+			return {"message_id": None, "status": "success"}
+
 		headers = {
 			"api-key": self.api_key,
 			"Content-Type": "application/json",

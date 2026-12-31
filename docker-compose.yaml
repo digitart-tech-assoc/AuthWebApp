@@ -31,18 +31,30 @@ services:
       DB_POOL_MAX_OVERFLOW: ${DB_POOL_MAX_OVERFLOW:-5}
       DB_POOL_TIMEOUT: ${DB_POOL_TIMEOUT:-10}
       DB_POOL_RECYCLE: ${DB_POOL_RECYCLE:-300}
-      BREVO_API_KEY: ${BREVO_API_KEY}
-      BREVO_SENDER_EMAIL: ${BREVO_SENDER_EMAIL}
-      BREVO_SENDER_NAME: ${BREVO_SENDER_NAME}
+      # メールは Brevo ではなく、下の mailpit に送る（受信箱: http://localhost:8025）
+      MAIL_BACKEND: ${MAIL_BACKEND:-smtp}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      BREVO_SENDER_EMAIL: ${BREVO_SENDER_EMAIL:-}
+      BREVO_SENDER_NAME: ${BREVO_SENDER_NAME:-}
       # 開発環境明示（本番以外でのみDev機能を有効化）
       FASTAPI_ENV: ${FASTAPI_ENV:-development}
     volumes:
       - ./backend/app:/app/app
     ports:
       - "5174:5174"
+    depends_on:
+      - mailpit
     extra_hosts:
       - "localhost:host-gateway"
       - "host.docker.internal:host-gateway"
+
+  # 開発用のメール受信ツール。届いたメールは外部に送らず、画面で確認する
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    ports:
+      - "127.0.0.1:8025:8025"
 
   discord-bot:
     build:
