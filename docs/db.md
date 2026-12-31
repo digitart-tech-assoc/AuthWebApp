@@ -507,8 +507,36 @@ CREATE INDEX idx_join_requests_person_id ON join_requests (person_id);
 * `person_id`: `discord_id` のアカウントの人。`discord_id` がなければ、認証済み（`verified`）の申請のメールと、確認済み（`email_verified`）のプロフィールの大学メールが一致する人。同じメールの人が 2 人以上いるときと、一致しないときは `NULL`。申請・プロフィールのどちらかでメールを確認したときに埋める。
 * `link_token_hash`: 認証に成功した人に渡すトークンの SHA-256。期限は 15 分で、使うと `NULL` に戻す（[join.md](api/v1/join.md#post-apiv1joindiscord)）。
 
+### `email_verifications`
+メール認証用のワンタイムパスワード（OTP）。仮入会と、本入会・学生番号の変更で共通です（Alembic `0025_email_verifications`、#367）。発行と検証は `backend/app/db/email_verification_repository.py` にまとめています。
+
+```sql
+CREATE TABLE email_verifications (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  join_request_id TEXT REFERENCES join_requests(id) ON DELETE CASCADE,  -- 仮入会の申請
+  person_id UUID REFERENCES people(id) ON DELETE CASCADE,               -- 本入会・学生番号の変更をする人
+  email TEXT NOT NULL,               -- コードの宛先
+  code_hash TEXT NOT NULL,           -- bcrypt でハッシュ化したコード
+  attempt_count INTEGER NOT NULL DEFAULT 0,
+  expires_at TIMESTAMPTZ NOT NULL,
+  verified_at TIMESTAMPTZ,           -- NULL なら未認証
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT email_verifications_target_check CHECK (num_nonnulls(join_request_id, person_id) = 1)
+);
+
+CREATE INDEX idx_email_verifications_join_request_id ON email_verifications (join_request_id);
+CREATE INDEX idx_email_verifications_person_id ON email_verifications (person_id);
+```
+
+- **対象:** 申請か人の、どちらか一方だけを入れます。人のいないアカウントにコードを送るときは、人を作ります。
+- **使うコード:** 対象ごとに、最新のものだけです。認証が済んだコードをもう一度使うと、仮入会ではエラーに、本入会では認証済みになります。
+- **有効期限:** 仮入会は 15 分、本入会と学生番号の変更は 10 分です。誤ったコードを 5 回入力すると、その時点で失効します。
+- **サブアカウント:** サブアカウントに登録して前の人が消えるときは、持ち主の人に移します。
+- **退会した後の削除:** `purge_withdrawn` で消します（#428）。申請のコードは、申請と一緒に消えます。
+- **切り替え:** 古いテーブルからは、発行済みのコードも認証の結果も移しません。デプロイの前にコードを受け取った人と、大学メールを認証してプロフィールをまだ保存していない人は、認証をやり直します。マイグレーションを先に適用し、利用の少ない時間にデプロイしてください。
+
 ### `otp_codes`
-`join_requests` に紐づくメール認証用のワンタイムパスワード（OTP）。
+仮入会のコードの、`email_verifications` に移す前のテーブル。**今は読み書きしません**（#367。#370 で削除します）。
 
 ```sql
 CREATE TABLE otp_codes (
@@ -526,7 +554,7 @@ CREATE INDEX idx_otp_codes_expires_at ON otp_codes (expires_at);
 ```
 
 ### `otp_records`
-在学生向け（大学メールアドレス宛）のワンタイムパスワード（OTP）認証記録。
+本入会のコードの、`email_verifications` に移す前のテーブル。**今は書き込みません**（#367。#370 で削除します）。退会した人の削除（`purge_withdrawn`）でだけ、認証済みのメールの確認と行の削除に使います。
 
 ```sql
 CREATE TABLE otp_records (

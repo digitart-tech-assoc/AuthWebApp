@@ -146,7 +146,7 @@ OTP コード検証・仮入会完了
 ## 関連DB
 
 - `join_requests`: 仮入会申請レコード（`email`, `name`, `status`, `metadata`）
-- `otp_codes`: ハッシュ化（bcrypt）された OTP コード、有効期限（10分）、試行回数
+- `email_verifications`: ハッシュ化（bcrypt）された OTP コード、有効期限（15分）、試行回数
 
 ## 備考
 - メール送信には Brevo API を使用。

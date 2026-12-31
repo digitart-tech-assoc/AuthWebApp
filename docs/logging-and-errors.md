@@ -15,7 +15,7 @@
 | 氏名・ふりがな | `student_profiles`、`join_requests`、お問い合わせフォーム |
 | 電話番号 | `student_profiles` |
 | 学生番号 | `student_profiles`、`member_survey_responses`、`join_requests.metadata` |
-| メールアドレス（大学メールを含む） | `student_profiles.email_aoyama`、`join_requests`、`otp_records`、お問い合わせフォーム |
+| メールアドレス（大学メールを含む） | `student_profiles.email_aoyama`、`join_requests`、`email_verifications`、`otp_records`、お問い合わせフォーム |
 | Discord のユーザー名・表示名 | `guild_members`（`username`, `display_name`）、Discord API の応答 |
 | 入会申請・プロフィール・アンケート・お問い合わせで本人が入力した内容 | `join_requests.metadata`、`student_profiles`、`member_survey_responses`、お問い合わせ本文 |
 
