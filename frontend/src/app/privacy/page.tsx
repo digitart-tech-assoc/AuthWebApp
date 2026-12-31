@@ -240,6 +240,12 @@ export default function PrivacyPage() {
                 <strong className="font-semibold text-heading">お問い合わせ情報</strong>
                 ：お問い合わせに関する情報は、原則として受付日から1年を目安に削除します。
               </li>
+              <li>
+                <strong className="font-semibold text-heading">部費の支払い記録</strong>
+                ：前各項の定めにかかわらず、部費の支払い状況の確認（再入会時の確認を含みます。）のため、退会した会員、および部費を支払い本入会に至らないまま仮入会の期限が過ぎた方の
+                Discord ユーザー ID
+                および部費の支払い記録は、退会した年度または期限が過ぎた年度の4年後の年度末まで保存します。本項は、本項の掲載後に退会した方、または仮入会の期限が過ぎた方に適用します。ただし、ご本人から削除のお申し出があった場合は、法令により保存が必要なときを除き、速やかに削除します。
+              </li>
             </ol>
           </section>
 
