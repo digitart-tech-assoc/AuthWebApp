@@ -12,7 +12,7 @@ export default function PaymentHistory({ history }: { history: PaymentHistoryIte
         支払いの履歴
       </h3>
       {history.length === 0 ? (
-        <p className="text-sm text-slate-600">履歴はありません。履歴を残し始める前の記録は表示されません。</p>
+        <p className="text-sm text-slate-600">履歴はありません。</p>
       ) : (
         <ol className="divide-y divide-slate-200 border-y border-slate-200 text-sm">
           {history.map((item) => (

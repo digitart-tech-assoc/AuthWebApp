@@ -20,7 +20,7 @@ from app.db.membership_assignment_repository import (
 	lock_memberships,
 	membership_audit_logs,
 )
-from app.db.payment_repository import payment_recorded_log
+from app.db.payment_repository import insert_payment
 from app.db.people_repository import mark_account_joined, sync_people
 
 logger = logging.getLogger(__name__)
@@ -693,10 +693,14 @@ def get_pre_member_list_with_users(search: str | None = None, include_joined: bo
 		with conn.cursor() as cur:
 			cur.execute(
 				"""
-				SELECT um.discord_id, um.assigned_at, pi.discord_id IS NOT NULL, um.membership_type,
+				SELECT um.discord_id, um.assigned_at,
+				       EXISTS (
+				           SELECT 1 FROM payments p JOIN discord_accounts a ON a.person_id = p.person_id
+				           WHERE a.discord_id = um.discord_id AND p.voided_at IS NULL
+				       ),
+				       um.membership_type,
 				       COALESCE(sp.name, jr.name), jr.email, jr.form_type, sp.student_number
 				FROM user_memberships um
-				LEFT JOIN paid_invitations pi ON pi.discord_id = um.discord_id
 				LEFT JOIN student_profiles sp ON sp.discord_id = um.discord_id AND um.membership_type = 'member'
 				LEFT JOIN LATERAL (
 					SELECT name, email, form_type FROM join_requests
@@ -746,7 +750,7 @@ def add_to_member_list(
 	audit: AuditContext | None = None,
 ) -> dict[str, Any]:
 	"""pre_member を member に昇格（user_memberships で管理）。
-	同時に paid_invitations にも登録する。
+	支払いの記録がなければ、同時に payments に記録する。
 
 	同じトランザクションで、ロールの割当も種別に合わせる（#251）。
 	sub_user の行または sub垢 の割当がある人は、member と sub垢 の両方を持つことになるため ValueError を送出する。
@@ -759,7 +763,7 @@ def add_to_member_list(
 	Args:
 		discord_id: Discord user ID
 		assigned_by: admin's discord_id or user_id
-		note: Optional note for paid_invitations
+		note: Optional note for payments
 		audit: 割当の変更を記録する監査ログの文脈
 		
 	Returns:
@@ -810,20 +814,8 @@ def add_to_member_list(
 			)
 			result = cur.fetchone()
 			
-			# Also register in paid_invitations if not already there
-			cur.execute(
-				"SELECT discord_id FROM paid_invitations WHERE discord_id = %s",
-				(discord_id,)
-			)
-			if cur.fetchone() is None:
-				cur.execute(
-					"""
-					INSERT INTO paid_invitations (discord_id, note, assigned_by, assigned_at)
-					VALUES (%s, %s, %s, now())
-					""",
-					(discord_id, note, assigned_by)
-				)
-				insert_audit_logs(cur, audit, [payment_recorded_log(discord_id, note)])
+			# 支払いの記録がなければ記録する（あれば変えない）
+			insert_payment(cur, discord_id, note, assigned_by, audit)
 			
 			# Remove from pre_member membership if present
 			cur.execute(

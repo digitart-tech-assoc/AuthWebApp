@@ -19,7 +19,8 @@ from app.core.auth import get_current_principal
 from app.core.config import MEMBERSHIP_PRIORITY_SQL
 from app.core.constants import DEV_ENVS
 from app.db.connection import _connect
-from app.db.people_repository import sync_people
+from app.db.payment_repository import insert_payment
+from app.db.people_repository import has_active_payment, sync_people
 
 logger = logging.getLogger(__name__)
 
@@ -69,13 +70,18 @@ def _switch_role_tx(discord_id: str, target_role: str, is_paid: bool) -> None:
 	conn = _connect()
 	try:
 		with conn.cursor() as cur:
-			# 1. 既存の全メンバーシップおよび支払い招待レコードを削除
+			# 1. 既存の全メンバーシップを削除し、支払いを取り消し済みにする（サブアカウントなら、持ち主の支払いなので変えない）
 			cur.execute(
 				"DELETE FROM user_memberships WHERE discord_id = %s",
 				(discord_id,),
 			)
 			cur.execute(
-				"DELETE FROM paid_invitations WHERE discord_id = %s",
+				"""
+				UPDATE payments SET voided_at = now(), voided_by = 'dev-switcher', void_reason = 'dev-switcher'
+				WHERE voided_at IS NULL AND person_id = (
+					SELECT person_id FROM discord_accounts WHERE discord_id = %s AND account_type <> 'sub'
+				)
+				""",
 				(discord_id,),
 			)
 
@@ -90,19 +96,12 @@ def _switch_role_tx(discord_id: str, target_role: str, is_paid: bool) -> None:
 					(discord_id, target_role),
 				)
 
-			# 3. 支払いフラグが有効な場合は paid_invitations を登録
-			if is_paid:
-				cur.execute(
-					"""
-					INSERT INTO paid_invitations (discord_id, note, assigned_by)
-					VALUES (%s, 'dev-switcher', 'dev-switcher')
-					ON CONFLICT (discord_id) DO UPDATE SET note = 'dev-switcher', assigned_by = 'dev-switcher', assigned_at = now()
-					""",
-					(discord_id,),
-				)
-
-			# 4. people / discord_accounts を合わせる（持ち主のない sub_user は、本アカウントのまま扱う）
+			# 3. people / discord_accounts を合わせる（持ち主のない sub_user は、本アカウントのまま扱う）
 			sync_people(cur, [discord_id], lost_ids=[discord_id])
+
+			# 4. 支払いフラグが有効な場合は支払いを記録
+			if is_paid:
+				insert_payment(cur, discord_id, "dev-switcher", "dev-switcher", None)
 
 		conn.commit()
 	except Exception:
@@ -132,15 +131,7 @@ def _get_current_state(discord_id: str) -> tuple[str, bool]:
 			row = cur.fetchone()
 			current_role = row[0] if row else "none"
 
-			cur.execute(
-				"""
-				SELECT 1 FROM paid_invitations
-				WHERE discord_id = %s
-				  AND (expires_at IS NULL OR expires_at > now())
-				""",
-				(discord_id,),
-			)
-			is_paid = cur.fetchone() is not None
+			is_paid = has_active_payment(cur, discord_id)
 
 		return current_role, is_paid
 	finally:
@@ -176,7 +167,7 @@ async def switch_role(
 	body: SwitchRoleRequest,
 	principal: dict = Depends(get_current_principal),
 ) -> SwitchRoleResponse:
-	"""ロールを切り替える（user_memberships + paid_invitations を操作）。"""
+	"""ロールを切り替える（user_memberships + payments を操作）。"""
 	discord_id = principal.get("discord_id")
 	if not discord_id:
 		raise HTTPException(

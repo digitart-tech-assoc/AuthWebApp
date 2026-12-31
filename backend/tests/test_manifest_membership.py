@@ -548,7 +548,7 @@ def _with_owner(db):
 
 def _paid(db):
 	_with_owner(db)
-	db.paid_invitations.add(USER)
+	db.paid_ids.add(USER)
 
 
 def _has_profile(db):
@@ -614,7 +614,7 @@ def test_sub_account_can_be_replaced_in_same_save(db):
 def test_existing_sub_account_does_not_need_owner(db):
 	# 行だけあり割当がない人に sub垢 の割当を付ける保存は、持ち主も支払いの記録も確認しない
 	db.add_membership(USER, "sub_user")
-	db.paid_invitations.add(USER)
+	db.paid_ids.add(USER)
 
 	_patch_sub({SUB: _add(USER)}, {})
 

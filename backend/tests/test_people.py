@@ -12,20 +12,23 @@ import psycopg
 import pytest
 
 from app.api.v1.dev import _switch_role_tx
+from app.core.exceptions import PaymentRecordError
 from app.db import connection
 from app.db.audit_repository import AuditContext
 from app.db.guild_repository import save_guild_members
 from app.db.manifest_repository import patch_manifest_db
 from app.db.membership_repository import (
+	add_to_member_list,
 	cleanup_expired_prospective_members,
+	get_pre_member_list_with_users,
 	reconcile_admin_memberships,
 	register_pre_member,
 	set_admin_membership,
 )
 from app.db.otp_repository import link_discord_account
-from app.db.payment_repository import register_paid_invitation
+from app.db.payment_repository import cancel_paid_invitation, get_paid_invitation_history, register_paid_invitation
 from app.db.sub_account_repository import create_invite, register_sub_account
-from app.db.user_repository import _upsert_user_record
+from app.db.user_repository import _upsert_user_record, is_paid_invitation
 from app.scripts import sync_people as script
 from app.services import discord_client
 from tests.test_schema_from_alembic import _alembic, _query, _temporary_db
@@ -111,7 +114,7 @@ def test_migration_moves_existing_data():
 	with _temporary_db() as url:
 		_alembic(url, "upgrade", "0019_year_end_applied_at")
 		_query(url, OLD_ROWS)
-		_alembic(url, "upgrade", "head")
+		_alembic(url, "upgrade", "0020_people")
 
 		expected = {
 			"1": ("main", "1+2", "in"),
@@ -131,7 +134,7 @@ def test_migration_moves_existing_data():
 
 		# 取り消してもう一度適用しても、同じ結果になる
 		_alembic(url, "downgrade", "0019_year_end_applied_at")
-		_alembic(url, "upgrade", "head")
+		_alembic(url, "upgrade", "0020_people")
 		assert _accounts(url) == expected
 
 
@@ -139,7 +142,7 @@ def test_script_applies_changes_made_by_old_code(db):
 	_query(db, OLD_ROWS)
 
 	preview = script.run(apply=False)
-	assert (preview["accounts_added"], preview["people_added"], preview["subs_linked"]) == (8, 4, 1)
+	assert (preview["accounts_added"], preview["people_added"], preview["subs_linked"], preview["payments_added"]) == (8, 4, 1, 1)
 	assert _accounts(db) == {}
 
 	assert script.run(apply=True) == preview
@@ -386,3 +389,170 @@ async def test_joined_at_is_read_from_discord(db):
 		save_guild_members(await discord_client.fetch_all_guild_members("guild", "token", client=client))
 
 	assert _query(db, "SELECT joined_at = '2026-04-01T00:00:00Z' FROM discord_accounts") == [(True,)]
+
+
+# --- 支払い（#365） ---
+
+PAYMENTS = """
+SELECT (SELECT string_agg(a.discord_id, '+' ORDER BY a.discord_id) FROM discord_accounts a WHERE a.person_id = p.person_id),
+	p.note, p.recorded_by, p.voided_by, p.void_reason
+FROM payments p ORDER BY p.recorded_at, p.voided_at NULLS LAST, p.note
+"""
+RECORDER = {"999"}
+# 1: 有効な支払い / 2: 1 のサブアカウント名義の支払い / 3: 取り消してから、もう一度記録した / 9: 取り消しただけで、ほかに記録がない
+OLD_PAYMENTS = """
+INSERT INTO user_memberships (discord_id, membership_type, owner_discord_id) VALUES
+	('1', 'member', NULL), ('2', 'sub_user', '1'), ('3', 'pre_member', NULL);
+INSERT INTO paid_invitations (id, discord_id, note, assigned_by, assigned_at) VALUES
+	('a', '1', 'first', '999', '2026-03-31T00:00:00Z'), ('b', '2', 'by sub', '999', '2026-04-02T00:00:00Z'),
+	('not-uuid', '3', 'again', '999', '2026-04-05T00:00:00Z');
+INSERT INTO role_audit_logs
+	(id, occurred_at, request_id, operation, system, target_type, target_id, action, before, after, actor_sub, actor_discord_id)
+VALUES
+	('x', '2026-04-04T00:00:00Z', 'r', 'payment_cancel', 'db', 'paid_invitation', '3', 'delete',
+	 '{"note": "wrong", "assigned_by": "999", "assigned_at": "2026-04-03T00:00:00.123456+00:00"}', '{"reason": "mistake"}', 's', '999'),
+	('y', '2026-04-07T00:00:00Z', 'r', 'payment_cancel', 'db', 'paid_invitation', '9', 'delete',
+	 '{"note": null, "assigned_by": "sub-1", "assigned_at": "2026-04-06T00:00:00+00:00"}', '{"reason": "gone"}', 'sub-1', NULL);
+"""
+DUPLICATED = "同じ人の支払いが重複していたため（#365 の移行）"
+IMPORTED = [
+	("1+2", "first", "999", None, None),
+	("1+2", "by sub", "999", None, DUPLICATED),
+	("3", "wrong", "999", "999", "mistake"),
+	("3", "again", "999", None, None),
+	("9", None, "sub-1", "sub-1", "gone"),
+]
+
+
+def _old_code_records(url, discord_id, note):
+	_query(url, f"INSERT INTO paid_invitations (discord_id, note, assigned_by) VALUES ('{discord_id}', '{note}', '999')")
+
+
+def _old_code_cancels(url, discord_id):
+	_query(url, f"""
+		INSERT INTO role_audit_logs
+			(request_id, operation, system, target_type, target_id, action, before, after, actor_discord_id)
+		SELECT 'r', 'payment_cancel', 'db', 'paid_invitation', discord_id, 'delete',
+			jsonb_build_object('note', note, 'assigned_by', assigned_by, 'assigned_at', assigned_at), '{{"reason": "old"}}', '999'
+		FROM paid_invitations WHERE discord_id = '{discord_id}'
+	""")
+	_query(url, f"DELETE FROM paid_invitations WHERE discord_id = '{discord_id}'")
+
+
+def test_migration_moves_payments():
+	with _temporary_db() as url:
+		_alembic(url, "upgrade", "0019_year_end_applied_at")
+		_query(url, OLD_PAYMENTS)
+		_alembic(url, "upgrade", "head")
+		assert _query(url, PAYMENTS) == IMPORTED
+		assert _query(url, "SELECT recorded_at = '2026-04-03T00:00:00.123456Z' FROM payments WHERE note = 'wrong'") == [(True,)]
+
+		_alembic(url, "downgrade", "0020_people")
+		_alembic(url, "upgrade", "head")
+		assert _query(url, PAYMENTS) == IMPORTED
+		assert _query(url, "SELECT count(*) FROM paid_invitations") == [(3,)]
+
+
+def test_script_imports_payments_like_migration(db):
+	_query(db, OLD_PAYMENTS)
+	result = script.run(apply=True)
+	assert (result["payments_added"], result["payments_voided"]) == (5, 0)
+	assert _query(db, PAYMENTS) == IMPORTED
+
+
+def test_script_imports_changes_made_before_deploy(db):
+	"""移行の後に古いコードが記録・取り消しした支払いを取り込み、もう一度実行しても増やさない"""
+	register_pre_member("1", "P")
+	_old_code_records(db, "1", "before")
+	assert script.run(apply=True)["payments_added"] == 1
+	assert is_paid_invitation("1")
+
+	_old_code_cancels(db, "1")
+	_old_code_records(db, "1", "after")
+	_old_code_records(db, "2", "canceled at once")
+	_old_code_cancels(db, "2")
+	result = script.run(apply=True)
+	assert (result["payments_added"], result["payments_voided"]) == (2, 1)
+	assert _query(db, PAYMENTS) == [
+		("1", "before", "999", "999", "old"), ("1", "after", "999", None, None), ("2", "canceled at once", "999", "999", "old"),
+	]
+
+	# 新しいコードで取り消した支払いは、旧テーブルに行が残っていても復活しない
+	cancel_paid_invitation("1", "new", RECORDER, AUDIT)
+	assert set(script.run(apply=True).values()) == {0}
+	assert not is_paid_invitation("1")
+
+
+def test_record_cancel_and_record_again(db):
+	register_pre_member("1", "P")
+	save_guild_members([{"user_id": "1", "username": "sample"}, {"user_id": "999", "username": "admin"}])
+	register_paid_invitation("1", "first", "999", AUDIT)
+	with pytest.raises(PaymentRecordError) as error:
+		register_paid_invitation("1", "twice", "998", AUDIT)
+	assert error.value.code == "already_recorded"
+	assert [m["is_paid"] for m in get_pre_member_list_with_users()] == [True]
+
+	cancel_paid_invitation("1", "mistake", RECORDER, AUDIT)
+	assert [m["is_paid"] for m in get_pre_member_list_with_users()] == [False]
+	register_paid_invitation("1", "second", "998", AUDIT)
+
+	assert _query(db, PAYMENTS) == [("1", "first", "999", "999", "mistake"), ("1", "second", "998", None, None)]
+	history = get_paid_invitation_history("1", RECORDER)
+	assert history["can_cancel"] is False
+	assert [(h["action"], h["note"], h["reason"], h["actor_name"]) for h in history["history"]] == [
+		("recorded", "second", None, None), ("canceled", "first", "mistake", "admin"), ("recorded", "first", None, "admin"),
+	]
+	assert get_paid_invitation_history("1", {"998"})["can_cancel"] is True
+
+
+def test_joined_member_cannot_cancel(db):
+	register_pre_member("1", "P")
+	add_to_member_list("1", "999", "memo", AUDIT)
+	assert _query(db, PAYMENTS) == [("1", "memo", "999", None, None)]
+	assert get_paid_invitation_history("1", RECORDER)["can_cancel"] is False
+	with pytest.raises(PaymentRecordError) as error:
+		cancel_paid_invitation("1", "mistake", RECORDER, AUDIT)
+	assert error.value.code == "already_joined"
+
+
+def test_payment_belongs_to_person_of_sub_account(db):
+	"""サブアカウント名義の支払いは持ち主のもの。外しても持ち主に残り、もう一度サブアカウントにできる"""
+	_query(db, "INSERT INTO user_memberships (discord_id, membership_type, owner_discord_id) VALUES ('1', 'member', NULL), ('2', 'sub_user', '1')")
+	_query(db, f"INSERT INTO role_member_assignments VALUES ('{MEMBER}', '1'), ('{SUB}', '2')")
+	_old_code_records(db, "2", "by sub")
+	script.run(apply=True)
+	assert (is_paid_invitation("1"), is_paid_invitation("2")) == (True, True)
+
+	_save({SUB: _remove("2")})
+	assert (is_paid_invitation("1"), is_paid_invitation("2")) == (True, False)
+	assert _accounts(db)["2"] == ("main", None, "none")
+
+	_save({SUB: _add("2")}, {"2": "1"})
+	assert _query(db, PAYMENTS) == [("1+2", "by sub", "999", None, None)]
+
+
+def test_canceled_payment_moves_to_owner(db):
+	_save({MEMBER: _add("1")})
+	register_pre_member("2", "P")
+	register_paid_invitation("2", "wrong", "999", AUDIT)
+	cancel_paid_invitation("2", "mistake", RECORDER, AUDIT)
+	create_invite("1", "hash")
+
+	register_sub_account("hash", "2", AUDIT)
+
+	assert _people(db) == (1, 0)
+	assert _query(db, PAYMENTS) == [("1+2", "wrong", "999", "999", "mistake")]
+
+
+def test_dev_role_switcher_switches_payment(db):
+	for is_paid in (True, True, False):
+		_switch_role_tx("1", "pre_member", is_paid)
+		assert is_paid_invitation("1") is is_paid
+	assert _query(db, "SELECT count(*), count(voided_at) FROM payments") == [(2, 2)]
+
+
+def test_dev_role_switcher_keeps_payment_of_owner(db):
+	_save({MEMBER: _add("1"), SUB: _add("2")}, {"2": "1"})
+	register_paid_invitation("1", None, "999", AUDIT)
+	_switch_role_tx("2", "pre_member", False)
+	assert (is_paid_invitation("1"), is_paid_invitation("2")) == (True, False)

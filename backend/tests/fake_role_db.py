@@ -2,7 +2,7 @@
 インメモリの代替。リポジトリ関数が発行する SQL だけを解釈する。
 people / discord_accounts への書き込み（sync_people など。#364）は people_sql に控えるだけで、解釈しない（実 DB のテスト test_people.py で確認する）。
 user_memberships の既存行の確認（register_pre_member の SELECT）は、未登録として扱う。
-本会員化（upsert_student_profile_and_promote）のため、paid_invitations と student_profiles も最小限だけ扱う。
+本会員化（upsert_student_profile_and_promote）のため、payments と student_profiles も最小限だけ扱う。
 deadlock_on に SQL の先頭を入れると、その文を実行したとき deadlocks 回まで DeadlockDetected を送出する（#264）。
 
 _connect() の代わりに使い、with を抜けるときに _PooledConnection と同じく、正常終了なら commit、例外なら rollback する。
@@ -27,6 +27,8 @@ AUDIT_COLUMNS = (
 
 def is_people_sql(sql: str) -> bool:
 	"""people / discord_accounts を合わせる SQL か（app/db/people_repository.py。#364）。"""
+	if "FROM payments" in sql or sql.startswith("SELECT person_id FROM discord_accounts"):
+		return False  # 支払いの確認と、支払う人の取得（#365）
 	return "discord_accounts" in sql or "SELECT owner_discord_id FROM user_memberships WHERE discord_id = ANY(%s)" in sql
 
 
@@ -47,7 +49,7 @@ class FakeRoleDB:
 		self.owners: dict[str, str] = {}
 		# sub_account_invites。token_hash -> 行
 		self.invites: dict[str, dict[str, Any]] = {}
-		self.paid_invitations: set[str] = set()
+		self.paid_ids: set[str] = set()
 		# discord_id -> profile_id
 		self.student_profiles: dict[str, str] = {}
 		# discord_id -> 最新の OTP の (verified, email_aoyama)
@@ -102,13 +104,13 @@ class FakeRoleDB:
 	def _state(self):
 		return (
 			copy.deepcopy(self.categories), copy.deepcopy(self.roles), set(self.assignments),
-			dict(self.memberships), set(self.paid_invitations), dict(self.student_profiles), list(self.audit_logs),
+			dict(self.memberships), set(self.paid_ids), dict(self.student_profiles), list(self.audit_logs),
 			dict(self.owners), copy.deepcopy(self.invites),
 		)
 
 	def _restore(self, state) -> None:
 		(
-			self.categories, self.roles, self.assignments, self.memberships, self.paid_invitations,
+			self.categories, self.roles, self.assignments, self.memberships, self.paid_ids,
 			self.student_profiles, self.audit_logs, self.owners, self.invites,
 		) = state
 
@@ -281,11 +283,12 @@ class FakeCursor:
 			self._rows = [(1,)] if (params[0], "sub_user") in db.memberships else []
 		elif q.startswith("SELECT 1 FROM role_member_assignments WHERE user_id = %s AND role_id = ANY(%s)"):
 			self._rows = [(1,)] if any((r, params[0]) in db.assignments for r in params[1]) else []
-		elif q.startswith("SELECT discord_id FROM paid_invitations WHERE discord_id = %s"):
-			self._rows = [(params[0],)] if params[0] in db.paid_invitations else []
-		elif q.startswith("INSERT INTO paid_invitations"):
-			db.paid_invitations.add(params[0])
-			self.rowcount = 1
+		elif q == "SELECT person_id FROM discord_accounts WHERE discord_id = %s":
+			# 人の ID は、Discord ID と同じとみなす
+			self._rows = [(params[0],)]
+		elif q.startswith("INSERT INTO payments (person_id, note, recorded_by)"):
+			self._rows = [] if params[0] in db.paid_ids else [(datetime.now(timezone.utc),)]
+			db.paid_ids.add(params[0])
 		elif q.startswith("DELETE FROM user_memberships WHERE discord_id = %s AND membership_type = 'pre_member'"):
 			if (params[0], "pre_member") in db.memberships:
 				assigned_by = db.memberships.pop((params[0], "pre_member"))
@@ -297,8 +300,8 @@ class FakeCursor:
 		elif q.startswith("SELECT 1 FROM user_memberships WHERE discord_id = %s AND membership_type IN ('member', 'sub_user')"):
 			held = db.membership_types_of(params[0]) & {"member", "sub_user"}
 			self._rows = [(1,)] if held else []
-		elif q.startswith("SELECT 1 FROM paid_invitations WHERE discord_id = %s"):
-			self._rows = [(1,)] if params[0] in db.paid_invitations else []
+		elif q.startswith("SELECT 1 FROM payments p JOIN discord_accounts a"):
+			self._rows = [(1,)] if params[0] in db.paid_ids else []
 		elif q == "SELECT 1 FROM student_profiles WHERE discord_id = %s":
 			self._rows = [(1,)] if params[0] in db.student_profiles else []
 		elif q.startswith("SELECT verified, email_aoyama FROM otp_records WHERE discord_id = %s"):

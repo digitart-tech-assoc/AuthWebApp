@@ -1,6 +1,6 @@
-"""役割: 人（people）と Discord アカウント（discord_accounts）を、今のテーブルに合わせる（#364）
+"""役割: 人（people）と Discord アカウント（discord_accounts）を今のテーブルに合わせ、旧テーブルの支払いを取り込む（#364、#365）
 
-マイグレーション（0020）からデプロイまでの間は、古いコードが新しいテーブルに書かない。その間の変更を、デプロイの後に反映する。
+マイグレーション（0020・0021）からデプロイまでの間は、古いコードが新しいテーブルに書かない。その間の変更を、デプロイの後に反映する。
 既定では件数を表示するだけで、何も書き込まない。すべて 0 なら、食い違いはない。
 
 使い方（Backend のコンテナ内で実行する。DATABASE_URL が必要）:
@@ -19,6 +19,7 @@ from dataclasses import asdict
 
 from app.db.connection import _connect
 from app.db.membership_assignment_repository import lock_memberships
+from app.db.payment_import import import_old_payments
 from app.db.people_repository import fetch_all_discord_ids, sync_people
 
 
@@ -27,16 +28,17 @@ def run(apply: bool) -> dict[str, int]:
 	with _connect() as conn:
 		with conn.cursor() as cur:
 			lock_memberships(cur)
-			result = sync_people(cur, fetch_all_discord_ids(cur))
+			people = sync_people(cur, fetch_all_discord_ids(cur))
+			payments = import_old_payments(cur)
 		if apply:
 			conn.commit()
 		else:
 			conn.rollback()
-	return asdict(result) if result is not None else {}
+	return {**(asdict(people) if people is not None else {}), **asdict(payments)}
 
 
 def main(argv: list[str] | None = None) -> int:
-	parser = argparse.ArgumentParser(description="people と discord_accounts を、今のテーブルに合わせる（#364）")
+	parser = argparse.ArgumentParser(description="people と discord_accounts を今のテーブルに合わせ、旧テーブルの支払いを取り込む（#364、#365）")
 	parser.add_argument("--apply", action="store_true", help="変更を反映する（指定しなければ件数の確認だけ）")
 	args = parser.parse_args(argv)
 	print(json.dumps({"mode": "apply" if args.apply else "dry-run", **run(args.apply)}, indent=2))

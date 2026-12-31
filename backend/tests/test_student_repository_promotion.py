@@ -49,7 +49,7 @@ class _FakeCursor:
 		elif "FROM user_memberships" in normalized and normalized.startswith("SELECT"):
 			# member / sub_user の行の確認（#264）。このファイルでは常にないものとして扱う
 			self._result = None
-		elif "FROM paid_invitations" in normalized:
+		elif "FROM payments" in normalized:
 			self._result = (1,) if self._conn.is_paid else None
 		elif "FROM otp_records" in normalized:
 			# 最新の OTP の (verified, email_aoyama)（#360）
@@ -152,7 +152,7 @@ def test_promotion_locks_eligibility_rows_before_writes(monkeypatch):
 	assert conn.executed[0] == "SELECT pg_advisory_xact_lock(hashtext(%s))"
 	assert conn.params[0] == ("membership",)
 	assert "FOR UPDATE" in conn.executed[1] and "membership_type = 'pre_member'" in conn.executed[1]
-	assert "FOR SHARE" in conn.executed[2] and "expires_at > now()" in conn.executed[2]
+	assert "FOR SHARE" in conn.executed[2] and "p.voided_at IS NULL" in conn.executed[2]
 	assert any("DELETE FROM user_memberships" in sql for sql in _writes(conn))
 	assert any("INSERT INTO user_memberships" in sql and "'member'" in sql for sql in _writes(conn))
 	assert conn.committed
@@ -164,7 +164,7 @@ def test_promotion_skips_eligibility_check_for_registered_user(monkeypatch):
 
 	assert _promote(require_eligibility=False) == ("prof_test", False, None, ())
 
-	assert not any("FROM paid_invitations" in sql for sql in conn.executed)
+	assert not any("FROM payments" in sql for sql in conn.executed)
 	# プロフィール更新では種別を変えないため、共通のロックも取らない（#264）
 	assert not any("pg_advisory_xact_lock" in sql for sql in conn.executed)
 	assert conn.committed

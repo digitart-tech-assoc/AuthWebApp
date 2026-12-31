@@ -31,7 +31,7 @@ from app.db.audit_repository import (
 	assignment_diff,
 	insert_audit_logs,
 )
-from app.db.people_repository import sync_people
+from app.db.people_repository import has_active_payment, sync_people
 from app.db.profile_role_repository import remove_grade_roles_from_obog
 
 logger = logging.getLogger(__name__)
@@ -92,9 +92,8 @@ def fetch_sub_account_ids(cur: Any, owner_discord_id: str) -> list[str]:
 
 
 def has_member_records(cur: Any, discord_id: str) -> bool:
-	"""支払いの記録か学生プロフィールがあるか（ある人は、統合できるまでサブアカウントにしない。#364）。"""
-	cur.execute("SELECT 1 FROM paid_invitations WHERE discord_id = %s", (discord_id,))
-	if cur.fetchone() is not None:
+	"""取り消していない支払いか学生プロフィールがあるか（ある人は、統合できるまでサブアカウントにしない。#364）。"""
+	if has_active_payment(cur, discord_id):
 		return True
 	cur.execute("SELECT 1 FROM student_profiles WHERE discord_id = %s", (discord_id,))
 	return cur.fetchone() is not None

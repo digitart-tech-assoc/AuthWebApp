@@ -183,7 +183,7 @@ class _Cursor:
 			self._rows = self.targets
 		elif q.startswith("SELECT id, student_number, grade, department FROM student_profiles"):
 			self._row = self.existing
-		elif re.match(r"SELECT 1 FROM user_memberships .*'pre_member'", q) or "FROM paid_invitations" in q:
+		elif re.match(r"SELECT 1 FROM user_memberships .*'pre_member'", q) or "FROM payments" in q:
 			self._row = (1,)
 		elif "FROM otp_records" in q:
 			self._row = (True, "a@example.com")
