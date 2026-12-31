@@ -2,7 +2,7 @@
 
 - 先に Backend に登録し、応答の会員種別で付けるロールを決める
 - 登録済みのサブアカウントには、pre-member ではなく sub垢 ロールを付ける
-- 再参加した会員には、pre-member ではなく会員ロールを付ける
+- 再参加した会員には会員ロール、OB/OG には OB/OG ロールを付け、pre-member ロールは付けない
 - Backend に確認できなかったときは、これまでどおり pre-member ロールを付ける
 """
 
@@ -21,6 +21,7 @@ GUILD_ID = "100000000000000001"
 PRE_ROLE_ID = "200000000000000002"
 MEMBER_ROLE_ID = "200000000000000005"
 MEMBER_ROLE_ID_2 = "200000000000000006"
+OBOG_ROLE_ID = "200000000000000007"
 SUB_ROLE_ID = "200000000000000003"
 SUB_ROLE_ID_2 = "200000000000000004"
 MEMBER_ID = 300000000000000003
@@ -89,7 +90,7 @@ class OnMemberJoinTest(unittest.TestCase):
 
 		with mock.patch.multiple(
 			main, DISCORD_GUILD_ID=GUILD_ID, PRE_MEMBER_ROLE_ID=PRE_ROLE_ID,
-			SUB_USER_ROLE_IDS=sub_role_ids, MEMBER_ROLE_IDS=member_role_ids,
+			SUB_USER_ROLE_IDS=sub_role_ids, MEMBER_ROLE_IDS=member_role_ids, OBOG_ROLE_IDS=OBOG_ROLE_ID,
 		), mock.patch.object(main.httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(handle), **kw)), \
 			mock.patch.object(role_audit, "RETRY_DELAYS_SECONDS", ()), self.assertLogs(main.logger, level="INFO") as logs:
 			asyncio.run(run())
@@ -127,6 +128,12 @@ class OnMemberJoinTest(unittest.TestCase):
 
 		self.assertEqual(assigned, [MEMBER_ROLE_ID, MEMBER_ROLE_ID_2])
 		self.assertEqual(events, ["register", "add_roles", "add_roles"])
+		self.assertNotIn(f"Registered {MEMBER_ID}", output)
+
+	def test_rejoined_obog_gets_only_obog_role(self) -> None:
+		assigned, _, output = self._join(_registered("obog"))
+
+		self.assertEqual(assigned, [OBOG_ROLE_ID])
 		self.assertNotIn(f"Registered {MEMBER_ID}", output)
 
 	def test_rejoined_member_without_configured_role_gets_no_role(self) -> None:

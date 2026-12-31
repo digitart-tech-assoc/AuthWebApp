@@ -380,14 +380,16 @@ def test_promotion_rejects_member_or_sub_user(db, setup):
 	assert db.writes() == []
 
 
-def test_promotion_allows_obog_row(db):
-	# obog は member / sub垢 と同時に持てない種別ではないため、入会資格の判定には含めない
+def test_promotion_rejects_obog_row(db):
+	# member と obog は同時に持てない（#368）
 	_eligible(db)
 	db.add_membership(USER, "obog")
+	before = _state(db)
 
-	assert _promote() == ("prof_test", True, None, ())
+	with pytest.raises(RegistrationNotEligibleError):
+		_promote()
 
-	assert db.membership_types_of(USER) == {"member", "obog"}
+	assert _state(db) == before
 
 
 @pytest.mark.asyncio
@@ -447,16 +449,19 @@ def test_register_pre_member_takes_lock_first(db):
 	[
 		("member-row", "member"),
 		("sub_user-row", "sub_user"),
+		("obog-row", "obog"),
 		("sub-assignment", "sub_user"),
 		# 両方の行がある既存データは、Bot の同期と同じく sub_user を優先する
 		("both-rows", "sub_user"),
 	],
 )
-def test_register_pre_member_skips_member_or_sub_user(db, setup, membership_type):
+def test_register_pre_member_skips_joined_types(db, setup, membership_type):
 	if setup == "member-row":
 		db.add_membership(USER, "member")
 	elif setup == "sub_user-row":
 		db.add_membership(USER, "sub_user")
+	elif setup == "obog-row":
+		db.add_membership(USER, "obog")
 	elif setup == "both-rows":
 		db.add_membership(USER, "member")
 		db.add_membership(USER, "sub_user")
@@ -467,21 +472,11 @@ def test_register_pre_member_skips_member_or_sub_user(db, setup, membership_type
 	result = _register()
 
 	assert (result["created"], result["role_assignment_created"]) == (False, False)
-	assert result["message"] == "Already member or sub_user"
+	assert result["message"] == "Already member, sub_user or obog"
 	# Bot が参加時に付けるロールを決めるのに使う（#342）
 	assert result["membership_type"] == membership_type
 	assert _state(db) == before
 	assert db.writes() == []
-
-
-def test_register_pre_member_allows_obog(db):
-	# obog は同時に持てない種別ではないため、判定に含めない（本会員化と同じ）
-	db.add_membership(USER, "obog")
-
-	assert _register()["created"] is True
-
-	assert db.membership_types_of(USER) == {"obog", "pre_member"}
-	assert db.members_of(PRE) == {USER}
 
 
 def test_register_pre_member_retries_deadlock_once(db):

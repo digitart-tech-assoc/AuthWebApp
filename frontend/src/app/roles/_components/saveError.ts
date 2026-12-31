@@ -101,7 +101,7 @@ export function saveErrorMessage(cause: SaveErrorCause, roles: Role[], members: 
     case "membership_assignment_invalid": {
       const detail = membershipCauseMessage(cause, members);
       if (detail) return `保存できませんでした。${detail}`;
-      return "会員種別のロールの組み合わせが正しくないため、保存できませんでした。member と sub垢、pre-member と member・sub垢 は同時に付けられません。種別のロールが複数ある場合は、すべて付けるか、すべて外してください。";
+      return "会員種別のロールの組み合わせが正しくないため、保存できませんでした。member・sub垢・OB/OG・pre-member は、1 人に 1 つしか付けられません。種別のロールが複数ある場合は、すべて付けるか、すべて外してください。";
     }
     case "protected_role_assignment": {
       const role = roleLabel(cause.roleId, roles);

@@ -6,7 +6,7 @@
 
 - admin の行は保存では変更しない（admin ロールは Discord で直接付け外しし、sync で取り込む）
 - 1 種別に複数のロールがある場合（MEMBER_ROLE_IDS など）、すべてを持つときだけその種別とし、一部だけ持つ状態にする保存は拒否する
-- member と sub垢 の両方、または pre-member と member / sub垢 の両方を持つ状態にする保存は拒否する
+- 2 つ以上の種別（member / sub垢 / OB/OG / pre-member）を持つ状態にする保存は拒否する（#368）
 - sub垢 を新しく付ける保存は、本アカウント（持ち主）の指定がなければ拒否する（#364）
 
 会員種別を変える経路（保存・/members/member/add・本会員化・pre_member の登録）は、トランザクションの最初に共通のロック（lock_memberships）を取る（#264・#276）。
@@ -44,11 +44,14 @@ SAVE_MANAGED_TYPES: tuple[str, ...] = (
 	MembershipType.PRE_MEMBER,
 )
 
-# 同時に持つ状態にする保存を拒否する種別の組
+# 同時に持つ状態にする保存を拒否する種別の組（すべての組。会員種別は 1 人 1 つ。#368）
 EXCLUSIVE_TYPE_PAIRS: tuple[tuple[str, str], ...] = (
 	(MembershipType.MEMBER, MembershipType.SUB_USER),
 	(MembershipType.PRE_MEMBER, MembershipType.MEMBER),
 	(MembershipType.PRE_MEMBER, MembershipType.SUB_USER),
+	(MembershipType.MEMBER, MembershipType.OBOG),
+	(MembershipType.PRE_MEMBER, MembershipType.OBOG),
+	(MembershipType.OBOG, MembershipType.SUB_USER),
 )
 
 
@@ -99,12 +102,15 @@ def has_member_records(cur: Any, discord_id: str) -> bool:
 	return cur.fetchone() is not None
 
 
-def is_member_or_sub_user(cur: Any, discord_id: str, sub_user_role_ids: Iterable[str]) -> bool:
-	"""member / sub_user の行、または sub垢 ロールの割当があるか（呼び出し元のトランザクションで読む）。"""
+def has_joined_type(cur: Any, discord_id: str, sub_user_role_ids: Iterable[str]) -> bool:
+	"""member / sub_user / obog の行、または sub垢 ロールの割当があるか（呼び出し元のトランザクションで読む）。
+
+	ある人は、pre_member として登録したり、本入会させたりしない（#276・#368）。
+	"""
 	cur.execute(
 		"""
 		SELECT 1 FROM user_memberships
-		WHERE discord_id = %s AND membership_type IN ('member', 'sub_user')
+		WHERE discord_id = %s AND membership_type IN ('member', 'sub_user', 'obog')
 		LIMIT 1
 		""",
 		(discord_id,),
