@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
 
 JST = timezone(timedelta(hours=9))
@@ -50,3 +51,16 @@ def calculate_grade(student_number: str, now: datetime | None = None) -> int | N
 		return None
 	grade = academic_year(now) - entrance + 1
 	return grade if 1 <= grade <= max_grade(student_number) else None
+
+
+# 仮入会フォーム（在学生向け）が作る大学メール。先頭の 1 文字は学生番号の先頭を置き換えたもの（student.py の _generate_student_email）
+_STUDENT_EMAIL = re.compile(r"([abcds])([a-z0-9]{7})@aoyama\.ac\.jp")
+_STUDENT_NUMBER_HEAD = {"a": "1", "b": "2", "c": "3", "d": "4", "s": "S"}
+
+
+def student_number_from_email(email: str | None, form_type: str | None) -> str | None:
+	"""在学生向けフォームの大学メールから学生番号を求める。ほかの区分や、形式が違うメールは None"""
+	if form_type != "aoyama-student":
+		return None
+	match = _STUDENT_EMAIL.fullmatch((email or "").strip().lower())
+	return _STUDENT_NUMBER_HEAD[match[1]] + match[2].upper() if match else None
