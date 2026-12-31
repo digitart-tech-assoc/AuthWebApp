@@ -133,6 +133,11 @@ def main(argv: list[str] | None = None) -> int:
 		return report("dry-run", execute(apply=False))
 	if not args.summary_saved:
 		preview = execute(apply=False)
+		# 確認に失敗した人の申請は rows に入らないため、消す申請がないとは判断できない
+		if preview.get("error") or preview.get("errors"):
+			return report("refused", {
+				**preview, "error": preview.get("error") or "事前の確認に失敗した人がいるため、何も消していません。もう一度実行してください",
+			})
 		if preview["rows"].get("join_requests"):
 			return report("refused", {
 				"error": "申請を消す前に、匿名の集計を保存し、--summary-saved を付けてください（docs/analytics/retention.md）",

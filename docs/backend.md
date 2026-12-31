@@ -160,7 +160,7 @@ python -m app.scripts.purge_withdrawn --discord-id <Discord ID> --apply --summar
 
 1. 管理画面の「Discord から同期」を実行する（サーバーを抜けたことを反映するため）。
 2. 引数なしで実行し、件数を確認する。
-3. `rows` に `join_requests` があれば、[匿名の集計](analytics/retention.md)を保存する。`--summary-saved` は、保存したことを示すためのもので、付けないと申請を消せない。
+3. `rows` に `join_requests` があれば、[匿名の集計](analytics/retention.md)を保存する。`--summary-saved` は、保存したことを示すためのもので、付けないと申請を消せない。付けずに `--apply` を実行したときは、先に件数を確認し、確認に失敗した人がいれば、だれの情報も消さずに終わる。
 4. `--apply` を付けて実行する。
 5. `still_in_server` に Discord ID が出たら、その人をサーバーから外し、手順 1 からやり直す。
 
