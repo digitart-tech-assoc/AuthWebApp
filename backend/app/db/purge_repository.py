@@ -178,6 +178,7 @@ def _purge_registration(cur: Any, ids: list[str], withdrawn_at: datetime | None,
 		WITH emails AS (
 			SELECT lower(email_aoyama) AS email FROM student_profiles WHERE discord_id = ANY(%s) AND email_verified
 			UNION SELECT lower(email_aoyama) FROM otp_records WHERE discord_id = ANY(%s) AND verified
+			UNION SELECT lower(email) FROM email_verifications WHERE person_id = ANY(%s::uuid[]) AND verified_at IS NOT NULL
 		)
 		DELETE FROM join_requests j
 		WHERE (j.discord_id = ANY(%s) OR j.person_id = ANY(%s::uuid[]) OR (
@@ -187,7 +188,7 @@ def _purge_registration(cur: Any, ids: list[str], withdrawn_at: datetime | None,
 			)
 		)) AND (%s::timestamptz IS NULL OR j.updated_at <= %s::timestamptz)
 		""",
-		(ids, ids, ids, person_ids, ids, withdrawn_at, withdrawn_at),
+		(ids, ids, person_ids, ids, person_ids, ids, withdrawn_at, withdrawn_at),
 	)
 	_run(
 		cur, counts, "member_survey_responses",
@@ -206,7 +207,8 @@ def _purge_registration(cur: Any, ids: list[str], withdrawn_at: datetime | None,
 		cur, counts, "member_survey_responses",
 		"DELETE FROM member_survey_responses WHERE person_id = ANY(%s::uuid[])", (person_ids,),
 	)
-	_run(cur, counts, "memberships", "DELETE FROM memberships WHERE person_id = ANY(%s::uuid[])", (person_ids,))
+	for table in ("memberships", "email_verifications"):
+		_run(cur, counts, table, f"DELETE FROM {table} WHERE person_id = ANY(%s::uuid[])", (person_ids,))
 	for table in ("student_profiles", "otp_records", "year_end_responses", "pre_member_removal_log"):
 		_run(cur, counts, table, f"DELETE FROM {table} WHERE discord_id = ANY(%s)", (ids,))
 	_run(

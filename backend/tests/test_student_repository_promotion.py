@@ -51,7 +51,7 @@ class _FakeCursor:
 			self._result = None
 		elif "FROM payments" in normalized:
 			self._result = (1,) if self._conn.is_paid else None
-		elif "FROM otp_records" in normalized:
+		elif "FROM email_verifications" in normalized:
 			# 最新の OTP の (verified, email_aoyama)（#360）
 			self._result = self._conn.otp
 		elif normalized.startswith("SELECT id, student_number, grade, department FROM student_profiles"):
@@ -327,4 +327,4 @@ def test_email_is_marked_verified_only_after_otp_check(monkeypatch, require_elig
 		assert params[-5:] == (require_eligibility, EMAIL, require_eligibility, EMAIL, "test-discord-id")
 	else:
 		assert params[-2:] == (require_eligibility, require_eligibility)
-	assert any("FROM otp_records" in sql for sql in conn.executed) is require_eligibility
+	assert any("FROM email_verifications" in sql for sql in conn.executed) is require_eligibility

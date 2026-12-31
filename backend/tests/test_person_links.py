@@ -17,7 +17,7 @@ from app.db.otp_repository import (
 	verify_otp,
 )
 from app.db.payment_repository import register_paid_invitation
-from app.db.student_repository import upsert_student_profile_and_promote
+from app.db.student_repository import create_otp_record, upsert_student_profile_and_promote, verify_otp_transactional
 from app.db.sub_account_repository import create_invite, register_sub_account
 from app.scripts import sync_people as script
 from app.utils.otp import hash_otp_code
@@ -87,10 +87,8 @@ def _apply_and_verify(email=MAIL, link_hash=None):
 def _join(url, discord_id):
 	"""本入会の手続き（支払い → 大学メールの確認 → プロフィールの登録）"""
 	register_paid_invitation(discord_id, None, "999", AUDIT)
-	_query(url, f"""
-		INSERT INTO otp_records (id, discord_id, email_aoyama, code, verified, verified_at, expires_at)
-		VALUES ('o{discord_id}', '{discord_id}', '{MAIL}', 'x', TRUE, now(), now())
-	""")
+	create_otp_record(discord_id, MAIL, hash_otp_code("123456"), 10)
+	verify_otp_transactional(discord_id, "123456")
 	upsert_student_profile_and_promote(
 		f"p{discord_id}", discord_id, "15826001", "見本", "みほん", "学科", "", "000", MAIL, [MEMBER],
 		audit=AUDIT, pre_member_role_id=PRE, sub_user_role_ids=[SUB],

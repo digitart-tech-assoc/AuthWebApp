@@ -309,26 +309,6 @@ class TestOTPUtils:
 
 
 # ============================================================================
-# student._generate_otp_code — student.py 内の OTP 生成
-# ============================================================================
-
-class TestStudentOTPGenerate:
-    """student._generate_otp_code の仕様固定テスト"""
-
-    def test_default_length(self):
-        from app.api.v1.student import _generate_otp_code
-        code = _generate_otp_code()
-        assert len(code) == 6
-        assert code.isdigit()
-
-    def test_custom_length(self):
-        from app.api.v1.student import _generate_otp_code
-        code = _generate_otp_code(length=8)
-        assert len(code) == 8
-        assert code.isdigit()
-
-
-# ============================================================================
 # membership_repository — ボイラープレート統合テスト
 # ============================================================================
 
@@ -480,10 +460,10 @@ class TestStudentOTPHashing:
         code_hash = hash_otp_code(otp_code)
 
         with patch("app.db.student_repository._connect", return_value=MagicMock(__enter__=MagicMock(return_value=mock_conn))):
-            create_otp_record("otp_123", "discord_456", "a123@aoyama.ac.jp", code_hash, datetime.now(timezone.utc))
+            create_otp_record("discord_456", "a123@aoyama.ac.jp", code_hash, 10)
             sql, params = mock_cur.execute.call_args[0]
-            assert "INSERT INTO otp_records" in sql
-            stored_hash = params[3]
+            assert "INSERT INTO email_verifications" in sql
+            stored_hash = params[2]
             # 平文ではなくハッシュ値が保存されていること
             assert stored_hash != otp_code
             assert verify_otp_code(otp_code, stored_hash) is True

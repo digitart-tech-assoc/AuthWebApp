@@ -27,8 +27,8 @@ AUDIT_COLUMNS = (
 
 def is_people_sql(sql: str) -> bool:
 	"""people / discord_accounts を合わせる SQL か（app/db/people_repository.py。#364）。"""
-	if "FROM payments" in sql or sql.startswith("SELECT person_id FROM discord_accounts"):
-		return False  # 支払いの確認と、支払う人の取得（#365）
+	if any(s in sql for s in ("FROM payments", "FROM email_verifications")) or sql.startswith("SELECT person_id FROM discord_accounts"):
+		return False  # 支払いの確認と、支払う人の取得（#365）、認証コードの確認（#367）
 	return "discord_accounts" in sql or "SELECT owner_discord_id FROM user_memberships WHERE discord_id = ANY(%s)" in sql
 
 
@@ -53,7 +53,7 @@ class FakeRoleDB:
 		# discord_id -> profile_id
 		self.student_profiles: dict[str, str] = {}
 		# discord_id -> 最新の OTP の (verified, email_aoyama)
-		self.otp_records: dict[str, tuple[bool, str]] = {}
+		self.email_verifications: dict[str, tuple[bool, str]] = {}
 		self.audit_logs: list[dict[str, Any]] = []
 		self.advisory_locks: list[str] = []
 		self.executed: list[str] = []
@@ -304,8 +304,8 @@ class FakeCursor:
 			self._rows = [(1,)] if params[0] in db.paid_ids else []
 		elif q == "SELECT 1 FROM student_profiles WHERE discord_id = %s":
 			self._rows = [(1,)] if params[0] in db.student_profiles else []
-		elif q.startswith("SELECT verified, email_aoyama FROM otp_records WHERE discord_id = %s"):
-			self._rows = [db.otp_records[params[0]]] if params[0] in db.otp_records else []
+		elif q.startswith("SELECT verified_at IS NOT NULL, email FROM email_verifications WHERE person_id = ("):
+			self._rows = [db.email_verifications[params[0]]] if params[0] in db.email_verifications else []
 		elif q.startswith("SELECT id, student_number, grade, department FROM student_profiles WHERE discord_id = %s FOR UPDATE"):
 			profile_id = db.student_profiles.get(params[0])
 			self._rows = [(profile_id, "", None, "")] if profile_id is not None else []

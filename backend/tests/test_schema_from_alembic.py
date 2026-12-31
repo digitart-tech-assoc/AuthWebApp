@@ -52,6 +52,7 @@ EXPECTED_COLUMNS = {
 	"join_requests": "id email name form_type status metadata created_at updated_at discord_id discord_linked_at link_token_hash link_token_expires_at person_id student_id department src pending_application",
 	"otp_codes": "id join_request_id code_hash expires_at verified_at attempt_count created_at",
 	"otp_records": "id discord_id email_aoyama code attempt_count verified verified_at expires_at created_at",
+	"email_verifications": "id join_request_id person_id email code_hash attempt_count expires_at verified_at created_at",
 	"member_survey_responses": (
 		"id profile_id student_number join_request_id digitart_channels digitart_channels_other circle_search_channels "
 		"circle_search_other discord_invite_source discord_invite_other interested_fields interested_fields_other motivations "
