@@ -39,7 +39,7 @@
 ```
 
 * `name`: 前後の空白を除いて 1〜100 文字。制御文字や書式文字（Unicode カテゴリ `C*`）は使用不可。メールの本文と宛先表示名には使用しない。
-* `metadata`: `join_requests` に専用カラムがないフォーム固有の項目を入れ、`join_requests.metadata`（JSONB）に保存する。省略時は `{}`。
+* `metadata`: フォーム固有の項目。`student_id`・`department`・`src` は `join_requests` の同じ名前の列に、ほかは `join_requests.metadata` に保存する（#366）。省略時は `{}`。`student_id` と `department` は、100 文字以内の文字列でなければ、その項目だけを捨てる。
   * `prospective-student`: `year`（入学予定年度、整数）。**必須**。`department`（学部学科）。フォームでは必須だが、Backend では検証しない。
   * `aoyama-student`: `student_id`（学生番号）
   * 両フォーム共通（任意）: `survey`（仮入会のアンケートの回答）、`src`（流入元。QR コードなどの URL の `?s=` の値）。下の「アンケートの回答と流入元」を参照。
@@ -83,7 +83,7 @@ Backend（`app/services/provisional_survey.py` の `sanitize_join_metadata`）�
 | 既存の `status` | 扱い |
 |---|---|
 | `pending` / `failed`（未認証） | 申請内容をすぐ更新し、`status` を `pending` に戻す |
-| `verified`（認証済み） | 申請内容はまだ変えず、`metadata.pending_application` に `{name, form_type, metadata}` として置く。OTP の認証に成功した時点で反映し、`pending_application` を消す。認証しなければ元の申請内容のまま |
+| `verified`（認証済み） | 申請内容はまだ変えず、`pending_application` 列に `{name, form_type, metadata}` として置く。OTP の認証に成功した時点で反映し、`NULL` に戻す。認証しなければ元の申請内容のまま |
 | `completed` | `409 Conflict` |
 
 認証済みの申請は、そのメールアドレスを持つ本人が認証したものなので、認証していない申請で上書きしない。
@@ -134,7 +134,7 @@ Backend（`app/services/provisional_survey.py` の `sanitize_join_metadata`）�
 
 * `discord_link_token`: 「Discord で参加」（[`POST /api/v1/join/discord`](#post-apiv1joindiscord)）で使う。1 回限り・15 分有効（`JOIN_LINK_TOKEN_EXPIRY_MINUTES`）で、DB にはハッシュだけを保存する。申請 ID はメールアドレスを知っていれば取得できるため、申請 ID では結び付けない。
 
-認証に成功すると、同じトランザクションで `join_requests.status` を `verified` にする（`completed` のときは変えない）。`metadata.pending_application` があれば、その申請内容もこのとき反映する（[再申請](#同じメールアドレスからの再申請)）。認証に失敗したときは `join_requests` を変えない。
+認証に成功すると、同じトランザクションで `join_requests.status` を `verified` にする（`completed` のときは変えない）。`pending_application` があれば、その申請内容もこのとき反映する（[再申請](#同じメールアドレスからの再申請)）。認証に失敗したときは `join_requests` を変えない。
 
 ### エラーレスポンス
 * `400 Bad Request`: 次のいずれかの場合。`detail` は `"Invalid or expired OTP code"`。

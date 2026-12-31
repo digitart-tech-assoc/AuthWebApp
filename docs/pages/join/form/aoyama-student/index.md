@@ -42,7 +42,7 @@ UI 刷新済みの画面です（[UI 設計方針](../../../../frontend/ui-desig
 | 学生番号 | string | ○ | `/^[1234S][A-Za-z0-9]{7}$/` | 8桁の学生番号（先頭は1/2/3/4/S） |
 | メールアドレス | email | ○ | 自動導出 | 学生番号から自動生成（表示のみ・編集不可） |
 
-- 学生番号は `join_requests` に専用カラムがないため、`metadata.student_id` として送信する。
+- 学生番号は `metadata.student_id` として送信する（Backend が `join_requests.student_id` に保存する。#366）。
 - 質問・連絡事項の入力欄は設けない。補足欄でお問い合わせフォーム（`/contact`）へ誘導する。
 
 ### アンケートの回答（#309）

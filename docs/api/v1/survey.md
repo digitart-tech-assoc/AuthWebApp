@@ -2,7 +2,7 @@
 
 本ドキュメントは、本入会手続き時に回答されるアンケートの保存 API と、仮入会の申請との照合 API の仕様です。
 
-設問は版（`version`）で管理します。現在の版は `2027-v1`（#310）です。設問・選択肢の文言を変えるときは版を上げ、Frontend の `app/join/_components/memberSurvey.ts` と Backend の `app/services/member_survey.py` を同じ内容に直します。2026 年度の版（版なし。設問ごとの列に保存）のリクエストは受け付けません。
+設問は版（`version`）で管理します。現在の版は `2027-v1`（#310）です。設問・選択肢の文言を変えるときは版を上げ、Frontend の `app/join/_components/memberSurvey.ts` と Backend の `app/services/member_survey.py` を同じ内容に直します。2026 年度の版（`2026-v1`）のリクエストは受け付けません。
 
 ---
 
@@ -23,7 +23,7 @@
 
 ### 照合の規則
 1. 学生番号から作った大学メールアドレスと `join_requests.email` が一致（大文字・小文字を区別しない。フォームの種類は問わない）→ `email`
-2. 1 で見つからず、`form_type = 'prospective-student'` で `metadata.department` が完全一致し、氏名（NFKC で正規化し、空白をすべて除いたもの）が一致する申請が **ちょうど 1 件** → `name_department`。複数あれば誤って紐づけないよう照合しない
+2. 1 で見つからず、`form_type = 'prospective-student'` で 申請の `department` が完全一致し、氏名（NFKC で正規化し、空白をすべて除いたもの）が一致する申請が **ちょうど 1 件** → `name_department`。複数あれば誤って紐づけないよう照合しない
 3. どちらでもなければ `none`
 
 照合できた申請の `metadata.survey` があり `skipped` が `false` なら、補完の設問は不要（`needs_channel_questions: false`）。申請がない・アンケートがない・スキップした場合は `true`。

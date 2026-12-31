@@ -13,9 +13,9 @@
 
 | データ | 保存先 | 関連 |
 |---|---|---|
-| 仮入会の申請（氏名・メールアドレス・所属） | `join_requests`（`metadata.student_id` / `metadata.department`） | [API 仕様](../api/v1/join.md) |
+| 仮入会の申請（氏名・メールアドレス・所属） | `join_requests`（`student_id` / `department`） | [API 仕様](../api/v1/join.md) |
 | 仮入会のアンケート | `join_requests.metadata.survey` | #309 |
-| 流入元 | `join_requests.metadata.src` | #309、[src の運用](./src.md) |
+| 流入元 | `join_requests.src` | #309、[src の運用](./src.md) |
 | メール認証の成否 | `otp_codes.verified_at`（#306 が直るまで `join_requests.status` は更新されない） | |
 | 本入会のアンケートと照合の結果 | `member_survey_responses`（`survey_version`・`match_method`・`join_request_id`・`answers`） | #310、[API 仕様](../api/v1/survey.md) |
 | 本入会のプロフィール | `student_profiles` | |
