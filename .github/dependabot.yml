@@ -2,6 +2,7 @@
 # - ワークフローの外部 Action（コミット SHA で固定、#270）
 # - CI で使うツール（wrangler・pip-audit、#417）
 # - Backend と Discord Bot の依存パッケージ（#430）
+# - Frontend の依存パッケージ
 version: 2
 updates:
   # Backend と Discord Bot の依存。requirements.in から作った requirements.txt で、間接的な依存も含めて固定している（#430）
@@ -18,6 +19,23 @@ updates:
       default-days: 7
     groups:
       python:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: refactor
+
+  # Frontend の依存。package-lock.json で、間接的な依存も含めて固定している
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Tokyo
+    cooldown:
+      default-days: 7
+    groups:
+      frontend:
         patterns:
           - "*"
     commit-message:
