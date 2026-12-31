@@ -2,7 +2,7 @@
 
 会員の情報を「人」の単位に移す途中のため、user_memberships などの今のテーブルを正とする。
 今のテーブルを変える処理は、同じトランザクションの最後に sync_people を呼び、変わった人の行を合わせる。
-読み取りに使うのは、支払い（payments。#365）の人を求めるときだけ。
+読み取りに使うのは、支払い（payments。#365）と、申請・アンケート（#366）の人を求めるときだけ。
 
 行は、変えた内容ではなく今のテーブルの状態から決める。同じ人に何度呼んでも、結果は変わらない。
 例外は people.withdrawn_at で、「会員種別を失ったこと」は状態だけでは分からないため、呼び出し元が lost_ids で伝える。
@@ -30,6 +30,7 @@ class PeopleSyncResult:
 	subs_released: int
 	people_added: int
 	subs_linked: int
+	records_linked: int
 	people_removed: int
 	people_restored: int
 
@@ -54,13 +55,89 @@ def _ensure_and_lock_accounts(cur: Any, discord_ids: list[str]) -> int:
 	return added
 
 
+# 確認済みの大学メールが一致する申請を、プロフィールの人に結び付ける。1 人に決まるものだけを対象にする
+_LINK_REQUESTS_BY_EMAIL = """
+	UPDATE join_requests j SET person_id = a.person_id
+	FROM student_profiles p JOIN discord_accounts a ON a.discord_id = p.discord_id
+	WHERE {condition} AND a.person_id IS NOT NULL AND j.person_id IS NULL AND j.discord_id IS NULL
+		AND j.status = 'verified' AND p.email_verified AND lower(p.email_aoyama) = lower(j.email)
+		AND NOT EXISTS (
+			SELECT 1 FROM student_profiles o
+			WHERE o.id <> p.id AND o.email_verified AND lower(o.email_aoyama) = lower(j.email)
+		)
+"""
+
+
+def _link_records(cur: Any, discord_ids: list[str]) -> int:
+	"""プロフィール・申請・アンケートの person_id を、アカウントの人に合わせ、変えた行数を返す（#366）。"""
+	linked = 0
+	for table in ("student_profiles", "join_requests"):
+		cur.execute(
+			f"""
+			UPDATE {table} r SET person_id = a.person_id
+			FROM discord_accounts a
+			WHERE a.discord_id = ANY(%s) AND r.discord_id = a.discord_id
+				AND a.person_id IS NOT NULL AND r.person_id IS DISTINCT FROM a.person_id
+			""",
+			(discord_ids,),
+		)
+		linked += cur.rowcount
+	cur.execute(_LINK_REQUESTS_BY_EMAIL.format(condition="a.discord_id = ANY(%s)"), (discord_ids,))
+	linked += cur.rowcount
+	# 古いコードが保存した回答。同じ版の回答が 2 件以上あれば、最後の回答だけを結び付ける
+	cur.execute(
+		"""
+		UPDATE member_survey_responses s SET person_id = a.person_id
+		FROM student_profiles p JOIN discord_accounts a ON a.discord_id = p.discord_id
+		WHERE a.discord_id = ANY(%s) AND a.person_id IS NOT NULL AND s.person_id IS NULL AND s.profile_id = p.id
+			AND NOT EXISTS (
+				SELECT 1 FROM member_survey_responses o
+				WHERE o.survey_version = s.survey_version
+					AND (o.person_id = a.person_id OR (o.profile_id = s.profile_id AND o.id > s.id))
+			)
+		""",
+		(discord_ids,),
+	)
+	return linked + cur.rowcount
+
+
+def link_verified_request(cur: Any, join_request_id: str) -> None:
+	"""メールの確認が済んだ申請を、同じ大学メールを登録している人に結び付ける（呼び出し元のトランザクション。#366）。"""
+	cur.execute(_LINK_REQUESTS_BY_EMAIL.format(condition="j.id = %s"), (join_request_id,))
+
+
+def _move_records(cur: Any, discord_ids: list[str], person_ids: list[Any]) -> None:
+	"""アカウントがなくなった人の支払い・申請・アンケートを、アカウントの今の人（持ち主）に移す。"""
+	moved = """
+		unnest(%s::text[], %s::uuid[]) AS t(discord_id, person_id)
+		JOIN discord_accounts a ON a.discord_id = t.discord_id
+		WHERE r.person_id = t.person_id
+			AND NOT EXISTS (SELECT 1 FROM discord_accounts x WHERE x.person_id = t.person_id)
+	"""
+	# 持ち主が同じ版に答えていれば、持ち主の回答を残す（1 人・1 版につき 1 件のため）
+	cur.execute(
+		f"""
+		DELETE FROM member_survey_responses r USING {moved}
+			AND EXISTS (
+				SELECT 1 FROM member_survey_responses o
+				WHERE o.person_id = a.person_id AND o.survey_version = r.survey_version
+			)
+		""",
+		(discord_ids, person_ids),
+	)
+	# サブアカウントにできるのは有効な支払いのない人だけなので、移る支払いは取り消したものだけ
+	for table in ("payments", "join_requests", "member_survey_responses"):
+		cur.execute(f"UPDATE {table} r SET person_id = a.person_id FROM {moved}", (discord_ids, person_ids))
+
+
 def sync_people(cur: Any, discord_ids: Iterable[str], lost_ids: Iterable[str] = ()) -> PeopleSyncResult | None:
 	"""呼び出し元のトランザクションで、discord_ids の人とアカウントの行を、今のテーブルに合わせる。
 
 	- 会員種別・プロフィール・申請のどれかがあり、人のいないアカウントに、人を作る（支払いは、記録するときに作る）
-	- 持ち主のいるサブアカウントを、持ち主の人に付け替える。アカウントがなくなった人は、支払いの記録を持ち主に移して消す
+	- 持ち主のいるサブアカウントを、持ち主の人に付け替える。アカウントがなくなった人は、支払い・申請・アンケートを持ち主に移して消す
 	- サブアカウントでなくなったら、持ち主の人から外す
 	- former のアカウントの種別と人は変えない
+	- プロフィール・申請・アンケートを、アカウントの人に結び付ける
 	lost_ids は、会員種別を失った人。ほかに会員種別がなければ、people.withdrawn_at を入れる。
 	ただし、サブアカウントを外した人は、持ち主も会員でなくなったときだけ入れる。
 	会員種別を変える処理では、今のテーブルを変えた後に呼ぶこと。
@@ -174,20 +251,11 @@ def sync_people(cur: Any, discord_ids: Iterable[str], lost_ids: Iterable[str] = 
 		(ids,),
 	)
 	subs_linked = cur.rowcount
+	records_linked = _link_records(cur, ids)
 	people_removed = 0
 	if previous_people:
 		moved_ids, person_ids = [row[0] for row in previous_people], [row[1] for row in previous_people]
-		# サブアカウントにできるのは有効な支払いのない人だけなので、移るのは取り消した支払いだけ
-		cur.execute(
-			"""
-			UPDATE payments p SET person_id = a.person_id
-			FROM unnest(%s::text[], %s::uuid[]) AS t(discord_id, person_id)
-			JOIN discord_accounts a ON a.discord_id = t.discord_id
-			WHERE p.person_id = t.person_id
-				AND NOT EXISTS (SELECT 1 FROM discord_accounts r WHERE r.person_id = t.person_id)
-			""",
-			(moved_ids, person_ids),
-		)
+		_move_records(cur, moved_ids, person_ids)
 		cur.execute(
 			"""
 			DELETE FROM people p
@@ -225,7 +293,8 @@ def sync_people(cur: Any, discord_ids: Iterable[str], lost_ids: Iterable[str] = 
 			(lost,),
 		)
 	return PeopleSyncResult(
-		accounts_added, accounts_updated, subs_released, people_added, subs_linked, people_removed, people_restored,
+		accounts_added, accounts_updated, subs_released, people_added, subs_linked, records_linked,
+		people_removed, people_restored,
 	)
 
 

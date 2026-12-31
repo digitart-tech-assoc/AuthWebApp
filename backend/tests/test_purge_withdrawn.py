@@ -243,6 +243,31 @@ def test_released_sub_account_is_deleted(auth, capsys):
 	assert _query(auth, "SELECT count(*) FROM auth.users") == [(2,)]
 
 
+def test_records_linked_to_person_are_purged(auth, capsys):
+	"""プロフィールの ID も学生番号もない回答と、今のメールと違う申請は、人との結び付きで見つける（#366）"""
+	_add_person(auth, 1, days=15)
+	_add_person(auth, 2)
+	_query(auth, """
+		INSERT INTO member_survey_responses (id, student_number, person_id, survey_version)
+			SELECT 90 + discord_id::int, '', person_id, '2027-v1' FROM discord_accounts;
+		INSERT INTO join_requests (id, email, name, form_type, person_id, updated_at)
+			SELECT 'old-mail-' || discord_id, 'old-' || discord_id || '@example.com', '見本', 'aoyama-student', person_id,
+				now() - interval '9 years' FROM discord_accounts;
+	""")
+	assert _main(capsys, "--apply", "--summary-saved")[0] == 0
+	assert _query(auth, "SELECT id FROM member_survey_responses WHERE id > 90") == [(92,)]
+	assert _query(auth, "SELECT id FROM join_requests WHERE id LIKE 'old-mail-%'") == [("old-mail-2",)]
+
+
+def test_account_is_kept_while_new_request_remains(auth, capsys):
+	"""保存期限を過ぎていても、出し直した申請が残っている間は Discord ID を消さない"""
+	_add_person(auth, 1, days=365 * 7)
+	_query(auth, "UPDATE join_requests SET updated_at = now() WHERE id = 'linked-1'")
+	assert _main(capsys, "--apply", "--summary-saved")[0] == 0
+	assert _registration(auth, 1) == {"join_requests"}
+	assert _account(auth, 1) == (None, None, None)
+
+
 @pytest.mark.parametrize("withdrawn, now, expected", [
 	# 2026 年度の最初と最後の日に退会した人は、どちらも 2031 年 3 月 31 日まで残す
 	((2026, 4, 1), (2031, 3, 31, 23, 59), False),

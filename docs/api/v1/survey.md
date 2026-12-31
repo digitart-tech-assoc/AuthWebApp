@@ -53,6 +53,8 @@
 
 本入会フォーム（Step 3）で回答されたアンケートを `member_survey_responses` テーブルへ保存します。照合は Backend でやり直し、その結果（`join_request_id` と `match_method`）を回答と一緒に保存します（画面からは照合結果を受け取らない）。
 
+回答者は、ログインしている Discord アカウントの人（`person_id`）で記録します（#366）。同じ人が同じ版にもう一度答えたときは、新しい回答で上書きします（フォームをやり直すと再送されるため）。どの人にも結び付いていないアカウントと、サブアカウントの回答は、`person_id` を `NULL` にして別の行に保存します。
+
 * **認可レベル**: `Authenticated`（Discord 連携済みユーザー。内部クライアントも可）
 * **リクエストヘッダー**: `Authorization: Bearer <SUPABASE_JWT_TOKEN>`
 * **リクエストボディ**:

@@ -38,7 +38,7 @@
 * `discord_username`: Discord のユーザー名（`username`）。ニックネームや表示名には置き換えない
 * `discord_display_name`: サーバーでのニックネーム。なければ Discord の表示名（`global_name`）、それもなければユーザー名
 * Discord から取得できない人は、`discord_username` が `(ユーザー情報取得失敗)`、`discord_display_name` が `null` になる
-* `name`・`student_number`・`form_type`: 「Discord で参加」で結び付いた申請（[join.md](join.md#post-apiv1joindiscord)）の内容。結び付きがない人は `null`。複数の申請に結び付いている人は、最後に結び付けた申請を使う
+* `name`・`student_number`・`form_type`: その人に結び付いた申請の内容。「Discord で参加」（[join.md](join.md#post-apiv1joindiscord)）で結び付くほか、招待リンクから参加した人も、本入会で大学メールを確認すると、同じメールの認証済みの申請が結び付く（#366）。結び付きがない人は `null`。複数の申請に結び付いている人は、最後に結び付けた申請を使う
 * 本入会を終えた人（`join_status` が `completed`）の `name`・`student_number` は、登録済みのプロフィール（`student_profiles`）の値を優先し、なければ申請の値を使う（#422）
 * `student_number`: 在学生向けフォーム（`aoyama-student`）の大学メールから求める。ほかの区分は、プロフィールの値がなければ `null`
 * `join_status`: `not_applied`（仮入会のまま）または `completed`（本入会を終えた）。申請だけして完了していない状態は、本入会の処理にないため設けていない

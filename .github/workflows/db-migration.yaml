@@ -74,8 +74,8 @@ jobs:
 
       # 空の DB からテーブル・列・ビュー・RLS がそろうこと、既存の DB のデータが変わらないことを確認する（#361）。
       # 人とアカウントのテーブルへの移行と、両方への書き込みも確認する（#364）。
-      # 退会した人の情報の削除で、消すものと残すものも確認する（#428）
+      # 退会した人の情報の削除で、消すものと残すものと、申請・アンケートと人の結び付け（#366）も確認する（#428）
       - name: Verify schema built by Alembic
         env:
           MIGRATION_TEST_DATABASE_URL: postgresql://test_user:test_password@localhost:5432/authwebapp_test
-        run: python -m pytest tests/test_schema_from_alembic.py tests/test_people.py tests/test_purge_withdrawn.py -v
+        run: python -m pytest tests/test_schema_from_alembic.py tests/test_people.py tests/test_purge_withdrawn.py tests/test_person_links.py -v

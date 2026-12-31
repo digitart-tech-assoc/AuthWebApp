@@ -107,7 +107,7 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
 
 ```bash
 docker run -d --rm --name migration-test -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:15-alpine
-MIGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres pytest tests/test_schema_from_alembic.py tests/test_people.py tests/test_purge_withdrawn.py
+MIGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres pytest tests/test_schema_from_alembic.py tests/test_people.py tests/test_purge_withdrawn.py tests/test_person_links.py
 docker stop migration-test
 ```
 
@@ -126,9 +126,9 @@ docker stop migration-test
 
 ## 5. 保守用スクリプト
 
-### 人・アカウント・支払いの補正（`app.scripts.sync_people`、#364・#365）
+### 人・アカウント・支払いの補正（`app.scripts.sync_people`、#364・#365・#366）
 
-`people` と `discord_accounts`（[db.md](db.md)）を今のテーブルに合わせ、`paid_invitations` の支払いのうち `payments` にないものを取り込みます。マイグレーション（`0020_people`・`0021_payments`）の適用からデプロイまでの間は、古いコードが新しいテーブルに書かないため、その間の変更をデプロイの後に反映します。
+`people` と `discord_accounts`（[db.md](db.md)）を今のテーブルに合わせ、`paid_invitations` の支払いのうち `payments` にないものを取り込み、プロフィール・申請・アンケートの `person_id` を埋めます。マイグレーション（`0020_people`・`0021_payments`・`0022_person_links`）の適用からデプロイまでの間は、古いコードが新しいテーブルに書かないため、その間の変更をデプロイの後に反映します。
 
 ```bash
 python -m app.scripts.sync_people           # 件数の確認だけ（dry-run。何も書き込まない）
@@ -140,6 +140,7 @@ python -m app.scripts.sync_people --apply   # 反映する
 3. `0020_people` を適用したときは、管理画面の「Discord から同期」を実行し、参加日時を Discord の値に直す。
 4. 引数なしで実行し、件数がすべて 0 になることを確認する。
 
+- `0022_person_links` の適用からデプロイまでの間に、本入会の手続き中の人が保存したアンケートは、誰の回答か分からないため `person_id` を埋められません。手続き中の人がいない時間に、間を空けずにデプロイしてください。
 - 出力は件数だけです。何度実行しても、人・アカウント・支払いは重複しません。新しいコードで取り消した支払いも、復活しません。
 - 適用からデプロイまでの間に退会・失効した人の `people.withdrawn_at` は、補正できません（今のテーブルに、失った会員種別が残らないため）。
 - `payments` に切り替えた後は `paid_invitations` に書きません。切り替える前のバージョンに戻すと、その後の記録と取り消しは反映されていないように見えます。マイグレーションを取り消す（downgrade）と、その分の記録は失われます。
@@ -175,7 +176,7 @@ python -m app.scripts.purge_withdrawn --discord-id <Discord ID> --apply --summar
 - 会員種別（admin を含む）が残っている人。`has_membership` に Discord ID を表示します。
 - サーバーにいる人の名前・割当・Discord ID。次の同期で戻るため、登録情報だけを消します。
 - 退会した後に出し直した申請。
-- Discord ID とも、確認済みのメールとも結び付かない申請と、本人を特定できないアンケート（学生番号もプロフィールとの対応もないもの）。
+- 人（`person_id`）とも、確認済みのメールとも結び付かない申請と、本人を特定できないアンケート（人・学生番号・プロフィールのどれとも結び付かないもの）。
 - 監査ログ（`role_audit_logs`）。保存期間が別（1 年）のため残します。支払いのメモと取り消しの理由の写しも、ここには残ります。
 
 **出力の読み方**

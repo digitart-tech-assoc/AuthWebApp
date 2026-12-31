@@ -402,7 +402,8 @@ CREATE TABLE student_profiles (
   profile_submitted_at TIMESTAMPTZ,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  grade SMALLINT CHECK (grade BETWEEN 1 AND 4)   -- 学年。NULL は未設定（#350）
+  grade SMALLINT CHECK (grade BETWEEN 1 AND 4),  -- 学年。NULL は未設定（#350）
+  person_id UUID UNIQUE REFERENCES people(id) ON DELETE RESTRICT  -- 本人（#366）
 );
 
 CREATE INDEX idx_student_profiles_student_number ON student_profiles (student_number);
@@ -428,18 +429,21 @@ CREATE TABLE join_requests (
   discord_id TEXT,                   -- 結び付いた Discord アカウント（#347）
   discord_linked_at TIMESTAMPTZ,
   link_token_hash TEXT UNIQUE,       -- 結び付け用の使い切りトークンのハッシュ
-  link_token_expires_at TIMESTAMPTZ
+  link_token_expires_at TIMESTAMPTZ,
+  person_id UUID REFERENCES people(id) ON DELETE RESTRICT  -- 申請した人（#366）。分からなければ NULL
 );
 
 CREATE INDEX idx_join_requests_email ON join_requests (email);
 CREATE INDEX idx_join_requests_status ON join_requests (status);
 CREATE INDEX idx_join_requests_discord_id ON join_requests (discord_id) WHERE discord_id IS NOT NULL;
+CREATE INDEX idx_join_requests_person_id ON join_requests (person_id);
 ```
 
 * `status`: 申請時は `pending`。OTP の認証に成功すると `verified` にする。
 * `metadata.pending_application`: 認証済みの申請に同じメールアドレスから再申請があったとき、認証されるまで新しい申請内容（`{name, form_type, metadata}`）を置いておく。認証に成功すると反映して消す（[join.md](api/v1/join.md#同じメールアドレスからの再申請)）。
 
 * `discord_id`: 「Discord で参加」で認可した人の Discord ID。招待リンクから参加した人と、#347 より前の申請は `NULL`。1 つの Discord アカウントが、メールアドレスの違う複数の申請に結び付くことがある。
+* `person_id`: `discord_id` のアカウントの人。`discord_id` がなければ、認証済み（`verified`）の申請のメールと、確認済み（`email_verified`）のプロフィールの大学メールが一致する人。同じメールの人が 2 人以上いるときと、一致しないときは `NULL`。申請・プロフィールのどちらかでメールを確認したときに埋める。
 * `link_token_hash`: 認証に成功した人に渡すトークンの SHA-256。期限は 15 分で、使うと `NULL` に戻す（[join.md](api/v1/join.md#post-apiv1joindiscord)）。
 
 ### `otp_codes`
@@ -505,7 +509,9 @@ CREATE TABLE member_survey_responses (
   match_method TEXT CHECK (match_method IS NULL OR match_method IN ('email', 'name_department', 'none')), -- 仮入会の申請との照合の方法
   answers JSONB,                     -- 設問キーごとの回答（版ごとの定義は docs/api/v1/survey.md）
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  person_id UUID REFERENCES people(id) ON DELETE RESTRICT,  -- 回答した人（#366）
+  CONSTRAINT uq_member_survey_person_version UNIQUE (person_id, survey_version)  -- 1 人・1 版につき 1 件
 );
 
 CREATE INDEX idx_member_survey_student_number ON member_survey_responses(student_number);
@@ -515,6 +521,7 @@ CREATE INDEX idx_member_survey_version ON member_survey_responses(survey_version
 
 - 2026 年度の回答は設問ごとの列（`digitart_channels` など）に入っている。2027 年度版からは `answers` に設問キーごとに入れ、設問ごとの列は既定値（空配列・NULL）のままにする。設問を変えるときは版を上げるだけで、列は追加しない。集計では必ず `survey_version` で絞る
 - 照合した仮入会の申請の id は `join_request_id` 列に入れる
+- 回答者は `person_id` で表す。回答はプロフィールの登録より前に保存されるため、`profile_id` と `student_number` は、登録済みの人が答え直したときしか入らない。2026 年度の 48 件は、本人を特定できないため `person_id` が `NULL`
 
 ### `pre_member_removal_log`
 仮入会（pre_member）ロールの有効期限切れ等に伴う自動解除・剥奪の監査ログ。
