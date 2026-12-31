@@ -15,6 +15,7 @@ from app.core import shared_secret
 from app.db import audit_repository, guild_repository, membership_repository
 from app.db.audit_repository import AuditContext
 from app.db.student_repository import PromotionResult
+from app.services import profile_role_sync
 from tests.fake_role_db import AuditInsertError, FakeRoleDB
 
 AUDIT = AuditContext(request_id="req-1", actor_sub="sub-1", actor_discord_id="500", operation="self_batch")
@@ -175,7 +176,7 @@ async def test_create_profile_records_each_discord_role_assignment(db, monkeypat
 		lambda **kwargs: promote_calls.append(kwargs) or PromotionResult("prof_test", True),
 	)
 	add_role = AsyncMock(side_effect=[None, RuntimeError("discord down")])
-	monkeypatch.setattr(student_api, "add_role_to_member", add_role)
+	monkeypatch.setattr(profile_role_sync, "add_role_to_member", add_role)
 
 	await student_api.create_student_profile(
 		student_api.StudentProfileRequest(

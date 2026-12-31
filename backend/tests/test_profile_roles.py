@@ -25,6 +25,7 @@ from app.db import profile_role_repository, student_repository
 from app.db.profile_role_repository import apply_role_plans, remove_grade_roles_from_obog
 from app.scripts import sync_profile_roles as script
 from app.services import profile_role_sync as sync
+from app.services.discord_client import DiscordAPIError
 from tests.request_factory import TEST_AUDIT
 
 REAL_ROLE_NAMES = profile_roles.DEPARTMENT_ROLE_NAMES
@@ -314,9 +315,10 @@ async def test_api_passes_unmanageable_roles(monkeypatch, caplog, control, expec
 # --- Discord ---
 
 class _Discord:
-	def __init__(self, roles, fail=()):
+	def __init__(self, roles, fail=(), patch_status=None):
 		self.roles = roles
 		self.fail = fail
+		self.patch_status = patch_status
 		self.calls = []
 		self.logs = []
 
@@ -332,6 +334,11 @@ class _Discord:
 			self.calls.append((kind, role_id))
 		return _change
 
+	async def set_roles(self, guild_id, user_id, role_ids, token):
+		self.calls.append(("set", role_ids))
+		if self.patch_status is not None:
+			raise DiscordAPIError("secret", self.patch_status)
+
 	async def record(self, audit, logs):
 		self.logs.extend(log.after for log in logs)
 
@@ -340,36 +347,78 @@ def _patch_discord(monkeypatch, discord):
 	monkeypatch.setattr(sync, "fetch_guild_member", discord.fetch)
 	monkeypatch.setattr(sync, "add_role_to_member", discord.change("add"))
 	monkeypatch.setattr(sync, "remove_role_from_member", discord.change("remove"))
+	monkeypatch.setattr(sync, "set_member_roles", discord.set_roles)
 	monkeypatch.setattr(sync, "record_discord_audit_safely", discord.record)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("roles", "fail", "calls"), [
-	(["101", "999"], (), [("add", "102"), ("remove", "101")]),
-	(["102", "999"], (), []),
-	(["101"], ("102",), [("remove", "101")]),
-	(None, (), []),
-	(RuntimeError, (), []),
+@pytest.mark.parametrize(("roles", "calls", "logs"), [
+	# 2 件の変更は 1 回にまとめ、対応にないロール（999）は残す
+	(["101", "999"], [("set", ["102", "999"])], [{"added": ["102"], "removed": ["101"]}]),
+	# 1 件だけなら、ほかのロールに触れない
+	(["999"], [("add", "102")], [{"added": ["102"], "removed": []}]),
+	(["101", "102"], [("remove", "101")], [{"added": [], "removed": ["101"]}]),
+	(["102", "999"], [], []),
+	(None, [], []),
+	(RuntimeError, [], []),
 ])
-async def test_discord_changes_only_the_difference(monkeypatch, caplog, roles, fail, calls):
-	discord = _Discord(roles, fail)
+async def test_discord_changes_only_the_difference(monkeypatch, caplog, roles, calls, logs):
+	discord = _Discord(roles)
 	_patch_discord(monkeypatch, discord)
 
 	await sync.apply_role_plans("g", "t", "1", [_plan("見本学部 B学科")], TEST_AUDIT)
 
 	assert discord.calls == calls
-	assert discord.logs == [
-		{"added": [r] if kind == "add" else [], "removed": [r] if kind == "remove" else []} for kind, r in calls
-	]
+	assert discord.logs == logs
 	assert "secret" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_member_roles_are_set_together_with_profile_roles(monkeypatch):
+	"""入会時は、会員ロールと学部学科・学年のロールを 1 回で設定する（#177）"""
+	discord = _Discord(["999"])
+	_patch_discord(monkeypatch, discord)
+	grade = RolePlan(frozenset({"201", "202"}), frozenset({"201"}))
+
+	await sync.apply_role_plans("g", "t", "1", [_plan("見本学部 B学科"), grade], TEST_AUDIT, add_role_ids=["11"])
+
+	assert discord.calls == [("set", ["102", "11", "201", "999"])]
+	assert discord.logs == [{"added": ["102", "11", "201"], "removed": []}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "retried"), [(400, True), (403, True), (404, True), (429, False), (500, False)])
+async def test_roles_are_changed_one_by_one_when_the_batch_is_rejected(monkeypatch, caplog, status, retried):
+	"""操作できないロールが混ざって PATCH が拒否されても、会員ロールは付ける。429 と 5xx では、続けて送らない"""
+	discord = _Discord(["101"], fail=("102",), patch_status=status)
+	_patch_discord(monkeypatch, discord)
+
+	await sync.apply_role_plans("g", "t", "1", [_plan("見本学部 B学科")], TEST_AUDIT, add_role_ids=["11"])
+
+	assert discord.calls == [("set", ["102", "11"]), *([("add", "11"), ("remove", "101")] if retried else [])]
+	assert discord.logs == ([{"added": ["11"], "removed": []}, {"added": [], "removed": ["101"]}] if retried else [])
+	assert "secret" not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("has_plan", [True, False])
+async def test_member_role_is_added_without_current_roles(monkeypatch, has_plan):
+	"""今のロールを取得できないときと、取得しても回数が減らないときは、会員ロールだけを PUT で付ける"""
+	discord = _Discord(RuntimeError)
+	_patch_discord(monkeypatch, discord)
+	plans = [_plan("見本学部 B学科")] if has_plan else []
+
+	await sync.apply_role_plans("g", "t", "1", plans, TEST_AUDIT, add_role_ids=["11"])
+
+	assert discord.calls == [("add", "11")]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("department", "calls"), [
 	# 付けるロールがまだ Discord にない間は、古いロールも外さない
-	pytest.param("見本学部 A学科", [], id="desired role is a draft"),
+	pytest.param("見本学部 A学科", [("add", "201")], id="desired role is a draft"),
 	# 仮 ID のロールは、ほかのロールの付け外しに影響しない
-	pytest.param("別学部 C学科", [("add", "103"), ("remove", "102")], id="other role is a draft"),
+	pytest.param("別学部 C学科", [("set", ["103", "201"])], id="other role is a draft"),
 ])
 async def test_discord_waits_for_push_of_draft_role(monkeypatch, department, calls):
 	discord = _Discord(["102"])
@@ -381,7 +430,7 @@ async def test_discord_waits_for_push_of_draft_role(monkeypatch, department, cal
 	)
 
 	# 別の種類のロールは、そのまま反映する
-	assert sorted(discord.calls) == sorted([*calls, ("add", "201")])
+	assert discord.calls == calls
 
 
 @pytest.mark.asyncio

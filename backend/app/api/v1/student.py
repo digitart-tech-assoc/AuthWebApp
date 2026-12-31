@@ -37,21 +37,11 @@ from app.core.exceptions import (
 from app.core.grade import MAX_GRADE, max_grade
 from app.core.membership_roles import membership_role_ids
 from app.core.rate_limit import SlidingWindowRateLimiter, enforce_rate_limit
-from app.db.audit_repository import (
-	ACTION_UPDATE,
-	OP_STUDENT_PROFILE,
-	SYSTEM_DISCORD,
-	TARGET_MEMBER_ROLES,
-	AuditContext,
-	AuditLog,
-	get_audit_context,
-	record_discord_audit_safely,
-)
+from app.db.audit_repository import OP_STUDENT_PROFILE, AuditContext, get_audit_context
 from app.utils.otp import hash_otp_code
 from app.db.membership_repository import is_pre_member
 from app.db import student_repository
 from app.services.brevo_client import BrevoClient
-from app.services.discord_client import add_role_to_member, redact_snowflakes
 from app.services.profile_role_sync import apply_role_plans
 
 
@@ -477,23 +467,14 @@ async def create_student_profile(
 		# 自前の例外で、文言は固定（StudentNumberBeforeEntranceError の既定メッセージ）
 		raise HTTPException(status_code=409, detail=str(e))
 
-	# DB commit 直後に Discord 側の会員ロールを当該学生に直接付与する。
-	# 本会員化しなかった場合（登録済みの会員のプロフィール更新）は付与しない（obog に member ロールを付けない, #251）
+	# DB commit 直後に、会員ロールと学部学科・学年のロールを Discord にまとめて反映する（#177）。
+	# 本会員化しなかった場合（登録済みの会員のプロフィール更新）は、会員ロールを付与しない（obog に member ロールを付けない, #251）
 	token = os.getenv("DISCORD_TOKEN") or os.getenv("DISCORD_BOT_TOKEN")
 	guild_id = os.getenv("DISCORD_GUILD_ID")
-	if promoted and token and guild_id and member_role_ids:
-		logger.info("DB commit completed; applying member roles to Discord member: user=%s", principal.get("sub"))
-		for role_id in member_role_ids:
-			try:
-				await add_role_to_member(guild_id, discord_id, role_id, token)
-				logger.info("Successfully assigned role %s to student %s on Discord", role_id, principal.get("sub"))
-				await record_discord_audit_safely(audit, [AuditLog(
-					SYSTEM_DISCORD, TARGET_MEMBER_ROLES, discord_id, ACTION_UPDATE, None, {"added": [role_id], "removed": []},
-				)])
-			except Exception as e:
-				logger.warning("Failed to assign role %s to student %s on Discord: %s", role_id, principal.get("sub"), redact_snowflakes(e))
 	if token and guild_id:
-		await apply_role_plans(guild_id, token, discord_id, role_plans, audit)
+		await apply_role_plans(
+			guild_id, token, discord_id, role_plans, audit, add_role_ids=member_role_ids if promoted else (),
+		)
 
 	return StudentProfileResponse(
 		profile_id=profile_id,

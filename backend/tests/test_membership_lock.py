@@ -26,6 +26,7 @@ from app.db import (
 )
 from app.db.audit_repository import AuditContext
 from app.db.connection import retry_on_deadlock
+from app.services import profile_role_sync
 from tests.fake_role_db import FakeRoleDB
 
 MEMBER, SUB, OBOG, PRE, ADMIN = "role-member", "role-sub", "role-obog", "role-pre", "role-admin"
@@ -408,7 +409,7 @@ async def test_create_profile_returns_403_for_sub_user_in_registration_path(db, 
 	async def _forbid_discord(*args, **kwargs):
 		pytest.fail("add_role_to_member must not be called")
 
-	monkeypatch.setattr(student_api, "add_role_to_member", _forbid_discord)
+	monkeypatch.setattr(profile_role_sync, "add_role_to_member", _forbid_discord)
 
 	with pytest.raises(HTTPException) as error:
 		await student_api.create_student_profile(

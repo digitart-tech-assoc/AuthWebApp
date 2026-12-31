@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from app.api.v1 import student as student_api
 from app.core.exceptions import RegistrationNotEligibleError, StudentEmailNotVerifiedError
 from app.db.student_repository import PromotionResult
+from app.services import profile_role_sync
 from tests.request_factory import TEST_AUDIT
 
 INELIGIBLE_CASES = [
@@ -177,7 +178,7 @@ async def test_create_profile_allows_registered_user_update(monkeypatch, app_rol
 		lambda **kwargs: promote_calls.append(kwargs) or PromotionResult("prof_test", False),
 	)
 	# 本会員化しないプロフィール更新では、Discord の member ロールも付けない（obog に付けない, #251）
-	monkeypatch.setattr(student_api, "add_role_to_member", _forbid("add_role_to_member"))
+	monkeypatch.setattr(profile_role_sync, "add_role_to_member", _forbid("add_role_to_member"))
 
 	response = await student_api.create_student_profile(
 		_profile_request(),
@@ -201,7 +202,7 @@ async def test_create_profile_returns_403_for_sub_user(monkeypatch, app_role):
 		raise RegistrationNotEligibleError(student_api.student_repository.NOT_ELIGIBLE_SUB_USER)
 
 	monkeypatch.setattr(student_api.student_repository, "upsert_student_profile_and_promote", reject_sub_user)
-	monkeypatch.setattr(student_api, "add_role_to_member", _forbid("add_role_to_member"))
+	monkeypatch.setattr(profile_role_sync, "add_role_to_member", _forbid("add_role_to_member"))
 
 	with pytest.raises(HTTPException) as error:
 		await student_api.create_student_profile(
@@ -235,7 +236,7 @@ async def test_create_profile_returns_403_when_eligibility_lost_before_promotion
 		"upsert_student_profile_and_promote",
 		lose_eligibility,
 	)
-	monkeypatch.setattr(student_api, "add_role_to_member", _forbid("add_role_to_member"))
+	monkeypatch.setattr(profile_role_sync, "add_role_to_member", _forbid("add_role_to_member"))
 
 	with pytest.raises(HTTPException) as error:
 		await student_api.create_student_profile(
@@ -263,7 +264,7 @@ async def test_create_profile_returns_400_when_otp_address_does_not_match(monkey
 		raise StudentEmailNotVerifiedError(student_api.student_repository.OTP_EMAIL_MISMATCH)
 
 	monkeypatch.setattr(student_api.student_repository, "upsert_student_profile_and_promote", reject_mismatch)
-	monkeypatch.setattr(student_api, "add_role_to_member", _forbid("add_role_to_member"))
+	monkeypatch.setattr(profile_role_sync, "add_role_to_member", _forbid("add_role_to_member"))
 
 	with pytest.raises(HTTPException) as error:
 		await student_api.create_student_profile(
