@@ -1,12 +1,12 @@
 """クライアント側コネクションプール（app.db.connection）のテスト
 
-実DBには接続せず、psycopg2 接続を模したモックを SQLAlchemy QueuePool に渡して挙動を検証する。
+実DBには接続せず、psycopg 接続を模したモックを SQLAlchemy QueuePool に渡して挙動を検証する。
 """
 from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
-import psycopg2
+import psycopg
 import pytest
 
 from app.db import connection
@@ -16,7 +16,7 @@ def _make_raw_conn() -> MagicMock:
 	conn = MagicMock()
 	conn.closed = 0
 	conn.autocommit = False
-	conn.isolation_level = psycopg2.extensions.ISOLATION_LEVEL_READ_COMMITTED
+	conn.isolation_level = psycopg.IsolationLevel.READ_COMMITTED
 	return conn
 
 
@@ -100,11 +100,11 @@ class TestTransactionHandling:
 		conn = connection._connect()
 		raw = conn._conn
 		raw.autocommit = True
-		raw.isolation_level = psycopg2.extensions.ISOLATION_LEVEL_SERIALIZABLE
+		raw.isolation_level = psycopg.IsolationLevel.SERIALIZABLE
 		conn.close()
 
 		assert raw.autocommit is False
-		raw.set_isolation_level.assert_called_with(psycopg2.extensions.ISOLATION_LEVEL_READ_COMMITTED)
+		assert raw.isolation_level is psycopg.IsolationLevel.READ_COMMITTED
 
 
 class TestStaleConnectionHandling:
@@ -112,7 +112,7 @@ class TestStaleConnectionHandling:
 		with connection._connect() as conn:
 			stale = conn._conn
 		# プール内でアイドル中に切断された状態を再現
-		stale.cursor.return_value.__enter__.return_value.execute.side_effect = psycopg2.OperationalError("server closed")
+		stale.cursor.return_value.__enter__.return_value.execute.side_effect = psycopg.OperationalError("server closed")
 
 		with connection._connect() as conn:
 			assert conn._conn is not stale
@@ -182,3 +182,17 @@ class TestNoNestedCheckout:
 
 		assert user == {"id": 2, "user_id": "user-2", "discord_id": "discord-2", "app_role": "admin"}
 		assert single_slot_pool.call_count == 1
+
+
+def test_connection_does_not_use_prepared_statements(monkeypatch):
+	"""Supavisor のトランザクションモードでは、プリペアドステートメントを使えない（#122）"""
+	connect = MagicMock()
+	monkeypatch.setattr(connection.psycopg, "connect", connect)
+
+	conn = connection._create_raw_connection()
+
+	kwargs = connect.call_args.kwargs
+	assert kwargs["prepare_threshold"] is None
+	assert kwargs["cursor_factory"] is psycopg.ClientCursor
+	assert kwargs["autocommit"] is False
+	assert conn.isolation_level is psycopg.IsolationLevel.READ_COMMITTED

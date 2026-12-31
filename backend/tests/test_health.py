@@ -8,7 +8,7 @@ import threading
 import time
 from unittest.mock import MagicMock, patch
 
-import psycopg2
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
@@ -50,7 +50,7 @@ def test_health_db_returns_200_when_connected(client, monkeypatch):
 
 def test_health_db_returns_503_without_leaking_error_detail(client, monkeypatch):
 	def fail():
-		raise psycopg2.OperationalError("could not connect to server: host=secret-host")
+		raise psycopg.OperationalError("could not connect to server: host=secret-host")
 
 	monkeypatch.setattr(main, "ping_database", fail)
 
@@ -108,7 +108,7 @@ class TestPingDatabase:
 		conn = MagicMock()
 		conn.closed = 0
 		conn.autocommit = False
-		conn.isolation_level = psycopg2.extensions.ISOLATION_LEVEL_READ_COMMITTED
+		conn.isolation_level = psycopg.IsolationLevel.READ_COMMITTED
 		with patch.object(connection, "_create_raw_connection", MagicMock(return_value=conn)):
 			yield conn
 		connection.dispose_pool()
@@ -121,7 +121,7 @@ class TestPingDatabase:
 		raw_conn.commit.assert_called()
 
 	def test_raises_when_query_fails(self, raw_conn):
-		raw_conn.cursor.return_value.__enter__.return_value.fetchone.side_effect = psycopg2.OperationalError("down")
+		raw_conn.cursor.return_value.__enter__.return_value.fetchone.side_effect = psycopg.OperationalError("down")
 
-		with pytest.raises(psycopg2.OperationalError):
+		with pytest.raises(psycopg.OperationalError):
 			connection.ping_database()

@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock
 import jwt
 import pytest
 from fastapi import HTTPException
+from psycopg import errors as pg_errors
 
 from app.api.v1 import join as join_api
 from app.api.v1 import members as members_api
@@ -90,6 +91,7 @@ def test_exception_messages_are_not_put_into_responses():
 def test_describe_exception_omits_message():
 	assert describe_exception(RuntimeError("applicant@example.com")) == "RuntimeError"
 	assert describe_exception(DiscordAPIError("body with details", 500)) == "DiscordAPIError HTTP 500"
+	assert describe_exception(pg_errors.UniqueViolation("Key (email)=(...)")) == "UniqueViolation pgcode=23505"
 
 
 def test_log_exception_without_message_keeps_stack_but_not_message(caplog):

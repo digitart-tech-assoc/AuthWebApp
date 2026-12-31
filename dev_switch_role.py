@@ -70,9 +70,9 @@ if not DATABASE_URL:
     sys.exit(1)
 
 try:
-    import psycopg2
+    import psycopg
 except ImportError:
-    print("❌ psycopg2 がインストールされていません: pip install psycopg2-binary", file=sys.stderr)
+    print("❌ psycopg がインストールされていません: pip install 'psycopg[binary]'", file=sys.stderr)
     sys.exit(1)
 
 
@@ -89,7 +89,7 @@ PERSONAS = {
 
 
 def get_connection():
-    return psycopg2.connect(DATABASE_URL)
+    return psycopg.connect(DATABASE_URL)
 
 
 def find_candidates() -> list[dict]:

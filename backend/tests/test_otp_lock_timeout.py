@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 from fastapi import HTTPException
-from psycopg2 import errors as pg_errors
+from psycopg import errors as pg_errors
 
 from app.api.v1 import join as join_api
 from app.api.v1 import student as student_api

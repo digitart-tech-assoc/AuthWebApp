@@ -5,8 +5,6 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from psycopg2.extras import execute_values
-
 from app.db.audit_repository import (
 	ACTION_UPDATE,
 	SYSTEM_DB,
@@ -57,18 +55,18 @@ def save_guild_members(members: list[dict[str, Any]]) -> int:
 	}
 	with _connect() as conn:
 		with conn.cursor() as cur:
-			execute_values(
-				cur,
+			# 1 回の往復で保存するため、列ごとの配列で渡す
+			cur.execute(
 				"""
 				INSERT INTO guild_members (user_id, username, display_name, avatar)
-				VALUES %s
+				SELECT * FROM unnest(%s::text[], %s::text[], %s::text[], %s::text[])
 				ON CONFLICT (user_id) DO UPDATE SET
 					username = EXCLUDED.username,
 					display_name = EXCLUDED.display_name,
 					avatar = EXCLUDED.avatar,
 					updated_at = now()
 				""",
-				list(rows.values()),
+				[list(column) for column in zip(*rows.values())],
 			)
 			cur.execute("DELETE FROM guild_members WHERE user_id <> ALL(%s)", (list(rows),))
 			deleted = cur.rowcount

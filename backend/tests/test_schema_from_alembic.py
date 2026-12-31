@@ -15,8 +15,7 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
-import psycopg2
-import psycopg2.errors
+import psycopg
 import pytest
 
 from app.core.exceptions import YearEndError
@@ -166,7 +165,7 @@ KEPT_TABLES = SAMPLE_TABLES[2:]
 
 
 def _server_execute(sql):
-	conn = psycopg2.connect(SERVER_URL)
+	conn = psycopg.connect(SERVER_URL)
 	conn.autocommit = True
 	try:
 		with conn.cursor() as cur:
@@ -217,7 +216,7 @@ def _alembic(db_url, *args):
 
 
 def _query(db_url, sql):
-	conn = psycopg2.connect(db_url)
+	conn = psycopg.connect(db_url)
 	try:
 		with conn, conn.cursor() as cur:
 			cur.execute(sql)
@@ -357,7 +356,7 @@ def test_member_list_prefers_profile_only_for_joined_members(db_url, monkeypatch
 	],
 )
 def test_view_resolves_app_role(migrated_db_url, memberships, expected):
-	conn = psycopg2.connect(migrated_db_url)
+	conn = psycopg.connect(migrated_db_url)
 	try:
 		with conn.cursor() as cur:
 			cur.execute("INSERT INTO users (user_id, discord_id) VALUES ('u1', '100')")
@@ -402,13 +401,13 @@ def test_owner_is_limited_to_sub_user(migrated_db_url, discord_id, membership_ty
 		"INSERT INTO user_memberships (discord_id, membership_type, owner_discord_id) "
 		f"VALUES ('{discord_id}', '{membership_type}', {owner})"
 	)
-	conn = psycopg2.connect(migrated_db_url)
+	conn = psycopg.connect(migrated_db_url)
 	try:
 		with conn.cursor() as cur:
 			if allowed:
 				cur.execute(sql)
 			else:
-				with pytest.raises(psycopg2.errors.CheckViolation):
+				with pytest.raises(psycopg.errors.CheckViolation):
 					cur.execute(sql)
 	finally:
 		conn.rollback()
@@ -559,7 +558,7 @@ def test_profile_save_keeps_grade_set_at_the_same_time(db_url, monkeypatch):
 
 	connection.dispose_pool()
 	monkeypatch.setattr(connection, "DATABASE_URL", db_url)
-	other = psycopg2.connect(db_url)
+	other = psycopg.connect(db_url)
 	thread = threading.Thread(target=save, daemon=True)
 	try:
 		# set_student_grades --apply が学年を設定し、コミットする前に、プロフィールを保存する

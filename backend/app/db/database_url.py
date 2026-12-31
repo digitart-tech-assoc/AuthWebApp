@@ -7,11 +7,11 @@ import re
 _DRIVERLESS_POSTGRES_SCHEME = re.compile(r"^postgres(?:ql)?://")
 
 
-def with_psycopg2_driver(url: str) -> str:
-	"""ドライバ未指定の PostgreSQL URL に psycopg2 ドライバを明示する。
+def with_psycopg_driver(url: str) -> str:
+	"""ドライバ未指定の PostgreSQL URL に psycopg (v3) を明示する。
 
-	SQLAlchemy 2.1 以降は `postgresql://` の既定ドライバが psycopg (v3) になったため、
-	依存している psycopg2 を使うよう `postgresql+psycopg2://` に書き換える。
+	SQLAlchemy の既定のドライバはバージョンによって違う（2.0 は psycopg2、2.1 以降は psycopg）ため、
+	どちらでも psycopg を使うよう `postgresql+psycopg://` に書き換える。
 	ドライバが明示済みの URL や PostgreSQL 以外の URL はそのまま返す。
 	"""
-	return _DRIVERLESS_POSTGRES_SCHEME.sub("postgresql+psycopg2://", url, count=1)
+	return _DRIVERLESS_POSTGRES_SCHEME.sub("postgresql+psycopg://", url, count=1)
