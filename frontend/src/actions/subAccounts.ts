@@ -3,7 +3,13 @@
 import { getBackendAuthorizationHeader } from "@/lib/backendAuth";
 import { backendFetch } from "@/lib/backendFetch";
 import { type ActionResult, type StatusMessages, messageForStatus } from "@/lib/errorMessages";
-import { SESSION_EXPIRED, errorCode, inviteErrorMessage } from "@/lib/subAccountMessages";
+import {
+  NOT_CONFIGURED,
+  NOT_CONFIGURED_MESSAGE,
+  SESSION_EXPIRED,
+  errorCode,
+  inviteErrorMessage,
+} from "@/lib/subAccountMessages";
 import type { SubAccountInvite, SubAccountInvitePreview, SubAccountList, SubAccountRegistration } from "@/types/subAccount";
 
 /** 招待の確認・登録の結果。code は画面の出し分けに使う */
@@ -42,6 +48,8 @@ export async function getSubAccounts(): Promise<SubAccountList | null> {
 export async function createSubAccountInvite(): Promise<ActionResult<SubAccountInvite>> {
   const response = await callSubAccountApi("/invites", "POST");
   if (!response?.ok) {
+    const code = errorCode(await response?.json().catch(() => null));
+    if (code === NOT_CONFIGURED) return { ok: false, error: NOT_CONFIGURED_MESSAGE };
     return { ok: false, error: messageForStatus(response?.status ?? 0, CREATE_INVITE_ERROR_MESSAGES) };
   }
   return { ok: true, data: await response.json() };

@@ -8,6 +8,12 @@ export const SELF_INVITE = "self_invite";
 /** ログインの有効期限切れ。Backend の code ではなく、401 のときに画面側で付ける */
 export const SESSION_EXPIRED = "session_expired";
 
+/** Backend に sub垢 のロール ID が設定されていない。招待の発行・確認・登録のどれでも返る */
+export const NOT_CONFIGURED = "not_configured";
+
+export const NOT_CONFIGURED_MESSAGE =
+  "サブアカウントの登録に必要な設定が済んでいないため、現在は利用できません。管理者に連絡してください。";
+
 const CODE_MESSAGES: ReadonlyMap<string, string> = new Map([
   ["issuer_not_eligible", "招待した人が会員ではなくなったため、この招待は使えません。"],
   ["limit_reached", "招待した人のサブアカウントの数が上限に達しているため、登録できません。"],
@@ -18,6 +24,7 @@ const CODE_MESSAGES: ReadonlyMap<string, string> = new Map([
   ["already_member", "このアカウントは会員として登録されているため、サブアカウントにはできません。"],
   ["already_sub_account", "このアカウントは、すでにサブアカウントとして登録されています。"],
   ["has_member_records", "このアカウントには支払いの記録か学生情報があるため、サブアカウントとして登録できません。管理者に連絡してください。"],
+  [NOT_CONFIGURED, NOT_CONFIGURED_MESSAGE],
 ]);
 
 const STATUS_MESSAGES: StatusMessages = {

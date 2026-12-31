@@ -127,6 +127,8 @@ class SubAccountError(Exception):
 	ALREADY_MEMBER = "already_member"
 	ALREADY_SUB_ACCOUNT = "already_sub_account"
 	HAS_MEMBER_RECORDS = "has_member_records"
+	# sub垢 のロール ID（SUB_USER_ROLE_IDS）が未設定（#419）
+	NOT_CONFIGURED = "not_configured"
 
 	_RESPONSES: dict[str, tuple[int, str]] = {
 		ISSUER_NOT_ELIGIBLE: (403, "サブアカウントを招待できるのは member と OB/OG だけです"),
@@ -138,6 +140,7 @@ class SubAccountError(Exception):
 		ALREADY_MEMBER: (409, "会員のアカウントは、サブアカウントとして登録できません"),
 		ALREADY_SUB_ACCOUNT: (409, "すでにサブアカウントとして登録されています"),
 		HAS_MEMBER_RECORDS: (409, "支払いの記録か学生情報があるため、サブアカウントとして登録できません"),
+		NOT_CONFIGURED: (503, "サブアカウントの登録に必要な設定が足りません"),
 	}
 
 	def __init__(self, code: str) -> None:
