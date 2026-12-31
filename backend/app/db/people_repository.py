@@ -62,6 +62,7 @@ def sync_people(cur: Any, discord_ids: Iterable[str], lost_ids: Iterable[str] = 
 	- サブアカウントでなくなったら、持ち主の人から外す
 	- former のアカウントの種別と人は変えない
 	lost_ids は、会員種別を失った人。ほかに会員種別がなければ、people.withdrawn_at を入れる。
+	ただし、サブアカウントを外した人は、持ち主も会員でなくなったときだけ入れる。
 	会員種別を変える処理では、今のテーブルを変えた後に呼ぶこと。
 	"""
 	ids = sorted(set(discord_ids))
@@ -105,6 +106,18 @@ def sync_people(cur: Any, discord_ids: Iterable[str], lost_ids: Iterable[str] = 
 	)
 	accounts_updated = cur.rowcount
 
+	# サブアカウントでなくなっても、持ち主が会員のままなら退会ではない。持ち主の人から外す前に調べる
+	cur.execute(
+		f"""
+		SELECT a.discord_id FROM discord_accounts a
+		WHERE a.discord_id = ANY(%s) AND a.account_type = 'sub' AND EXISTS (
+			SELECT 1 FROM discord_accounts o JOIN user_memberships m ON m.discord_id = o.discord_id
+			WHERE o.person_id = a.person_id AND m.membership_type IN {_PERSON_TYPES}
+		)
+		""",
+		(ids,),
+	)
+	subs_of_members = {row[0] for row in cur.fetchall()}
 	cur.execute(
 		"""
 		UPDATE discord_accounts a SET account_type = 'main', person_id = NULL, updated_at = now()
@@ -186,7 +199,7 @@ def sync_people(cur: Any, discord_ids: Iterable[str], lost_ids: Iterable[str] = 
 		(ids,),
 	)
 	people_restored = cur.rowcount
-	lost = sorted(set(lost_ids))
+	lost = sorted(set(lost_ids) - subs_of_members)
 	if lost:
 		cur.execute(
 			f"""
