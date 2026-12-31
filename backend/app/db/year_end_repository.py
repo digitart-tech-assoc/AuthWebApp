@@ -33,6 +33,7 @@ from app.db.audit_repository import (
 from app.db.connection import _connect, _log_db_access, retry_on_deadlock
 from app.db.guild_repository import member_roles_audit_logs
 from app.db.membership_assignment_repository import apply_membership_changes, lock_memberships
+from app.db.membership_history import SOURCE_YEAR_END
 from app.db.profile_role_repository import apply_role_plans, fetch_grade_roles
 
 
@@ -423,6 +424,7 @@ def _convert_to_obog(
 		},
 		audit,
 		unmanageable_role_ids=unmanageable_role_ids,
+		source=SOURCE_YEAR_END,
 	)
 
 

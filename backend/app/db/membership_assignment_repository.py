@@ -31,6 +31,7 @@ from app.db.audit_repository import (
 	assignment_diff,
 	insert_audit_logs,
 )
+from app.db.membership_history import SOURCE_ROLES_SAVE
 from app.db.people_repository import has_active_payment, sync_people
 from app.db.profile_role_repository import remove_grade_roles_from_obog
 
@@ -245,12 +246,14 @@ def apply_membership_changes(
 	sub_account_owners: dict[str, str] | None = None,
 	*,
 	unmanageable_role_ids: frozenset[str] = frozenset(),
+	source: str = SOURCE_ROLES_SAVE,
 ) -> dict[str, tuple[list[str], list[str]]]:
 	"""割当の変更（replace_role_assignments の戻り値）に合わせて、呼び出し元のトランザクションで user_memberships を更新する。
 
 	member と OB/OG の両方を失った人がいれば、その人のサブアカウントも外す（#343）。
 	sub_account_owners（サブアカウント -> 持ち主の Discord ID）は、sub_user の行を新しく作る人の分だけを使う（#364）。
 	OB/OG になった人からは学年のロールも外す。unmanageable_role_ids（Bot が操作できないロール）は外さない（#418）。
+	source は、memberships に残す経路（#368）。
 	種別として成り立たない状態になる場合は MembershipAssignmentError を送出する（呼び出し元でロールバックする）。
 	Discord ID -> (追加した種別, 削除した種別) を返す（実際に変わったものだけ）。
 	"""
@@ -339,7 +342,8 @@ def apply_membership_changes(
 		result[sub_id] = (added_types, [*removed_types, MembershipType.SUB_USER])
 
 	insert_audit_logs(cur, audit, [*logs, *orphan_logs])
-	sync_people(cur, result, lost_ids=[discord_id for discord_id, (_, removed) in result.items() if removed])
+	lost_ids = [discord_id for discord_id, (_, removed) in result.items() if removed]
+	sync_people(cur, result, lost_ids=lost_ids, source=source)
 	# OB/OG になった人から学年のロールを外す（Discord には次の push で反映する。#352）
 	remove_grade_roles_from_obog(cur, result, audit, unmanageable_role_ids)
 	return result

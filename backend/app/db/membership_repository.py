@@ -20,6 +20,7 @@ from app.db.membership_assignment_repository import (
 	lock_memberships,
 	membership_audit_logs,
 )
+from app.db.membership_history import SOURCE_EXPIRED, SOURCE_JOIN, SOURCE_MEMBER_ADD
 from app.db.payment_repository import insert_payment
 from app.db.people_repository import mark_account_joined, sync_people
 
@@ -579,7 +580,7 @@ def register_pre_member(discord_id: str, source: str | None = None, audit: Audit
 			else:
 				# Keep the registration itself working, but make the missing configuration visible in logs.
 				logger.warning("PRE_MEMBER_ROLE_ID is not configured; skipping role_member_assignments insert")
-			sync_people(cur, [discord_id])
+			sync_people(cur, [discord_id], source=SOURCE_JOIN)
 			mark_account_joined(cur, discord_id)
 			conn.commit()
 
@@ -647,7 +648,7 @@ def cleanup_expired_prospective_members() -> dict[str, int]:
 				removed += 1
 
 			expired_ids = [discord_id for discord_id, _ in to_remove]
-			sync_people(cur, expired_ids, lost_ids=expired_ids)
+			sync_people(cur, expired_ids, lost_ids=expired_ids, source=SOURCE_EXPIRED)
 		conn.commit()
 
 	return {"removed": removed}
@@ -818,7 +819,7 @@ def add_to_member_list(
 				if cur.rowcount > 0:
 					removed_role_ids.append(role_id)
 			insert_audit_logs(cur, audit, member_roles_audit_logs(discord_id, added_role_ids, removed_role_ids))
-			sync_people(cur, [discord_id])
+			sync_people(cur, [discord_id], source=SOURCE_MEMBER_ADD)
 
 			conn.commit()
 			

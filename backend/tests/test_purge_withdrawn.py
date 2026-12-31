@@ -92,7 +92,7 @@ def _add_person(url, i, *, days=None, in_server=False, membership=None):
 		""")
 		if membership:
 			_query(url, f"INSERT INTO user_memberships (discord_id, membership_type) VALUES ('{i}', '{membership}')")
-			sync_people.run(apply=True)
+		sync_people.run(apply=True)
 
 
 def _registration(url, i):

@@ -53,6 +53,12 @@ def calculate_grade(student_number: str, now: datetime | None = None) -> int | N
 	return grade if 1 <= grade <= max_grade(student_number) else None
 
 
+def graduation_year(student_number: str) -> int | None:
+	"""標準の年数で卒業・修了する年（3 月）を返す。課程か入学年度が分からない番号では None を返す。"""
+	entrance = _entrance_year(student_number)
+	return entrance + max_grade(student_number) if entrance is not None else None
+
+
 # 仮入会フォーム（在学生向け）が作る大学メール。先頭の 1 文字は学生番号の先頭を置き換えたもの（student.py の _generate_student_email）
 _STUDENT_EMAIL = re.compile(r"([abcds])([a-z0-9]{7})@aoyama\.ac\.jp")
 _STUDENT_NUMBER_HEAD = {"a": "1", "b": "2", "c": "3", "d": "4", "s": "S"}

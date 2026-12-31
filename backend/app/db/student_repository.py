@@ -26,6 +26,7 @@ from app.db.audit_repository import AuditContext, insert_audit_logs
 from app.db.connection import _connect, _log_db_access, limit_lock_wait, retry_on_deadlock
 from app.db.guild_repository import member_roles_audit_logs
 from app.db.membership_assignment_repository import has_joined_type, lock_memberships
+from app.db.membership_history import SOURCE_REGISTRATION
 from app.db.people_repository import has_active_payment, sync_people
 from app.db.profile_role_repository import apply_role_plans, fetch_department_roles, fetch_grade_roles, is_obog
 from app.utils.otp import verify_otp_code
@@ -423,7 +424,7 @@ def upsert_student_profile_and_promote(
 				if grade_plan is not None:
 					role_plans.append(grade_plan)
 			apply_role_plans(cur, discord_id, role_plans, audit)
-			sync_people(cur, [discord_id])
+			sync_people(cur, [discord_id], source=SOURCE_REGISTRATION)
 
 			conn.commit()
 			return PromotionResult(final_profile_id, promoted, saved_grade, tuple(role_plans))
