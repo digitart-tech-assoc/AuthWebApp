@@ -138,6 +138,7 @@ async def submit_survey(req: SurveyRequest, principal: dict = Depends(get_curren
 			survey_version=MEMBER_SURVEY_VERSION,
 			match_method=match.method,
 			answers=answers,
+			discord_id=discord_id,
 		)
 	except Exception as e:
 		# 回答と学生番号を保存する処理のため、例外メッセージ（個人情報を含みうる）は出さない

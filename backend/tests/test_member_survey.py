@@ -261,6 +261,7 @@ async def test_submit_saves_answers_with_server_side_match(lookups, saved):
 			"survey_version": "2027-v1",
 			"match_method": "email",
 			"answers": answers(motivations=["スキルアップ・学習"]),
+			"discord_id": "discord-1",
 		}
 	]
 	# 氏名・学部学科は回答と一緒に保存しない

@@ -199,9 +199,11 @@ def _otp_row(code="123456"):
 def test_successful_verification_marks_request_verified_in_same_transaction(monkeypatch):
 	conn = _use(monkeypatch, _ScriptedConnection([_otp_row(), ({"student_id": "10000000"},)]))
 	assert otp_repository.verify_otp("req-1", "123456") is True
-	(sql, params), = _updates(conn)
+	(sql, params), (link_sql, link_params) = _updates(conn)
 	assert "status = CASE WHEN status = 'completed' THEN status ELSE 'verified' END" in sql
 	assert params == ("req-1",)
+	# 認証済みにしてから、同じ大学メールの人に結び付ける（#366）
+	assert "SET person_id" in link_sql and link_params == ("req-1",)
 	# OTP の更新と申請の更新を、1 回のコミットでまとめて確定する
 	assert conn.committed
 	statements = [sql for sql, _ in conn.executed]
@@ -220,7 +222,7 @@ def test_successful_verification_applies_pending_application(monkeypatch):
 		_ScriptedConnection([_otp_row(), ({**old, PENDING_APPLICATION_KEY: pending},)]),
 	)
 	otp_repository.verify_otp("req-1", "123456")
-	(sql, params), = _updates(conn)
+	(sql, params), _ = _updates(conn)
 	assert params[0] == "見本 次郎"
 	assert params[1] == "aoyama-student"
 	# 新しい値を優先し、空（スキップしたアンケート）なら古い値を残す。pending_application は消す

@@ -110,7 +110,9 @@ def purge_person(cur: Any, person_id: Any, now: datetime | None = None) -> Purge
 	_purge_registration(cur, ids, row[0], result.counts)
 	left_ids = [account[0] for account in accounts if not account[2]]
 	_purge_names(cur, left_ids, result.counts)
-	if is_retention_over(row[0], now):
+	# 出し直した申請が残っている間は、結び付く先のアカウントも残す
+	cur.execute("SELECT 1 FROM join_requests WHERE discord_id = ANY(%s) LIMIT 1", (ids,))
+	if cur.fetchone() is None and is_retention_over(row[0], now):
 		_purge_discord_ids(cur, left_ids, result.counts)
 	return result
 
@@ -164,10 +166,12 @@ def _run(cur: Any, counts: Counter[str], name: str, sql: str, params: tuple[Any,
 def _purge_registration(cur: Any, ids: list[str], withdrawn_at: datetime | None, counts: Counter[str]) -> None:
 	"""登録情報・申請・アンケート・ログイン情報を消し、支払いの記録からメモと理由を消す。
 
-	申請とアンケートの多くは Discord ID を持たず、プロフィールのメール・学生番号で探すため、プロフィールを最後に消す。
+	申請とアンケートは、人（person_id。#366）のほか、プロフィールのメール・学生番号でも探すため、プロフィールを最後に消す。
 	確認していないメール・学生番号は、ほかの人のものかもしれないため使わない。
 	withdrawn_at があれば、その後に出し直した申請は残す。
 	"""
+	cur.execute("SELECT DISTINCT person_id FROM discord_accounts WHERE discord_id = ANY(%s) AND person_id IS NOT NULL", (ids,))
+	person_ids = [row[0] for row in cur.fetchall()]
 	_run(
 		cur, counts, "join_requests",
 		"""
@@ -176,14 +180,14 @@ def _purge_registration(cur: Any, ids: list[str], withdrawn_at: datetime | None,
 			UNION SELECT lower(email_aoyama) FROM otp_records WHERE discord_id = ANY(%s) AND verified
 		)
 		DELETE FROM join_requests j
-		WHERE (j.discord_id = ANY(%s) OR (
-			j.discord_id IS NULL AND lower(j.email) IN (SELECT email FROM emails WHERE email <> '')
+		WHERE (j.discord_id = ANY(%s) OR j.person_id = ANY(%s::uuid[]) OR (
+			j.person_id IS NULL AND j.discord_id IS NULL AND lower(j.email) IN (SELECT email FROM emails WHERE email <> '')
 			AND NOT EXISTS (
 				SELECT 1 FROM student_profiles o WHERE lower(o.email_aoyama) = lower(j.email) AND o.discord_id <> ALL(%s)
 			)
 		)) AND (%s::timestamptz IS NULL OR j.updated_at <= %s::timestamptz)
 		""",
-		(ids, ids, ids, ids, withdrawn_at, withdrawn_at),
+		(ids, ids, ids, person_ids, ids, withdrawn_at, withdrawn_at),
 	)
 	_run(
 		cur, counts, "member_survey_responses",
@@ -197,6 +201,10 @@ def _purge_registration(cur: Any, ids: list[str], withdrawn_at: datetime | None,
 		))
 		""",
 		(ids, ids),
+	)
+	_run(
+		cur, counts, "member_survey_responses",
+		"DELETE FROM member_survey_responses WHERE person_id = ANY(%s::uuid[])", (person_ids,),
 	)
 	for table in ("student_profiles", "otp_records", "year_end_responses", "pre_member_removal_log"):
 		_run(cur, counts, table, f"DELETE FROM {table} WHERE discord_id = ANY(%s)", (ids,))

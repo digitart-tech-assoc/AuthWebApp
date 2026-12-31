@@ -17,6 +17,7 @@ from app.core.grade import academic_year, calculate_grade, is_before_entrance, m
 from app.db import student_repository
 from app.db.student_repository import PromotionResult
 from app.scripts import set_student_grades
+from tests.fake_role_db import is_people_sql
 from tests.request_factory import TEST_AUDIT
 
 # 2026 年度（日本時間の 2026-12-01）
@@ -75,6 +76,8 @@ class _Cursor:
 	def execute(self, sql, params=None):
 		q = " ".join(sql.split())
 		self._row = None
+		if is_people_sql(q):
+			return
 		if q.startswith("SELECT id, student_number, grade, department FROM student_profiles"):
 			self._row = self._conn.existing and (*self._conn.existing, "見本学部")
 		elif q.startswith("SELECT 1 FROM user_memberships") and "'pre_member'" in q:

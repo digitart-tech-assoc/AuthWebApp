@@ -9,8 +9,8 @@ from uuid import uuid4
 
 from app.core.config import JOIN_LINK_TOKEN_EXPIRY_MINUTES, OTP_EXPIRY_MINUTES, OTP_LOCK_TIMEOUT_MS, OTP_MAX_ATTEMPTS
 from app.core.exceptions import OTPTooManyAttemptsError, OTPVerificationBusyError
-from app.db.connection import _connect, _log_db_access, limit_lock_wait
-from app.db.people_repository import sync_people
+from app.db.connection import _connect, _log_db_access, limit_lock_wait, retry_on_deadlock
+from app.db.people_repository import link_verified_request, sync_people
 from app.services.join_metadata import PENDING_APPLICATION_KEY, merge_join_metadata
 from app.utils.otp import verify_otp_code
 
@@ -257,6 +257,7 @@ def verify_otp(join_request_id: str, code_plain: str, link_token_hash: str | Non
 			# 同じトランザクションで申請を認証済みにする（#306）。
 			# 認証済みの申請への再申請なら、置いておいた新しい申請内容をここで反映する
 			_mark_join_request_verified(cur, join_request_id)
+			link_verified_request(cur, join_request_id)
 			if link_token_hash is not None:
 				cur.execute(
 					"UPDATE join_requests SET link_token_hash = %s, link_token_expires_at = %s WHERE id = %s",
@@ -270,6 +271,7 @@ def verify_otp(join_request_id: str, code_plain: str, link_token_hash: str | Non
 			return True
 
 
+@retry_on_deadlock
 def link_discord_account(link_token_hash: str, discord_id: str) -> bool:
 	"""結び付け用のトークンを使い、申請に Discord ID を記録する。トークンが無効・期限切れなら False を返す（#347）。
 
@@ -356,11 +358,15 @@ def save_member_survey_response(
 	survey_version: str,
 	match_method: str,
 	answers: dict[str, Any],
+	discord_id: str | None,
 ) -> dict[str, Any]:
 	"""本入会アンケートの回答を member_survey_responses に保存する（#310）。
 
 	回答は設問キーごとの JSONB（answers）に入れ、版（survey_version）で設問の定義を区別する。
 	2026 年度の設問ごとの列は使わず、既定値（空配列・NULL）のままにする。
+	プロフィールの登録より前に保存されるため、回答者は discord_id の人（person_id）で表す（#366）。
+	同じ人が同じ版にもう一度答えたら、新しい回答で上書きする（フォームをやり直すと再送されるため）。
+	人のいないアカウントと、サブアカウント（持ち主の回答を上書きしてしまう）の回答は、person_id を NULL にする。
 	Returns the newly created record metadata.
 	"""
 	_log_db_access(
@@ -372,13 +378,21 @@ def save_member_survey_response(
 			cur.execute(
 				"""
 				INSERT INTO member_survey_responses (
-					profile_id, student_number, join_request_id,
+					person_id, profile_id, student_number, join_request_id,
 					survey_version, match_method, answers,
 					created_at, updated_at
-				) VALUES (%s, %s, %s, %s, %s, %s, now(), now())
+				) VALUES (
+					(SELECT person_id FROM discord_accounts WHERE discord_id = %s AND account_type <> 'sub'),
+					%s, %s, %s, %s, %s, %s, now(), now()
+				)
+				ON CONFLICT (person_id, survey_version) DO UPDATE SET
+					profile_id = EXCLUDED.profile_id, student_number = EXCLUDED.student_number,
+					join_request_id = EXCLUDED.join_request_id, match_method = EXCLUDED.match_method,
+					answers = EXCLUDED.answers, updated_at = now()
 				RETURNING id, created_at
 				""",
 				(
+					discord_id,
 					profile_id,
 					student_number,
 					join_request_id,

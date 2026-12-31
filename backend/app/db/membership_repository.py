@@ -677,7 +677,7 @@ def fiscal_year_start(now: datetime) -> datetime:
 def get_pre_member_list_with_users(search: str | None = None, include_joined: bool = False) -> list[dict[str, Any]]:
 	"""仮入会者の一覧を user_memberships から取得する。
 
-	申請に結び付いた Discord アカウント（#347）は、最後に結び付けた申請の氏名・学生番号・区分を付ける。
+	人に結び付いた申請（#347、#366）があれば、最後に結び付けた申請の氏名・学生番号・区分を付ける。
 	結び付きがない人は、この 3 つが None になる。
 	本入会を終えた人の氏名・学生番号は、登録済みのプロフィール（student_profiles）を優先し、なければ申請の値を使う（#422）。
 
@@ -704,8 +704,8 @@ def get_pre_member_list_with_users(search: str | None = None, include_joined: bo
 				LEFT JOIN student_profiles sp ON sp.discord_id = um.discord_id AND um.membership_type = 'member'
 				LEFT JOIN LATERAL (
 					SELECT name, email, form_type FROM join_requests
-					WHERE discord_id = um.discord_id
-					ORDER BY discord_linked_at DESC NULLS LAST, id
+					WHERE person_id = (SELECT person_id FROM discord_accounts WHERE discord_id = um.discord_id)
+					ORDER BY discord_linked_at DESC NULLS LAST, updated_at DESC, id
 					LIMIT 1
 				) jr ON true
 				WHERE (um.membership_type = 'pre_member'
