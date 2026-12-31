@@ -1,0 +1,7 @@
+# 直接使うパッケージと、その範囲。変更したら requirements.txt を作り直す（手順は docs/backend.md の「依存パッケージの更新」）
+discord.py>=2.4.0
+fastapi>=0.111.0
+uvicorn[standard]>=0.30.0
+httpx>=0.27.0
+# uvicorn[standard] が使う。Windows では動かないため、条件を残して固定する（ここに書かないと、生成時に条件が消える）
+uvloop; sys_platform != "win32"

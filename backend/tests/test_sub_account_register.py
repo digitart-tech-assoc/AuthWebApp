@@ -165,6 +165,32 @@ def test_rejected(client, db, discord, url, arrange, status, code):
 	discord.invite.assert_not_called()
 
 
+@pytest.mark.parametrize("url", [ACCEPT, PREVIEW])
+def test_rejected_when_role_is_not_configured(client, db, discord, monkeypatch, caplog, url):
+	"""未設定のまま登録すると、pre-member だけが外れて sub垢 が付かない（#419）"""
+	monkeypatch.setenv("SUB_USER_ROLE_IDS", "")
+	db.add_membership(SUB, "pre_member")
+	db.assign(PRE_ROLE, SUB)
+	discord.fetch.return_value = {"role_ids": [PRE_ROLE]}
+
+	res = _post(client, url)
+
+	assert (res.status_code, res.json()["detail"]["code"]) == (503, "not_configured")
+	assert db.membership_types_of(SUB) == {"pre_member"}
+	assert db.members_of(PRE_ROLE) == {SUB}
+	assert db.invites[api._hash_token(TOKEN)]["used_at"] is None
+	assert db.audit_logs == []
+	for call in (discord.fetch, discord.invite, discord.add, discord.remove):
+		call.assert_not_called()
+	assert "SUB_USER_ROLE_IDS" in caplog.text
+	assert TOKEN not in caplog.text and SUB not in caplog.text
+
+	# 設定した後は、同じ招待で登録できる
+	monkeypatch.setenv("SUB_USER_ROLE_IDS", SUB_ROLE)
+	assert _post(client).json()["roles_synced"] is True
+	assert db.membership_types_of(SUB) == {"sub_user"}
+
+
 def test_registered_account_removed_later_cannot_reuse_invite(client, db):
 	_post(client)
 	del db.memberships[(SUB, "sub_user")]

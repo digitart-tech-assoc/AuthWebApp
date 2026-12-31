@@ -21,9 +21,14 @@ PR と `main` への push では、GitHub Actions（`.github/workflows/maintenan
 
 ```bash
 cd maintenance-worker
+npm ci
 npm test
-npx wrangler@4.177.0 deploy --dry-run   # 設定とビルドの確認のみ。反映はしない
+npx wrangler deploy --dry-run   # 設定とビルドの確認のみ。反映はしない
 ```
+
+## wrangler の更新
+
+版は `package.json` と `package-lock.json` で固定し、Dependabot が更新の PR を作る。マージすると本番へのデプロイも動くため、自動マージにはせず、マージ後に下の「デプロイ」の確認をする。
 
 ## デプロイ
 
@@ -42,7 +47,7 @@ Digitart の Cloudflare アカウントのダッシュボードで、Workers & P
 | 本番以外のブランチ（プレビュー）のビルド | 無効（レビュー前のコードを、API トークンのある環境で動かさないため） |
 | ルートディレクトリ | `maintenance-worker` |
 | ビルドコマンド | `npm test` |
-| デプロイコマンド | `npx wrangler@4.177.0 deploy` |
+| デプロイコマンド | `npx wrangler deploy`（`package-lock.json` で固定した版が使われる） |
 | Build watch paths（include） | `maintenance-worker/*` |
 
 ### 上限を超えたときの動作
@@ -51,7 +56,7 @@ Worker の Route 設定で、上限超過時の動作を **Fail open** にする
 
 ### 手動でのデプロイ
 
-Git 連携が使えないときは、`npx wrangler@4.177.0 login` で Digitart のアカウントにログインし、`maintenance-worker` で `npx wrangler@4.177.0 deploy` を実行する。
+Git 連携が使えないときは、`maintenance-worker` で `npm ci` を実行してから、`npx wrangler login` で Digitart のアカウントにログインし、`npx wrangler deploy` を実行する。
 
 ## 切り戻し
 

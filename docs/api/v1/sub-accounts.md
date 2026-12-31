@@ -31,6 +31,7 @@
 |---|---|---|
 | 403 | `issuer_not_eligible` | member でも OB/OG でもない、またはサブアカウント |
 | 409 | `limit_reached` | 紐づくサブアカウントの数が上限（`SUB_ACCOUNT_LIMIT`。現在は 1）に達している |
+| 503 | `not_configured` | Backend に `SUB_USER_ROLE_IDS` が設定されていない。何も変更せず、Backend のログに警告を出す（#419） |
 
 ---
 
@@ -98,6 +99,7 @@
 | 409 | `has_member_records` | 支払いの記録か学生情報がある（#364） |
 | 403 | `issuer_not_eligible` | 招待した人が member でも OB/OG でもなくなった |
 | 409 | `limit_reached` | 招待した人のサブアカウントの数が上限に達している |
+| 503 | `not_configured` | Backend に `SUB_USER_ROLE_IDS` が設定されていない。何も変更せず、Backend のログに警告を出す（#419） |
 
 ---
 
@@ -126,4 +128,4 @@
 ```
 
 * `username`・`display_name`・`avatar` は `guild_members` の値です。登録した直後などで情報がなければ、Discord から取得します。取得できなければ `null` です。
-* `eligible` は招待の対象になる種別か、`can_invite` は今招待を発行できるか（上限に達していないか）を表します。
+* `eligible` は招待の対象になる種別か、`can_invite` は今招待を発行できるか（上限に達していないか）を表します。`SUB_USER_ROLE_IDS` が未設定かどうかは反映しません（発行したときに `not_configured` を返します）。

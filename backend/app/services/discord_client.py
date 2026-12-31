@@ -587,7 +587,7 @@ async def fetch_guild_member(
 				"user_id": member["user"]["id"],
 				"username": member["user"]["username"],
 				"discriminator": member["user"].get("discriminator", "0"),
-				"display_name": member.get("nick") or member["user"]["username"],
+				"display_name": member.get("nick") or member["user"].get("global_name") or member["user"]["username"],
 				"avatar": member["user"].get("avatar"),
 				"role_ids": member.get("roles", []),
 			}
