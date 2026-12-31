@@ -112,15 +112,16 @@ docker stop migration-test
 ```
 
 ### 依存パッケージの更新
-使う版は、間接的に入るものも含めて `requirements.txt`（本番）と `requirements-dev.txt`（テスト用）に固定しています。CI と本番用のイメージは、どちらも同じ `requirements.txt` を使います。この 2 つは生成されるファイルのため、直接編集しません。
+使う版は、間接的に入るものも含めて `requirements.txt`（本番）と `test-requirements.txt`（テスト用）に固定しています。CI と本番用のイメージは、どちらも同じ `requirements.txt` を使います。この 2 つは生成されるファイルのため、直接編集しません。
 
 - **ふだんの更新:** Dependabot が週に 1 回、更新の PR を作ります。CI の結果を確認してマージします。
-- **パッケージの追加・範囲の変更:** `requirements.in`（テスト用は `requirements-dev.in`）を編集し、`backend/` で次を実行します。本番と同じ Python 3.11（Linux）で生成するため、Docker を使います。すでに固定されている版は、変える必要がなければそのまま残ります。
+- **パッケージの追加・範囲の変更:** `requirements.in`（テスト用は `test-requirements.in`）を編集し、`backend/` で次を実行します。本番と同じ Python 3.11（Linux）で生成するため、Docker を使います。すでに固定されている版は、変える必要がなければそのまま残ります。
   ```bash
-  docker run --rm -v "$PWD:/w" -w /w python:3.11-slim sh -c "pip install -q pip-tools && pip-compile -q --strip-extras requirements.in && pip-compile -q --strip-extras requirements-dev.in"
+  docker run --rm -v "$PWD:/w" -w /w python:3.11-slim sh -c "pip install -q pip-tools && pip-compile -q --strip-extras requirements.in && pip-compile -q --strip-extras test-requirements.in"
   ```
   Discord Bot も同じ方法で固定しています。`discord-bot/requirements.in` を編集し、`discord-bot/` で上のコマンドの `requirements.in` までを実行します（テスト用のファイルはありません）。
-- **手元へのインストール:** `pip install -r requirements.txt -r requirements-dev.txt`
+- **テスト用のファイル名:** `requirements.in` より名前の順で後にします。Dependabot は `-c requirements.txt` の参照を見ずに名前の順で作り直すため、先になると更新に失敗するか、2 つのファイルの版がずれるおそれがあります（[dependabot-core の Issue 16499](https://github.com/dependabot/dependabot-core/issues/16499)）。
+- **手元へのインストール:** `pip install -r requirements.txt -r test-requirements.txt`
 - Windows だけで必要なパッケージ（`colorama` など）は固定の対象外で、インストールした時点の版が入ります。
 
 ## 5. 保守用スクリプト

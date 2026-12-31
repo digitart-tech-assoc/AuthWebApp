@@ -1,4 +1,4 @@
-# 直接使うパッケージと、その範囲。変更したら requirements.txt と requirements-dev.txt を作り直す（手順は docs/backend.md の「依存パッケージの更新」）
+# 直接使うパッケージと、その範囲。変更したら requirements.txt と test-requirements.txt を作り直す（手順は docs/backend.md の「依存パッケージの更新」）
 fastapi>=0.111.0
 uvicorn[standard]>=0.30.0
 httpx>=0.27.0

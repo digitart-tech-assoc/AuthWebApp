@@ -1,6 +1,7 @@
 # 版を固定しているものの更新の PR を、Dependabot に作らせる
 # - ワークフローの外部 Action（コミット SHA で固定、#270）
 # - CI で使うツール（wrangler・pip-audit、#417）
+# - Backend と Discord Bot の依存パッケージ（#430）
 version: 2
 updates:
   # Backend と Discord Bot の依存。requirements.in から作った requirements.txt で、間接的な依存も含めて固定している（#430）
