@@ -11,33 +11,27 @@ from app.core.membership_roles import membership_role_ids
 from app.db.audit_repository import AuditContext, insert_audit_logs
 from app.db.connection import _connect, retry_on_deadlock
 from app.db.guild_repository import member_roles_audit_logs
-from app.db.membership_assignment_repository import lock_memberships, membership_audit_logs
-
-
-def _membership_types(cur: Any, discord_id: str) -> set[str]:
-	cur.execute("SELECT membership_type FROM user_memberships WHERE discord_id = %s", (discord_id,))
-	return {row[0] for row in cur.fetchall()}
-
-
-def is_eligible_owner(types: set[str]) -> bool:
-	"""サブアカウントを招待できる種別か（member か OB/OG で、サブアカウントではない）。"""
-	return MembershipType.SUB_USER not in types and bool(types & {MembershipType.MEMBER, MembershipType.OBOG})
+from app.db.membership_assignment_repository import (
+	fetch_membership_types_in_tx,
+	fetch_sub_account_ids,
+	has_member_records,
+	is_eligible_owner,
+	lock_memberships,
+	membership_audit_logs,
+)
 
 
 def fetch_membership_types(discord_id: str) -> set[str]:
 	with _connect() as conn:
 		with conn.cursor() as cur:
-			return _membership_types(cur, discord_id)
+			return fetch_membership_types_in_tx(cur, discord_id)
 
 
 def _ensure_can_invite(cur: Any, issuer_discord_id: str) -> None:
 	"""招待できる種別か、上限に達していないかを確認する。"""
-	if not is_eligible_owner(_membership_types(cur, issuer_discord_id)):
+	if not is_eligible_owner(fetch_membership_types_in_tx(cur, issuer_discord_id)):
 		raise SubAccountError(SubAccountError.ISSUER_NOT_ELIGIBLE)
-	cur.execute(
-		"SELECT discord_id FROM user_memberships WHERE owner_discord_id = %s ORDER BY discord_id", (issuer_discord_id,)
-	)
-	if len(cur.fetchall()) >= SUB_ACCOUNT_LIMIT:
+	if len(fetch_sub_account_ids(cur, issuer_discord_id)) >= SUB_ACCOUNT_LIMIT:
 		raise SubAccountError(SubAccountError.LIMIT_REACHED)
 
 
@@ -109,20 +103,20 @@ def _check_invite(cur: Any, token_hash: str, discord_id: str, *, lock: bool) -> 
 	issuer, expires_at, used_at, used_by = row
 	invite = {"issuer_discord_id": issuer, "expires_at": expires_at, "registered": False}
 	if used_at is not None:
-		if used_by == discord_id:
-			cur.execute("SELECT discord_id FROM user_memberships WHERE owner_discord_id = %s ORDER BY discord_id", (issuer,))
-			if (discord_id,) in cur.fetchall():
-				return {**invite, "registered": True}
+		if used_by == discord_id and discord_id in fetch_sub_account_ids(cur, issuer):
+			return {**invite, "registered": True}
 		raise SubAccountError(SubAccountError.INVITE_USED)
 	if expires_at <= datetime.now(timezone.utc):
 		raise SubAccountError(SubAccountError.INVITE_EXPIRED)
 	if discord_id == issuer:
 		raise SubAccountError(SubAccountError.SELF_INVITE)
-	types = _membership_types(cur, discord_id)
+	types = fetch_membership_types_in_tx(cur, discord_id)
 	if types & {MembershipType.MEMBER, MembershipType.OBOG, MembershipType.ADMIN}:
 		raise SubAccountError(SubAccountError.ALREADY_MEMBER)
 	if MembershipType.SUB_USER in types:
 		raise SubAccountError(SubAccountError.ALREADY_SUB_ACCOUNT)
+	if has_member_records(cur, discord_id):
+		raise SubAccountError(SubAccountError.HAS_MEMBER_RECORDS)
 	_ensure_can_invite(cur, issuer)
 	return invite
 

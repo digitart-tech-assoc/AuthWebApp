@@ -7,6 +7,7 @@
 - admin の行は保存では変更しない（admin ロールは Discord で直接付け外しし、sync で取り込む）
 - 1 種別に複数のロールがある場合（MEMBER_ROLE_IDS など）、すべてを持つときだけその種別とし、一部だけ持つ状態にする保存は拒否する
 - member と sub垢 の両方、または pre-member と member / sub垢 の両方を持つ状態にする保存は拒否する
+- sub垢 を新しく付ける保存は、本アカウント（持ち主）の指定がなければ拒否する（#364）
 
 会員種別を変える経路（保存・/members/member/add・本会員化・pre_member の登録）は、トランザクションの最初に共通のロック（lock_memberships）を取る（#264・#276）。
 """
@@ -17,7 +18,7 @@ import logging
 from collections.abc import Iterable
 from typing import Any
 
-from app.core.config import MembershipType
+from app.core.config import SUB_ACCOUNT_LIMIT, MembershipType
 from app.core.exceptions import MembershipAssignmentError
 from app.core.membership_roles import membership_role_ids, missing_membership_role_id_env_vars
 from app.db.audit_repository import (
@@ -68,6 +69,34 @@ def lock_memberships(cur: Any) -> None:
 	同じトランザクションで取り直しても待たない。
 	"""
 	cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (MEMBERSHIP_LOCK_KEY,))
+
+
+def fetch_membership_types_in_tx(cur: Any, discord_id: str) -> set[str]:
+	"""user_memberships にある会員種別を、呼び出し元のトランザクションで読む。"""
+	cur.execute("SELECT membership_type FROM user_memberships WHERE discord_id = %s", (discord_id,))
+	return {row[0] for row in cur.fetchall()}
+
+
+def is_eligible_owner(types: set[str]) -> bool:
+	"""サブアカウントの持ち主になれる種別か（member か OB/OG で、サブアカウントではない）。"""
+	return MembershipType.SUB_USER not in types and bool(types & {MembershipType.MEMBER, MembershipType.OBOG})
+
+
+def fetch_sub_account_ids(cur: Any, owner_discord_id: str) -> list[str]:
+	"""本アカウントに紐づくサブアカウントの Discord ID を、呼び出し元のトランザクションで読む。"""
+	cur.execute(
+		"SELECT discord_id FROM user_memberships WHERE owner_discord_id = %s ORDER BY discord_id", (owner_discord_id,)
+	)
+	return [row[0] for row in cur.fetchall()]
+
+
+def has_member_records(cur: Any, discord_id: str) -> bool:
+	"""支払いの記録か学生プロフィールがあるか（ある人は、統合できるまでサブアカウントにしない。#364）。"""
+	cur.execute("SELECT 1 FROM paid_invitations WHERE discord_id = %s", (discord_id,))
+	if cur.fetchone() is not None:
+		return True
+	cur.execute("SELECT 1 FROM student_profiles WHERE discord_id = %s", (discord_id,))
+	return cur.fetchone() is not None
 
 
 def is_member_or_sub_user(cur: Any, discord_id: str, sub_user_role_ids: Iterable[str]) -> bool:
@@ -140,14 +169,12 @@ def _remove_orphan_sub_accounts(cur: Any, owner_ids: Iterable[str]) -> tuple[lis
 	removed_ids: list[str] = []
 	logs: list[AuditLog] = []
 	for owner_id in sorted(owner_ids):
-		cur.execute("SELECT membership_type FROM user_memberships WHERE discord_id = %s", (owner_id,))
-		if {row[0] for row in cur.fetchall()} & {MembershipType.MEMBER, MembershipType.OBOG}:
+		if fetch_membership_types_in_tx(cur, owner_id) & {MembershipType.MEMBER, MembershipType.OBOG}:
 			continue
 		cur.execute("SELECT role_id FROM role_member_assignments WHERE user_id = %s", (owner_id,))
 		if {row[0] for row in cur.fetchall()} & owner_role_ids:
 			continue
-		cur.execute("SELECT discord_id FROM user_memberships WHERE owner_discord_id = %s ORDER BY discord_id", (owner_id,))
-		sub_ids = [row[0] for row in cur.fetchall()]
+		sub_ids = fetch_sub_account_ids(cur, owner_id)
 		if sub_ids and missing:
 			logger.warning(
 				"Sub accounts are not removed because role IDs are not set: %s (owner_discord_id=%s, count=%d)",
@@ -170,14 +197,51 @@ def _remove_orphan_sub_accounts(cur: Any, owner_ids: Iterable[str]) -> tuple[lis
 	return removed_ids, logs
 
 
+def _insert_sub_account(cur: Any, discord_id: str, owner_id: str | None, assigned_by: str | None) -> str:
+	"""sub_user の行を持ち主つきで追加し、持ち主の Discord ID を返す（#364）。
+
+	持ち主の種別と上限は、同じ保存でほかの人の種別も変わるため、全員分を更新した後に _check_owners で確認する。
+	"""
+	error = MembershipAssignmentError
+	if not owner_id:
+		raise error(error.OWNER_REQUIRED, discord_id, (MembershipType.SUB_USER,))
+	if owner_id == discord_id:
+		raise error(error.OWNER_NOT_ELIGIBLE, discord_id, (MembershipType.SUB_USER,))
+	if has_member_records(cur, discord_id):
+		raise error(error.HAS_MEMBER_RECORDS, discord_id, (MembershipType.SUB_USER,))
+	cur.execute(
+		"""
+		INSERT INTO user_memberships (discord_id, membership_type, assigned_by, owner_discord_id, assigned_at, created_at)
+		VALUES (%s, 'sub_user', %s, %s, now(), now())
+		""",
+		(discord_id, assigned_by, owner_id),
+	)
+	return owner_id
+
+
+def _check_owners(cur: Any, new_owners: dict[str, str]) -> None:
+	"""新しく付けたサブアカウントの持ち主が、保存後の状態で条件を満たすかを確認する（#364）。"""
+	for sub_id, owner_id in sorted(new_owners.items()):
+		if not is_eligible_owner(fetch_membership_types_in_tx(cur, owner_id)):
+			raise MembershipAssignmentError(
+				MembershipAssignmentError.OWNER_NOT_ELIGIBLE, sub_id, (MembershipType.SUB_USER,),
+			)
+		if len(fetch_sub_account_ids(cur, owner_id)) > SUB_ACCOUNT_LIMIT:
+			raise MembershipAssignmentError(
+				MembershipAssignmentError.OWNER_LIMIT_REACHED, sub_id, (MembershipType.SUB_USER,),
+			)
+
+
 def apply_membership_changes(
 	cur: Any,
 	changes: dict[str, tuple[list[str], list[str]]],
 	audit: AuditContext | None = None,
+	sub_account_owners: dict[str, str] | None = None,
 ) -> dict[str, tuple[list[str], list[str]]]:
 	"""割当の変更（replace_role_assignments の戻り値）に合わせて、呼び出し元のトランザクションで user_memberships を更新する。
 
 	member と OB/OG の両方を失った人がいれば、その人のサブアカウントも外す（#343）。
+	sub_account_owners（サブアカウント -> 持ち主の Discord ID）は、sub_user の行を新しく作る人の分だけを使う（#364）。
 	種別として成り立たない状態になる場合は MembershipAssignmentError を送出する（呼び出し元でロールバックする）。
 	Discord ID -> (追加した種別, 削除した種別) を返す（実際に変わったものだけ）。
 	"""
@@ -199,6 +263,8 @@ def apply_membership_changes(
 	logs: list[AuditLog] = []
 	# member か OB/OG のロールの割当を失った人（行がなかった人も含む）
 	former_members: list[str] = []
+	# 新しく付けたサブアカウント -> 持ち主
+	new_owners: dict[str, str] = {}
 	assigned_by = audit.actor_discord_id if audit is not None else None
 	# 種別を変える経路同士を直列化する（並行すると、互いの変更が見えずに排他の判定を通るため）。
 	# 呼び出し元がトランザクションの最初に取っている（#264）。取り直しは待たないため、取り忘れたときの保険として残す
@@ -209,8 +275,7 @@ def apply_membership_changes(
 		cur.execute("SELECT role_id FROM role_member_assignments WHERE user_id = %s", (discord_id,))
 		held = {row[0] for row in cur.fetchall()}
 		held_counts = {m_type: len(ids & held) for m_type, ids in type_role_ids.items()}
-		cur.execute("SELECT membership_type FROM user_memberships WHERE discord_id = %s", (discord_id,))
-		rows = {row[0] for row in cur.fetchall()}
+		rows = fetch_membership_types_in_tx(cur, discord_id)
 		# 種別を持つか: 割当が変わった種別は保存後の割当で、変わっていない種別は割当または行で判断する
 		# （行だけあり割当がない人に、同時に持てない種別を付けさせないため）
 		has_type = {
@@ -229,7 +294,12 @@ def apply_membership_changes(
 		removed_types: list[str] = []
 		removed_owner: str | None = None
 		for m_type in sorted(types):
-			if held_counts[m_type] > 0:
+			if held_counts[m_type] > 0 and m_type == MembershipType.SUB_USER and m_type not in rows:
+				new_owners[discord_id] = _insert_sub_account(
+					cur, discord_id, (sub_account_owners or {}).get(discord_id), assigned_by,
+				)
+				added_types.append(m_type)
+			elif held_counts[m_type] > 0:
 				cur.execute(
 					"""
 					INSERT INTO user_memberships (discord_id, membership_type, assigned_by, assigned_at, created_at)
@@ -249,8 +319,11 @@ def apply_membership_changes(
 			former_members.append(discord_id)
 		if added_types or removed_types:
 			result[discord_id] = (added_types, removed_types)
-			logs.extend(membership_audit_logs(discord_id, added_types, removed_types, removed_owner))
+			logs.extend(membership_audit_logs(
+				discord_id, added_types, removed_types, removed_owner, new_owners.get(discord_id),
+			))
 
+	_check_owners(cur, new_owners)
 	orphan_ids, orphan_logs = _remove_orphan_sub_accounts(cur, former_members)
 	for sub_id in orphan_ids:
 		added_types, removed_types = result.get(sub_id, ([], []))

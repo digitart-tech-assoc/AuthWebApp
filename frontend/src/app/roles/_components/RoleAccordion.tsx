@@ -22,6 +22,7 @@ import RoleDiffModal from "./RoleDiffModal";
 import { useRoleModals } from "./useRoleModals";
 import { calculateDifferences, buildManifestPatchPayload } from "./roleDiff";
 import { moveToCategory, nextDisplayOrder, positionAtBottom, reorderInCategory, sortRoles } from "./roleOrder";
+import { ownerCandidates, type SubAccountOwners } from "./subAccountOwners";
 import { pushErrorMessage, readSaveErrorCause, saveErrorMessage } from "./saveError";
 import {
   fetchRoleMembers,
@@ -136,6 +137,8 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
   const [membersByRole, setMembersByRole] = useState<Record<string, string[]>>({});
   const initialAssignmentsRef = useRef<Record<string, string[]>>({});
   const [baseMembersByRole, setBaseMembersByRole] = useState<Record<string, string[]>>({});
+  // sub垢 を付ける人ごとに選んだ持ち主（保存するまで手元に持つ。#364）
+  const [subAccountOwners, setSubAccountOwners] = useState<SubAccountOwners>({});
 
   // ===== Diff pending state =====
   const [pendingRoles, setPendingRoles] = useState<Role[] | null>(null);
@@ -281,7 +284,8 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
         pendingCats,
         baseCategories,
         membersByRole,
-        initialAssignmentsRef.current
+        initialAssignmentsRef.current,
+        subAccountOwners
       );
 
       // 差分が全く無い場合は早期リターン
@@ -313,6 +317,7 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
       setBaseRoles(pendingRoles);
       setBaseCategories(pendingCats);
       initialAssignmentsRef.current = JSON.parse(JSON.stringify(membersByRole));
+      setSubAccountOwners({});
       setHasUnsaved(false);
       setSaveState("saved");
       setPendingRoles(null);
@@ -495,7 +500,8 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
   }
 
 
-  function handleMemberCommit(roleId: string, add: string[], remove: string[]) {
+  function handleMemberCommit(roleId: string, add: string[], remove: string[], owners: SubAccountOwners) {
+    setSubAccountOwners((prev) => ({ ...prev, ...owners }));
     setMembersByRole((prev) => {
       const current = new Set(prev[roleId] ?? []);
       add.forEach((id) => current.add(id));
@@ -741,7 +747,16 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
           roleId={memberModalRole.role_id}
           allMembers={allMembers}
           currentMemberIds={membersByRole[memberModalRole.role_id] ?? []}
-          onCommit={(add, remove) => handleMemberCommit(memberModalRole.role_id, add, remove)}
+          ownerSelection={
+            memberModalRole.membership_type === "sub_user"
+              ? {
+                  candidates: ownerCandidates(allRoles, membersByRole, allMembers),
+                  savedMemberIds: baseMembersByRole[memberModalRole.role_id] ?? [],
+                  selected: subAccountOwners,
+                }
+              : undefined
+          }
+          onCommit={(add, remove, owners) => handleMemberCommit(memberModalRole.role_id, add, remove, owners)}
           onClose={() => setMemberModalRole(null)}
           isLocked={!memberModalRole.bot_manageable}
           readOnly={memberModalReadOnly}

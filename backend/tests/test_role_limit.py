@@ -180,7 +180,7 @@ def test_replace_manifest_boundary(db, count, rejected):
 
 @pytest.mark.asyncio
 async def test_put_manifest_over_limit_returns_400_without_discord(db):
-	payload = manifest_api.Manifest(roles=_roles(DISCORD_GUILD_ROLE_LIMIT + 1), role_assignments={"20000": ["100"]})
+	payload = manifest_api.ManifestPut(roles=_roles(DISCORD_GUILD_ROLE_LIMIT + 1), role_assignments={"20000": ["100"]})
 	fetch = AsyncMock(return_value=frozenset())
 
 	with patch.object(manifest_api, "fetch_protected_role_ids", fetch), pytest.raises(HTTPException) as exc_info:
@@ -195,7 +195,7 @@ async def test_put_manifest_over_limit_returns_400_without_discord(db):
 
 @pytest.mark.asyncio
 async def test_put_manifest_at_limit_is_saved(db):
-	payload = manifest_api.Manifest(roles=_roles(DISCORD_GUILD_ROLE_LIMIT))
+	payload = manifest_api.ManifestPut(roles=_roles(DISCORD_GUILD_ROLE_LIMIT))
 
 	await manifest_api.put_manifest(payload, ADMIN, audit=AUDIT)
 

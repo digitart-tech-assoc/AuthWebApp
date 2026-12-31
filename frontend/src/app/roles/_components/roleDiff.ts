@@ -1,6 +1,7 @@
 import { SAVE_MANAGED_MEMBERSHIP_TYPES } from "@/types/roles";
 import type { Role, Category, RoleDiffData, ManifestPatchPayload, RoleAssignmentChange } from "@/types/roles";
 import { sortRoles } from "./roleOrder";
+import { pickSubAccountOwners, type SubAccountOwners } from "./subAccountOwners";
 export type { ManifestPatchPayload };
 
 /**
@@ -128,7 +129,8 @@ export function buildManifestPatchPayload(
   pendingCats: Category[],
   baseCategories: Category[],
   membersByRole: Record<string, string[]>,
-  initialAssignments: Record<string, string[]>
+  initialAssignments: Record<string, string[]>,
+  subAccountOwners: SubAccountOwners
 ): { payload: ManifestPatchPayload; hasDiff: boolean } {
   const upsertCategories = pendingCats.filter((c) => {
     const init = baseCategories.find((i) => i.id === c.id);
@@ -161,6 +163,7 @@ export function buildManifestPatchPayload(
     upsert_roles: upsertRoles,
     delete_role_ids: deleteRoleIds,
     role_assignment_changes: roleAssignmentChanges,
+    sub_account_owners: pickSubAccountOwners(pendingRoles, roleAssignmentChanges, subAccountOwners),
   };
 
   const hasDiff =

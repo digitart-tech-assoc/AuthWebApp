@@ -289,6 +289,8 @@ class FakeCursor:
 			self._rows = [(1,)] if held else []
 		elif q.startswith("SELECT 1 FROM paid_invitations WHERE discord_id = %s"):
 			self._rows = [(1,)] if params[0] in db.paid_invitations else []
+		elif q == "SELECT 1 FROM student_profiles WHERE discord_id = %s":
+			self._rows = [(1,)] if params[0] in db.student_profiles else []
 		elif q.startswith("SELECT verified, email_aoyama FROM otp_records WHERE discord_id = %s"):
 			self._rows = [db.otp_records[params[0]]] if params[0] in db.otp_records else []
 		elif q.startswith("SELECT id, student_number, grade, department FROM student_profiles WHERE discord_id = %s FOR UPDATE"):

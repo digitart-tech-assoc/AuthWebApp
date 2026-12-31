@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pushErrorMessage } from "./saveError.ts";
+import { pushErrorMessage, saveErrorMessage } from "./saveError.ts";
 
 const RETRY = "時間をおいて再度お試しください";
 const DO_NOT_SAVE = "更新が終わるまで保存せず、システム管理者に連絡してください";
@@ -54,4 +54,18 @@ test("画面で扱わない種別の値は表示しない", () => {
   const message = pushErrorMessage({ errors: ["x"], missing_membership_types: ["member", "unknown_type"] });
   assert.ok(message.includes("会員種別のロールが Discord に見つかりません"));
   assert.ok(!message.includes("unknown_type"));
+});
+
+test("sub垢 を付けられなかった理由と、対象の人を示す（#364）", () => {
+  const members = [{ user_id: "100", username: "sample", display_name: "見本", avatar: null }];
+  for (const [reason, expected] of [
+    ["owner_required", "持ち主を選んで"],
+    ["owner_not_eligible", "member でも OB/OG でもない"],
+    ["owner_limit_reached", "すでにサブアカウントがあります"],
+    ["has_member_records", "支払いの記録か学生情報"],
+  ]) {
+    const cause = { code: "membership_assignment_invalid", discordId: "100", membershipTypes: ["sub_user"], reason };
+    const message = saveErrorMessage(cause, [], members);
+    assert.ok(message.includes("見本 さん") && message.includes(expected), message);
+  }
 });

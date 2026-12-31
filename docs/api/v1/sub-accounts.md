@@ -95,6 +95,7 @@
 | 409 | `self_invite` | 招待を発行した本人が開いた |
 | 409 | `already_member` | member・OB/OG・admin のアカウント |
 | 409 | `already_sub_account` | すでにサブアカウント |
+| 409 | `has_member_records` | 支払いの記録か学生情報がある（#364） |
 | 403 | `issuer_not_eligible` | 招待した人が member でも OB/OG でもなくなった |
 | 409 | `limit_reached` | 招待した人のサブアカウントの数が上限に達している |
 

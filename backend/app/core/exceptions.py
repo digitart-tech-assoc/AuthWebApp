@@ -34,6 +34,18 @@ class MembershipAssignmentError(ValueError):
 
 	PARTIAL = "partial"
 	EXCLUSIVE = "exclusive"
+	# sub垢 を新しく付けるときの、本アカウント（持ち主）の条件（#364）
+	OWNER_REQUIRED = "owner_required"
+	OWNER_NOT_ELIGIBLE = "owner_not_eligible"
+	OWNER_LIMIT_REACHED = "owner_limit_reached"
+	HAS_MEMBER_RECORDS = "has_member_records"
+
+	_SUB_ACCOUNT_DETAILS: dict[str, str] = {
+		OWNER_REQUIRED: "sub垢 を付けるには、持ち主を指定してください",
+		OWNER_NOT_ELIGIBLE: "サブアカウントの持ち主にできるのは、member か OB/OG の人だけです",
+		OWNER_LIMIT_REACHED: "持ち主のサブアカウントの数が上限に達しています",
+		HAS_MEMBER_RECORDS: "支払いの記録か学生情報があるため、サブアカウントにできません",
+	}
 
 	def __init__(self, reason: str, discord_id: str, membership_types: tuple[str, ...]) -> None:
 		self.reason = reason
@@ -43,6 +55,8 @@ class MembershipAssignmentError(ValueError):
 
 	@property
 	def response_detail(self) -> str:
+		if self.reason in self._SUB_ACCOUNT_DETAILS:
+			return f"{self.discord_id}: {self._SUB_ACCOUNT_DETAILS[self.reason]}"
 		names = " と ".join(f"'{t}'" for t in self.membership_types)
 		if self.reason == self.PARTIAL:
 			return f"{self.discord_id}: 会員種別 {names} のロールは、すべて付けるか、すべて外してください"
@@ -112,6 +126,7 @@ class SubAccountError(Exception):
 	SELF_INVITE = "self_invite"
 	ALREADY_MEMBER = "already_member"
 	ALREADY_SUB_ACCOUNT = "already_sub_account"
+	HAS_MEMBER_RECORDS = "has_member_records"
 
 	_RESPONSES: dict[str, tuple[int, str]] = {
 		ISSUER_NOT_ELIGIBLE: (403, "サブアカウントを招待できるのは member と OB/OG だけです"),
@@ -122,6 +137,7 @@ class SubAccountError(Exception):
 		SELF_INVITE: (409, "招待を発行した本人は、サブアカウントとして登録できません"),
 		ALREADY_MEMBER: (409, "会員のアカウントは、サブアカウントとして登録できません"),
 		ALREADY_SUB_ACCOUNT: (409, "すでにサブアカウントとして登録されています"),
+		HAS_MEMBER_RECORDS: (409, "支払いの記録か学生情報があるため、サブアカウントとして登録できません"),
 	}
 
 	def __init__(self, code: str) -> None:
