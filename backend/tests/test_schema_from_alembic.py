@@ -477,7 +477,12 @@ def test_check_heads_output_used_by_deploy_script(db_url):
 	assert "Can't locate revision identified by" in newer.stdout + newer.stderr
 
 
-def test_year_end_apply_changes_only_confirmed_members(db_url, monkeypatch):
+@pytest.mark.parametrize(("unmanageable", "graduate_roles", "grade_up_roles"), [
+	pytest.param(frozenset(), "dep,ob", "104,dep,m1,m2", id="all manageable"),
+	# B4 のロールを Bot が操作できないときは、外さず、進級した人の B3 も残す（#418）
+	pytest.param(frozenset({"104"}), "104,dep,ob", "103,dep,m1,m2", id="unmanageable grade role"),
+])
+def test_year_end_apply_changes_only_confirmed_members(db_url, monkeypatch, unmanageable, graduate_roles, grade_up_roles):
 	"""進級・卒業の一括反映（#358）。会員種別・割当・学年・監査ログを、実際の DB で確認する"""
 	for name, value in {
 		"MEMBER_ROLE_IDS": "m1,m2", "OBOG_ROLE_IDS": "ob", "SUB_USER_ROLE_IDS": "sub", "PRE_MEMBER_ROLE_ID": "pre",
@@ -518,7 +523,7 @@ def test_year_end_apply_changes_only_confirmed_members(db_url, monkeypatch):
 		assert _query(db_url, "SELECT count(*) FROM role_audit_logs") == [(0,)]
 		_query(db_url, "UPDATE student_profiles SET grade = 3 WHERE discord_id = '3'")
 
-		assert year_end_repository.apply_round(2026, token, audit) == {"obog": 2, "grade_up": 1}
+		assert year_end_repository.apply_round(2026, token, audit, unmanageable) == {"obog": 2, "grade_up": 1}
 		# 2 回目は、だれも変わらない
 		token = year_end_repository.get_overview(2026)["plan_token"]
 		assert year_end_repository.apply_round(2026, token, audit) == {"obog": 0, "grade_up": 0}
@@ -532,7 +537,7 @@ def test_year_end_apply_changes_only_confirmed_members(db_url, monkeypatch):
 		("1", 4), ("2", 4), ("3", 4), ("4", 3), ("5", 4),
 	]
 	assert _query(db_url, "SELECT user_id, string_agg(role_id, ',' ORDER BY role_id) FROM role_member_assignments GROUP BY 1 ORDER BY 1") == [
-		("1", "dep,ob"), ("2", "104,dep,m1,m2"), ("3", "104,dep,m1,m2"), ("4", "103,dep,m1,m2"), ("5", "ob"),
+		("1", graduate_roles), ("2", "104,dep,m1,m2"), ("3", grade_up_roles), ("4", "103,dep,m1,m2"), ("5", "ob"),
 	]
 	assert _query(db_url, "SELECT target_id, before, after FROM role_audit_logs WHERE target_type = 'student_profile'") == [
 		("3", {"grade": 3}, {"grade": 4}),

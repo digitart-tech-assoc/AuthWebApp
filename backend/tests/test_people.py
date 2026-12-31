@@ -287,6 +287,23 @@ def test_sub_account_moves_to_owner_and_back(db):
 	assert _people(db) == (1, 0)
 
 
+@pytest.mark.parametrize("changes, withdrawn", [
+	pytest.param({SUB: _remove("2")}, 0, id="owner stays"),
+	pytest.param({MEMBER: _remove("1")}, 2, id="owner withdraws"),
+	pytest.param({SUB: _remove("2"), MEMBER: _remove("1")}, 2, id="both removed"),
+])
+def test_released_sub_account_is_withdrawn_only_with_owner(db, changes, withdrawn):
+	"""申請の記録があるサブアカウントには、外したときに人を作る。本アカウントが会員のままなら、退会にしない"""
+	_query(db, "INSERT INTO join_requests (id, email, name, form_type, discord_id) VALUES ('j', 'x@example.com', '見本', 'aoyama-student', '2')")
+	_save({MEMBER: _add("1"), SUB: _add("2")}, {"2": "1"})
+	assert _people(db) == (1, 0)
+
+	_save(changes)
+
+	assert _accounts(db) == {"1": ("main", "1", "none"), "2": ("main", "2", "none")}
+	assert _people(db) == (2, withdrawn)
+
+
 def test_owner_becoming_member_in_same_save(db):
 	_save({SUB: _add("1"), MEMBER: _add("2")}, {"1": "2"})
 	assert _accounts(db) == {"1": ("sub", "1+2", "none"), "2": ("main", "1+2", "none")}

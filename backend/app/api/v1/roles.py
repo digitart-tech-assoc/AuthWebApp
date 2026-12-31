@@ -741,6 +741,19 @@ async def _load_bot_role_control(token: str) -> BotRoleControl | None:
 	)
 
 
+async def fetch_unmanageable_role_ids() -> frozenset[str]:
+	"""学部学科・学年のロールの付け外しから除く、Bot が操作できないロールの ID を返す（#418）。
+
+	特定できない場合は空を返し、呼び出し元の保存を続ける。ここで除くと、あとの保存では付け外しをしないため
+	ロールが付かないままになる。割当だけでも変えておけば、Bot が操作できるロールなら次の push で反映される。
+	"""
+	control = await fetch_bot_role_control()
+	if control is None:
+		logger.warning("profile roles: the roles the bot can manage could not be determined; no roles are excluded")
+		return frozenset()
+	return control.unmanageable
+
+
 async def fetch_protected_role_ids() -> frozenset[str]:
 	"""Discord で直接付け外しするロール（Bot が操作できないロール）の ID を返す（#251）。
 

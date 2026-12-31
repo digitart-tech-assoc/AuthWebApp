@@ -20,6 +20,7 @@ OWNER, SUB = "100", "900"
 
 @pytest.fixture
 def db(monkeypatch):
+	monkeypatch.setenv("SUB_USER_ROLE_IDS", "role-sub")
 	fake = FakeRoleDB()
 	monkeypatch.setattr(sub_account_repository, "_connect", fake.connect)
 	return fake
@@ -96,6 +97,24 @@ def test_limit_is_enforced(client, db):
 	res = client.post("/api/v1/sub-accounts/invites")
 
 	assert (res.status_code, res.json()["detail"]["code"]) == (409, "limit_reached")
+
+
+@pytest.mark.parametrize("value", [None, "", " , "])
+def test_issue_is_rejected_when_role_is_not_configured(client, db, monkeypatch, caplog, value):
+	if value is None:
+		monkeypatch.delenv("SUB_USER_ROLE_IDS")
+	else:
+		monkeypatch.setenv("SUB_USER_ROLE_IDS", value)
+	_login()
+	db.add_membership(OWNER, "member")
+	db.invites["unused"] = {"issuer_discord_id": OWNER, "used_at": None}
+
+	res = client.post("/api/v1/sub-accounts/invites")
+
+	assert (res.status_code, res.json()["detail"]["code"]) == (503, "not_configured")
+	assert set(db.invites) == {"unused"}
+	assert "SUB_USER_ROLE_IDS" in caplog.text
+	assert "SUB_USER_ROLE_IDS" not in res.text
 
 
 def test_issue_is_rate_limited(client, db):

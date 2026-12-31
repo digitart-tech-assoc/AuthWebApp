@@ -5,12 +5,13 @@ DB への反映の内容は、実際の PostgreSQL を使う test_schema_from_al
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app import main
+from app.api.v1 import roles as roles_api
 from app.core.auth import get_current_principal
 from app.core.exceptions import YearEndError
 from app.core.year_end import decide_action, needs_new_student_number
@@ -68,9 +69,12 @@ def test_only_admin(client, role):
 def test_applies_and_returns_counts(client, monkeypatch):
 	apply = MagicMock(return_value={"obog": 2, "grade_up": 3})
 	monkeypatch.setattr(repo, "apply_round", apply)
+	control = roles_api.BotRoleControl(frozenset({"104"}), frozenset(), 0)
+	monkeypatch.setattr(roles_api, "fetch_bot_role_control", AsyncMock(return_value=control))
 	assert client("admin").post(URL, json=BODY).json() == {"ok": True, "obog": 2, "grade_up": 3}
-	year, token, audit = apply.call_args.args
+	year, token, audit, unmanageable = apply.call_args.args
 	assert (year, token, audit.operation, audit.actor_discord_id) == (2026, "t", "year_end_apply", "100")
+	assert unmanageable == {"104"}
 
 
 @pytest.mark.parametrize("code", ["still_open", "plan_changed", "obog_role_not_configured"])

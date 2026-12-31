@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.core.config import SUB_ACCOUNT_INVITE_EXPIRY_MINUTES, SUB_ACCOUNT_LIMIT, MembershipType
 from app.core.exceptions import SubAccountError
-from app.core.membership_roles import membership_role_ids
+from app.core.membership_roles import membership_role_ids, missing_membership_role_id_env_vars
 from app.db.audit_repository import AuditContext, insert_audit_logs
 from app.db.connection import _connect, retry_on_deadlock
 from app.db.guild_repository import member_roles_audit_logs
@@ -20,6 +21,16 @@ from app.db.membership_assignment_repository import (
 	membership_audit_logs,
 )
 from app.db.people_repository import sync_people
+
+logger = logging.getLogger(__name__)
+
+
+def _ensure_configured() -> None:
+	"""sub垢 のロール ID が設定されているかを確認する。未設定のまま登録すると、付けるロールがないまま成功するため（#419）。"""
+	missing = missing_membership_role_id_env_vars((MembershipType.SUB_USER,))
+	if missing:
+		logger.warning("Rejected a sub account request because membership role IDs are not set: %s", ", ".join(missing))
+		raise SubAccountError(SubAccountError.NOT_CONFIGURED)
 
 
 def fetch_membership_types(discord_id: str) -> set[str]:
@@ -42,6 +53,7 @@ def create_invite(issuer_discord_id: str, token_hash: str) -> datetime:
 
 	同じ人が前に発行した未使用の招待は消す（有効なリンクを 1 人 1 つにする）。
 	"""
+	_ensure_configured()
 	expires_at = datetime.now(timezone.utc) + timedelta(minutes=SUB_ACCOUNT_INVITE_EXPIRY_MINUTES)
 	with _connect() as conn:
 		with conn.cursor() as cur:
@@ -124,6 +136,7 @@ def _check_invite(cur: Any, token_hash: str, discord_id: str, *, lock: bool) -> 
 
 def preview_invite(token_hash: str, discord_id: str) -> dict[str, Any]:
 	"""確認画面に出す情報（発行者と期限）を返す。何も変更しない。"""
+	_ensure_configured()
 	with _connect() as conn:
 		with conn.cursor() as cur:
 			invite = _check_invite(cur, token_hash, discord_id, lock=False)
@@ -141,6 +154,7 @@ def register_sub_account(token_hash: str, discord_id: str, audit: AuditContext |
 	1 つのトランザクションで、sub_user の行（本アカウントとの対応つき）と sub垢 の割当を追加し、
 	pre_member の行と割当を外し、招待を使用済みにする。Discord への反映は呼び出し元で行う。
 	"""
+	_ensure_configured()
 	configured = membership_role_ids()
 	with _connect() as conn:
 		with conn.cursor() as cur:

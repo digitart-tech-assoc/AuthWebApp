@@ -15,6 +15,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from app.api.v1.roles import fetch_unmanageable_role_ids
 from app.core.auth import get_current_principal, has_member_privilege
 from app.core.bot_url import get_bot_sync_endpoint
 from app.core.config import (
@@ -440,6 +441,9 @@ async def create_student_profile(
 	pre_member_role_id = next(iter(configured_role_ids[MembershipType.PRE_MEMBER]), None)
 	sub_user_role_ids = list(configured_role_ids[MembershipType.SUB_USER])
 
+	# DB のトランザクションの中で Discord の応答を待たないよう、先に取得する（#418）
+	unmanageable_role_ids = await fetch_unmanageable_role_ids()
+
 	# 資格確認後に失効・削除された場合に備え、本会員化と同一トランザクションで再検証する。
 	# OTP の宛先と学生番号（email_aoyama）の一致も、同じトランザクションで確認する（#360）
 	try:
@@ -461,6 +465,7 @@ async def create_student_profile(
 			sub_user_role_ids=sub_user_role_ids,
 			grade=req.grade,
 			grade_specified="grade" in req.model_fields_set,
+			unmanageable_role_ids=unmanageable_role_ids,
 		)
 	except RegistrationNotEligibleError as e:
 		# 自前の例外で、文言は固定（student_repository で定めた、入会資格の不足・サブアカウントの拒否理由）

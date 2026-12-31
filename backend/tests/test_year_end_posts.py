@@ -34,13 +34,13 @@ def configured(monkeypatch):
 
 
 def test_mentions_only_roles_of_graduating_grades(configured):
-	assert grade_only_role_ids(GRADUATING, ResolvedRoles(GRADE_ROLES, ())) == ["14", "22"]
+	assert grade_only_role_ids(GRADUATING, ResolvedRoles(GRADE_ROLES, (), {})) == ["14", "22"]
 	assert year_end_posts.load_settings() == SETTINGS
 
 
 @pytest.mark.parametrize("roles", [{}, {"B4": "14"}, {"B4": "14", "院生": "20"}, {**GRADE_ROLES, "M2": "draft-1"}])
 def test_no_role_when_a_grade_cannot_be_mentioned(roles):
-	assert grade_only_role_ids(GRADUATING, ResolvedRoles(roles, ())) == []
+	assert grade_only_role_ids(GRADUATING, ResolvedRoles(roles, (), {})) == []
 
 
 @pytest.mark.parametrize("name", ["DISCORD_ANNOUNCEMENT_CHANNEL_ID", "DISCORD_TOKEN", "MEMBER_ROLE_IDS"])

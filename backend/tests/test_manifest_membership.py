@@ -362,6 +362,22 @@ def test_grade_roles_are_removed_when_saved_as_obog(db, changes, held):
 	assert {role_id for role_id, user_id in db.assignments if user_id == USER} - {MEMBER, OBOG} == held
 
 
+def test_unmanageable_grade_role_is_kept_when_saved_as_obog(db):
+	# Bot が操作できないロールは push で Discord から外れないため、割当も残す（#418）
+	db.add_category("c1", "学年")
+	db.add_role("grade-b3", "B3", category_id="c1")
+	db.add_role("grade-b4", "B4", category_id="c1")
+	for role_id in (MEMBER, "grade-b3", "grade-b4"):
+		db.assign(role_id, USER)
+	db.add_membership(USER, "member")
+
+	manifest_repository.patch_manifest_db(
+		[], [], [], [], {MEMBER: _remove(USER), OBOG: _add(USER)}, AUDIT, protected_role_ids=frozenset({"grade-b4"}),
+	)
+
+	assert (db.members_of("grade-b3"), db.members_of("grade-b4")) == (set(), {USER})
+
+
 # --- サブアカウントの追従（#343） ---
 
 @pytest.fixture

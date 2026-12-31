@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -11,6 +12,7 @@ from app import main
 from app.api.v1 import members as members_api
 from app.core.auth import get_current_principal
 from app.db import membership_repository as repo
+from app.services import discord_client
 
 
 @pytest.mark.asyncio
@@ -31,6 +33,44 @@ async def test_waits_for_bucket_reset_when_fetching_each_member(monkeypatch):
 	assert response["ok"] is True
 	assert fetch.await_count == 3
 	assert all(call.kwargs.get("wait_for_bucket_reset") is True for call in fetch.await_args_list)
+
+
+@pytest.mark.asyncio
+async def test_username_is_not_replaced_by_the_display_name(monkeypatch):
+	"""ニックネームがある人でも、ユーザー名をそのまま返す（検索と、同じ名前の人の見分けに使う。#425）"""
+	monkeypatch.setattr(members_api, "DISCORD_TOKEN", "token")
+	monkeypatch.setattr(members_api, "DISCORD_GUILD_ID", "1")
+	monkeypatch.setattr(
+		members_api, "get_pre_member_list_with_users", lambda search, include_joined: [{"discord_id": "100"}],
+	)
+	monkeypatch.setattr(
+		members_api, "fetch_guild_member", AsyncMock(return_value={"username": "sample_user", "display_name": "見本"}),
+	)
+
+	response = await members_api.get_pre_member_list(search=None, include_joined=False, _principal={})
+
+	member = response["data"][0]
+	assert (member["discord_username"], member["discord_display_name"]) == ("sample_user", "見本")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+	("nick", "global_name", "expected"),
+	[
+		("ニックネーム", "表示名", "ニックネーム"),
+		(None, "表示名", "表示名"),
+		(None, None, "sample_user"),
+	],
+)
+async def test_display_name_falls_back_to_global_name_then_username(monkeypatch, nick, global_name, expected):
+	"""ほかのメンバー取得と同じ「ニックネーム → 表示名 → ユーザー名」の順で決める（#425）"""
+	body = {"nick": nick, "roles": [], "user": {"id": "100", "username": "sample_user", "global_name": global_name}}
+	response = httpx.Response(200, json=body, request=httpx.Request("GET", "https://discord.example"))
+	monkeypatch.setattr(discord_client, "_request", AsyncMock(return_value=response))
+
+	member = await discord_client.fetch_guild_member("1", "100", "token")
+
+	assert (member["username"], member["display_name"]) == ("sample_user", expected)
 
 
 @pytest.mark.parametrize(

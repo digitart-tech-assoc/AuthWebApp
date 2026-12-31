@@ -25,7 +25,7 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
 3. **入会・認証ロジック**:
    - ワンタイムパスワード（OTP）の生成、bcrypt ハッシュ化、試行回数制限（最大5回）、有効期限管理。
    - 青山学院大学の学生メールアドレス自動導出および在学生所有権の検証。
-   - Brevo（メール配信 API）による OTP 送信。
+   - Brevo（メール配信 API）による OTP 送信。開発環境では Brevo を使わず、ローカルの受信ツールに送る（下の「開発環境のメール」）。
 4. **Discord Bot・外部サービス連携**:
    - Discord Bot 受信用エンドポイント（`POST /internal/sync`）への同期要求発行。
    - Discord API 直接呼び出し（ギルドメンバー情報・ロール一覧の取得、チャンネルへの Embed 通知）。
@@ -55,11 +55,13 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
 | `MEMBER_ROLE_IDS` | ○ | member ロールの Discord ロール ID（カンマ区切りで複数指定可） |
 | `PRE_MEMBER_ROLE_ID` | ○ | pre-member ロールの Discord ロール ID |
 | `OBOG_ROLE_IDS` | - | OBOG ロールの Discord ロール ID（カンマ区切りで複数指定可）。未設定の場合、`/members/sync` で obog の差分を計算せず、退会した人のサブアカウントも自動で外さない（[manifest.md](./api/v1/manifest.md)） |
-| `SUB_USER_ROLE_IDS` | - | sub垢 ロールの Discord ロール ID（カンマ区切りで複数指定可）。未設定の場合、`/members/sync` で sub_user の差分を計算せず、退会した人のサブアカウントも自動で外さない（[manifest.md](./api/v1/manifest.md)） |
+| `SUB_USER_ROLE_IDS` | - | sub垢 ロールの Discord ロール ID（カンマ区切りで複数指定可）。未設定の場合、`/members/sync` で sub_user の差分を計算せず、退会した人のサブアカウントも自動で外さない（[manifest.md](./api/v1/manifest.md)）。サブアカウントの招待の発行・確認・登録も断る（[sub-accounts.md](./api/v1/sub-accounts.md)。#419） |
 | `BOT_INTERNAL_URL` | - | Discord Bot サーバーの内部 URL（`http://host:8000` でも、`/internal/sync` までを含む URL でもよい。デフォルト: `http://discord-bot:8000`）。旧名の `DISCORD_BOT_URL` は、`BOT_INTERNAL_URL` が未設定のときだけ読む |
-| `BREVO_API_KEY` | ○ | Brevo メール送信 API キー |
+| `BREVO_API_KEY` | ○ | Brevo メール送信 API キー。`MAIL_BACKEND=smtp` のときは不要 |
 | `BREVO_SENDER_EMAIL` | ○ | 送信元メールアドレス |
 | `BREVO_SENDER_NAME` | ○ | 送信元表示名 |
+| `MAIL_BACKEND` | - | メールの送信先。`brevo`（デフォルト）または `smtp`。`smtp` は開発環境（`FASTAPI_ENV` が `development` / `dev` / `local`）でだけ使え、それ以外では起動しない |
+| `SMTP_HOST` / `SMTP_PORT` | - | `MAIL_BACKEND=smtp` のときの接続先（デフォルト: `localhost` / `1025`）。認証と暗号化には対応しない |
 | `DISCORD_ANNOUNCEMENT_CHANNEL_ID` | - | 全体へのお知らせを投稿する Discord チャンネル ID。進級・卒業の確認のお知らせと回答ボタンに使う。お知らせに載せる届け出ページの URL には、`FRONTEND_ORIGIN` の先頭の値を使う。未設定の場合は確認を始められない（[api/v1/year-end.md](./api/v1/year-end.md)） |
 | `DISCORD_SYSTEM_MEMBER_CHANNEL_ID` | - | member が見られる、システムのメッセージを投稿する Discord チャンネル ID。新規ロールの作成を知らせる。未設定の場合は通知しない（[api/v1/roles.md](./api/v1/roles.md#新規ロールの作成の通知)） |
 | `DISCORD_SYSTEM_ADMIN_CHANNEL_ID` | ○ | admin だけが見られる、システムのメッセージを投稿する Discord チャンネル ID。お問い合わせ（個人情報を含む）と、退学・転出の届け出を知らせる。未設定の場合、お問い合わせの送信は 500 になり、届け出は警告ログだけを残す |
@@ -74,6 +76,12 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
   - **本番では、Backend をデプロイする前に適用してください。** 未適用のものがあると、デプロイスクリプトが中止します（下の「デプロイ時の確認」）。例えば `0007_add_role_audit_logs` を適用せずに新しい Backend を動かすと、`role_audit_logs` への記録が失敗するため、マニフェストの保存やロールの割り当ての更新がすべて失敗します。
 - マイグレーション作成: `alembic revision -m "<message>"`
 - 動作確認: `docker compose up --build` で Docker 環境を立ち上げて実施
+
+### 開発環境のメール
+`docker compose up` の環境では、認証コード（OTP）と招待リンクのメールを、Brevo ではなく [Mailpit](https://mailpit.axllent.org/) に送ります。メールは外部に届きません。
+
+- 届いたメールは <http://localhost:8025> で確認します。`mailpit` コンテナを作り直すと消えます。
+- Brevo から実際に送るときは、`.env` に `MAIL_BACKEND=brevo` を設定します。実在の人に届くため、宛先に注意してください。
 
 ### DB マイグレーション
 スキーマの正本は Alembic（`backend/alembic/versions/`）だけです。Backend は起動時にテーブルを作りません（#361 で `init_db()` と `SKIP_DB_INIT` を廃止）。
@@ -157,11 +165,19 @@ python -m app.scripts.sync_profile_roles --details   # 人ごとの差分（Disc
 python -m app.scripts.sync_profile_roles --apply     # 反映する（監査ログに operation = 'profile_role_backfill' で記録する）
 ```
 
+**学部学科・学年のロールは、Discord で Bot の最上位ロールより下に置いてください。** Bot が操作できないロール（Bot の最上位ロール以上のロールと managed ロール）は、割当を変えても push で反映されないため、一括反映でもプロフィールの保存でも付け外しの対象から除きます（#418）。
+
+一括反映は、この判定のために Discord に問い合わせます（`DISCORD_TOKEN` と `DISCORD_GUILD_ID` を使います）。Bot が操作できるロールを特定できないときは、何も変えずに終了コード 1 で終わります。
+
 1. 管理画面の「Discord同期」を実行し、手作業で付けたロールを DB に取り込む。
 2. `--details` で差分を確認する。
 3. `--apply` で反映する。変わるのは DB だけなので、管理画面から push して Discord にも反映する。
 
-出力の `unresolved_role_names` は、「学部学科」「学年」カテゴリにないか、同じ名前のロールが複数あるロール名です。これらのロールは変えません。これらを付けるはずの人では、同じ種類（学部学科または学年）のほかのロールも変えません。`skipped_members` は、そのために学部学科のロールを変えなかった人数です（学年の人数は含みません）。管理画面のロール名か対応表を直してから、もう一度実行してください。
+出力の `unresolved_role_names` は、「学部学科」「学年」カテゴリにないか、同じ名前のロールが複数あるロール名です。これらのロールは変えません。これらを付けるはずの人では、同じ種類（学部学科または学年）のほかのロールも変えません。管理画面のロール名か対応表を直してから、もう一度実行してください。
+
+`unmanageable_roles` は、Bot が操作できないため除いたロール（ロール名とロール ID）です。扱いは `unresolved_role_names` と同じで、これらを付けるはずの人では、同じ種類のほかのロールも変えません。Discord でロールを Bot の最上位ロールより下に移してから、もう一度実行してください。
+
+`skipped_members` は、この 2 つの理由で学部学科のロールを変えなかった人数です（学年の人数は含みません）。
 
 学部のロールを学科ごとに分けるときは、次の順に行います。
 

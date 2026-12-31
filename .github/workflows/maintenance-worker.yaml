@@ -40,10 +40,13 @@ jobs:
         with:
           node-version: 24
 
+      # wrangler の版は package-lock.json で固定し、Dependabot が更新する
+      - name: Install dependencies
+        run: npm ci
+
       - name: Run tests
         run: npm test
 
       # Cloudflare へは送信しないため、認証情報は不要
       - name: Validate Wrangler config and bundle
-        # バージョンを変えるときは maintenance-worker/README.md も直す（Dependabot では更新されない）
-        run: npx --yes wrangler@4.177.0 deploy --dry-run
+        run: npx wrangler deploy --dry-run

@@ -1,0 +1,4 @@
+# CI だけで使うツール（Backend の依存は backend/requirements.txt）
+# 変更したら、このディレクトリで requirements.txt を作り直す（CI と同じ Python 3.11 を使う）:
+#   docker run --rm -v "$PWD:/w" -w /w python:3.11-slim sh -c "pip install pip-tools && pip-compile --generate-hashes --allow-unsafe --strip-extras requirements.in"
+pip-audit==2.10.1
