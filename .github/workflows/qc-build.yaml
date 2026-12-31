@@ -87,7 +87,7 @@ jobs:
   # 3. Discord Bot CI
   # ==========================================
   discord-bot:
-    name: Discord Bot (Python syntax check)
+    name: Discord Bot (Python syntax check / unittest)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -110,3 +110,6 @@ jobs:
 
       - name: Check Python syntax
         run: python -m compileall app/
+
+      - name: Run unittest
+        run: python -m unittest discover -s tests -t .
