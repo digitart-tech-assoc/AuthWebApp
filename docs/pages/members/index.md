@@ -47,7 +47,7 @@ UI 刷新済みの画面です（[UI 設計方針](../../frontend/ui-design-poli
 | 項目 | 型 | 説明 |
 |-----|-----|------|
 | Discord ユーザー名 | string | Discord の username |
-| Discord 表示名 | string | Discord の display_name。一覧の「Discord 名」に優先して使う |
+| Discord 表示名 | string | サーバーでのニックネーム。なければ Discord の表示名、それもなければユーザー名。一覧の「Discord 名」に優先して使う |
 | Discord ID | string | 一意識別子。一覧には出さず、モーダルにだけ表示する |
 | 氏名 | string \| null | 結び付いた申請の氏名。本入会を終えた人は、プロフィールの氏名を優先する。どちらもない人は `null` |
 | 学生番号 | string \| null | 在学生向けフォームの申請から求める。本入会を終えた人は、プロフィールの学生番号を優先する |
