@@ -345,7 +345,7 @@ CREATE UNIQUE INDEX uq_discord_accounts_active_main ON discord_accounts (person_
 ```
 
 - **人を作るとき:** 会員種別（`member` / `obog` / `pre_member`）・学生情報・支払い・申請のどれかがある Discord ID に、1 人ずつ作ります。ログインしただけの人・Bot・`admin` だけの人は、`person_id` が `NULL` です。
-- **サブアカウント:** `user_memberships.owner_discord_id` の人に結び付け、`account_type` を `sub` にします。参加したときに作られた人は、アカウントがなくなるため消します。サブアカウントでなくなると `main` に戻し、`person_id` を `NULL` にします。持ち主の分からない既存の `sub_user` は、`main` のまま `person_id` を `NULL` にします。
+- **サブアカウント:** `user_memberships.owner_discord_id` の人に結び付け、`account_type` を `sub` にします。参加したときに作られた人は、アカウントがなくなるため消します。サブアカウントでなくなると `main` に戻し、`person_id` を `NULL` にします（申請などの記録がある人には、新しい人を作ります）。持ち主が会員のままなら、退会にはしません。持ち主の分からない既存の `sub_user` は、`main` のまま `person_id` を `NULL` にします。
 - **`former`:** アカウントの統合（#429）で使う、前に使っていたアカウントです。今は、この値を入れる処理はありません。
 - **退会と退出の違い:** 会員種別を失うと `people.withdrawn_at` に、サーバーを抜けると `discord_accounts.left_at` に日時が入ります。サーバーを抜けただけでは退会にしません。
 - **`joined_at` と `left_at` の更新:** 参加はすぐに、退出は次の「Discord から同期」で反映します。移行のときは仮の日時が入り、最初の同期で、参加中の人の `joined_at` が Discord の参加日時に変わります。
