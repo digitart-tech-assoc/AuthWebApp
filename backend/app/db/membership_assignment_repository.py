@@ -237,11 +237,14 @@ def apply_membership_changes(
 	changes: dict[str, tuple[list[str], list[str]]],
 	audit: AuditContext | None = None,
 	sub_account_owners: dict[str, str] | None = None,
+	*,
+	unmanageable_role_ids: frozenset[str] = frozenset(),
 ) -> dict[str, tuple[list[str], list[str]]]:
 	"""割当の変更（replace_role_assignments の戻り値）に合わせて、呼び出し元のトランザクションで user_memberships を更新する。
 
 	member と OB/OG の両方を失った人がいれば、その人のサブアカウントも外す（#343）。
 	sub_account_owners（サブアカウント -> 持ち主の Discord ID）は、sub_user の行を新しく作る人の分だけを使う（#364）。
+	OB/OG になった人からは学年のロールも外す。unmanageable_role_ids（Bot が操作できないロール）は外さない（#418）。
 	種別として成り立たない状態になる場合は MembershipAssignmentError を送出する（呼び出し元でロールバックする）。
 	Discord ID -> (追加した種別, 削除した種別) を返す（実際に変わったものだけ）。
 	"""
@@ -331,5 +334,5 @@ def apply_membership_changes(
 
 	insert_audit_logs(cur, audit, [*logs, *orphan_logs])
 	# OB/OG になった人から学年のロールを外す（Discord には次の push で反映する。#352）
-	remove_grade_roles_from_obog(cur, result, audit)
+	remove_grade_roles_from_obog(cur, result, audit, unmanageable_role_ids)
 	return result

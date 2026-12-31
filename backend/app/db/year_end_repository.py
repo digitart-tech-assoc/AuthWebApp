@@ -392,7 +392,9 @@ def count_pending_leaves() -> list[dict[str, int]]:
 			return [{"fiscal_year": row[0], "count": row[1]} for row in cur.fetchall()]
 
 
-def _convert_to_obog(cur: Any, discord_ids: list[str], audit: AuditContext) -> None:
+def _convert_to_obog(
+	cur: Any, discord_ids: list[str], audit: AuditContext, unmanageable_role_ids: frozenset[str],
+) -> None:
 	"""会員のロールの割当を OB/OG に変え、会員種別も合わせる。学年のロールは外し、学部学科のロールは残す。"""
 	role_ids = membership_role_ids()
 	member_role_ids, obog_role_ids = role_ids[MembershipType.MEMBER], role_ids[MembershipType.OBOG]
@@ -420,16 +422,20 @@ def _convert_to_obog(cur: Any, discord_ids: list[str], audit: AuditContext) -> N
 			**{role_id: (discord_ids, []) for role_id in obog_role_ids},
 		},
 		audit,
+		unmanageable_role_ids=unmanageable_role_ids,
 	)
 
 
 @retry_on_deadlock
-def apply_round(fiscal_year: int, plan_token: str, audit: AuditContext) -> dict[str, int]:
+def apply_round(
+	fiscal_year: int, plan_token: str, audit: AuditContext, unmanageable_role_ids: frozenset[str] = frozenset(),
+) -> dict[str, int]:
 	"""締め切った確認の回答を、1 つのトランザクションで反映する。変更した人数を返す。
 
 	Discord のロールは変えない（割当だけを変え、次の push で反映する）。
 	変更した人には applied_at を付けるため、同じ年度に 2 回実行しても、2 回目は変更しない。
 	画面で確認した内容（plan_token）から変わっていたら、何も変えずに YearEndError にする。
+	unmanageable_role_ids（Bot が操作できないロール）は、学年のロールの付け外しの対象から除く（#418）。
 	"""
 	_log_db_access("apply_round", {"fiscal_year": fiscal_year})
 	with _connect() as conn:
@@ -467,8 +473,8 @@ def apply_round(fiscal_year: int, plan_token: str, audit: AuditContext) -> dict[
 			obog = [discord_id for discord_id, action in actions.items() if action == ACTION_OBOG]
 			grade_up = [discord_id for discord_id, action in actions.items() if action == ACTION_GRADE_UP]
 			if obog:
-				_convert_to_obog(cur, obog, audit)
-			grade_roles = fetch_grade_roles(cur, frozenset())
+				_convert_to_obog(cur, obog, audit, unmanageable_role_ids)
+			grade_roles = fetch_grade_roles(cur, unmanageable_role_ids)
 			for discord_id in grade_up:
 				_, _, _, student_number, _, grade = members[discord_id]
 				cur.execute(

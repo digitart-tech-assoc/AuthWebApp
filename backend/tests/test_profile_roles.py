@@ -560,10 +560,15 @@ def test_master_loses_old_graduate_role(monkeypatch):
 	assert _save_grade(monkeypatch, cur, 2, "3A124001") == {"212"}
 
 
-@pytest.mark.parametrize(("types", "held"), [(["obog"], {("999", "1")}), (["member", "obog"], {("999", "1"), ("201", "1")})])
-def test_grade_roles_are_removed_from_new_obog(types, held):
-	cur = _Cursor(held={("201", "1"), ("999", "1")}, types=types, grade_roles=GRADE_CATEGORY_ROLES)
-	remove_grade_roles_from_obog(cur, ["1"], None)
+@pytest.mark.parametrize(("types", "unmanageable", "held"), [
+	(["obog"], set(), {("999", "1")}),
+	(["member", "obog"], set(), {("999", "1"), ("201", "1"), ("202", "1")}),
+	# Bot が操作できないロールは、Discord から外れないため割当も残す（#418）
+	(["obog"], {"201"}, {("999", "1"), ("201", "1")}),
+])
+def test_grade_roles_are_removed_from_new_obog(types, unmanageable, held):
+	cur = _Cursor(held={("201", "1"), ("202", "1"), ("999", "1")}, types=types, grade_roles=GRADE_CATEGORY_ROLES)
+	remove_grade_roles_from_obog(cur, ["1"], None, frozenset(unmanageable))
 	assert cur.held == held
 
 

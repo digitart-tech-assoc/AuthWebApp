@@ -78,12 +78,14 @@ def is_obog(cur: Any, discord_id: str) -> bool:
 	return MembershipType.OBOG in types and MembershipType.MEMBER not in types
 
 
-def remove_grade_roles_from_obog(cur: Any, discord_ids: Iterable[str], audit: AuditContext | None) -> None:
-	"""discord_ids のうち OB/OG の人から、学年のロールの割当を外す（#352）。"""
+def remove_grade_roles_from_obog(
+	cur: Any, discord_ids: Iterable[str], audit: AuditContext | None, unmanageable_role_ids: frozenset[str],
+) -> None:
+	"""discord_ids のうち OB/OG の人から、学年のロールの割当を外す（#352）。Bot が操作できないロールは外さない（#418）。"""
 	obog_ids = [discord_id for discord_id in sorted(discord_ids) if is_obog(cur, discord_id)]
 	if not obog_ids:
 		return
-	plan = grade_role_plan("", None, fetch_grade_roles(cur, frozenset()), is_obog=True)
+	plan = grade_role_plan("", None, fetch_grade_roles(cur, unmanageable_role_ids), is_obog=True)
 	if plan is None:
 		return
 	for discord_id in obog_ids:

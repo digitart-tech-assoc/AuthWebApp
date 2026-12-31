@@ -256,7 +256,9 @@ def replace_manifest(
 			changes = replace_role_assignments(cur, role_assignments)
 			_reject_protected_assignment_changes(changes, protected_role_ids)
 			# 会員種別のロールの割当が変わった人の user_memberships を同じトランザクションで更新する（#251）
-			apply_membership_changes(cur, changes, audit, sub_account_owners)
+			apply_membership_changes(
+				cur, changes, audit, sub_account_owners, unmanageable_role_ids=protected_role_ids,
+			)
 			if audit is not None:
 				insert_audit_logs(cur, audit, [
 					*_row_audit_logs(TARGET_CATEGORY, CATEGORY_AUDIT_FIELDS, before_categories, _snapshot_categories(cur, None, lock=False)),
@@ -346,7 +348,9 @@ def patch_manifest_db(
 			changes = apply_role_assignment_changes(cur, role_assignment_changes)
 			_reject_protected_assignment_changes(changes, protected_role_ids)
 			# 会員種別のロールの割当が変わった人の user_memberships を同じトランザクションで更新する（#251）
-			apply_membership_changes(cur, changes, audit, sub_account_owners)
+			apply_membership_changes(
+				cur, changes, audit, sub_account_owners, unmanageable_role_ids=protected_role_ids,
+			)
 
 			if audit is not None:
 				after_categories = _snapshot_categories(cur, category_ids, lock=False)
