@@ -1,6 +1,6 @@
 """役割: 人（people）と Discord アカウント（discord_accounts）を今のテーブルに合わせ、旧テーブルの支払いを取り込む（#364、#365）
 
-マイグレーション（0020・0021）からデプロイまでの間は、古いコードが新しいテーブルに書かない。その間の変更を、デプロイの後に反映する。
+マイグレーション（0020〜0023）からデプロイまでの間は、古いコードが新しいテーブルに書かない。その間の変更を、デプロイの後に反映する。
 既定では件数を表示するだけで、何も書き込まない。すべて 0 なら、食い違いはない。
 
 使い方（Backend のコンテナ内で実行する。DATABASE_URL が必要）:
@@ -19,6 +19,7 @@ from dataclasses import asdict
 
 from app.db.connection import _connect
 from app.db.membership_assignment_repository import lock_memberships
+from app.db.otp_repository import fill_request_columns
 from app.db.payment_import import import_old_payments
 from app.db.people_repository import fetch_all_discord_ids, sync_people
 
@@ -30,11 +31,12 @@ def run(apply: bool) -> dict[str, int]:
 			lock_memberships(cur)
 			people = sync_people(cur, fetch_all_discord_ids(cur))
 			payments = import_old_payments(cur)
+			requests_filled = fill_request_columns(cur)
 		if apply:
 			conn.commit()
 		else:
 			conn.rollback()
-	return {**(asdict(people) if people is not None else {}), **asdict(payments)}
+	return {**(asdict(people) if people is not None else {}), **asdict(payments), "requests_filled": requests_filled}
 
 
 def main(argv: list[str] | None = None) -> int:

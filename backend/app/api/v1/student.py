@@ -33,6 +33,7 @@ from app.core.exceptions import (
 	RegistrationNotEligibleError,
 	StudentEmailNotVerifiedError,
 	StudentNumberBeforeEntranceError,
+	StudentNumberTakenError,
 )
 from app.core.grade import MAX_GRADE, max_grade
 from app.core.membership_roles import membership_role_ids
@@ -473,6 +474,9 @@ async def create_student_profile(
 	except StudentEmailNotVerifiedError as e:
 		# 自前の例外で、文言は固定（メールアドレス・学生番号は含めない）
 		raise HTTPException(status_code=400, detail=str(e))
+	except StudentNumberTakenError:
+		# 409 はほかの理由でも返すため、画面は code で見分ける
+		raise HTTPException(status_code=409, detail={"code": "student_number_taken"})
 	except StudentNumberBeforeEntranceError as e:
 		# 自前の例外で、文言は固定（StudentNumberBeforeEntranceError の既定メッセージ）
 		raise HTTPException(status_code=409, detail=str(e))

@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from enum import Enum, auto
 from typing import Any, NamedTuple
+
+from psycopg import errors as pg_errors
 
 from app.core.config import OTP_LOCK_TIMEOUT_MS, OTP_MAX_ATTEMPTS
 from app.core.exceptions import (
@@ -14,6 +18,7 @@ from app.core.exceptions import (
 	RegistrationNotEligibleError,
 	StudentEmailNotVerifiedError,
 	StudentNumberBeforeEntranceError,
+	StudentNumberTakenError,
 )
 from app.core.grade import calculate_grade, is_before_entrance
 from app.core.profile_roles import RolePlan, department_role_plan, grade_role_key, grade_role_plan
@@ -36,6 +41,22 @@ NOT_ELIGIBLE_SUB_USER = "サブアカウントは学生プロフィールを登�
 # 大学メールを認証していない理由（StudentEmailNotVerifiedError の固定文言。400 の detail になる）
 OTP_NOT_VERIFIED = "OTP verification required"
 OTP_EMAIL_MISMATCH = "認証したメールアドレスと学生番号が一致しません"
+
+
+# 学生番号の一意制約（大文字・小文字を区別しない。Alembic 0023）
+_STUDENT_NUMBER_INDEX = "uq_student_profiles_student_number"
+
+
+@contextmanager
+def _reject_taken_student_number() -> Iterator[None]:
+	"""学生番号の一意制約に違反したら、StudentNumberTakenError を送出する。"""
+	try:
+		yield
+	except pg_errors.UniqueViolation as e:
+		if e.diag.constraint_name != _STUDENT_NUMBER_INDEX:
+			raise
+		# 元の例外の文には学生番号が入るため、つなげない
+		raise StudentNumberTakenError() from None
 
 
 class PromotionResult(NamedTuple):
@@ -216,6 +237,7 @@ def upsert_student_profile_and_promote(
 	登録済みの会員（member）が別の学生番号に変えるときも、同じように確認する（#359）。
 	登録済みの人が、入学年度がまだ始まっていない学生番号に変えるときは、学年を計算できないため、
 	StudentNumberBeforeEntranceError を送出して保存しない（#359）。
+	ほかの人が登録している学生番号なら、StudentNumberTakenError を送出して保存しない（#366）。
 	それ以外の更新では OTP を確認しないため、email_verified を TRUE にはしない。
 	メールアドレスが同じなら email_verified と email_verified_at を保ち、変わるなら未認証に戻す。
 
@@ -295,45 +317,46 @@ def upsert_student_profile_and_promote(
 			else:
 				saved_grade = existing[2]
 
-			if existing:
-				cur.execute(
-					"""
-					UPDATE student_profiles
-					SET student_number = %s, name = %s, furigana = %s, department = %s,
-						gender = %s, phone = %s, email_aoyama = %s, grade = %s,
-						email_verified = CASE
-							WHEN %s THEN TRUE WHEN email_aoyama = %s THEN email_verified ELSE FALSE END,
-						email_verified_at = CASE
-							WHEN %s THEN now() WHEN email_aoyama = %s THEN email_verified_at ELSE NULL END,
-						profile_submitted_at = now(), updated_at = now()
-					WHERE discord_id = %s
-					""",
-					(
-						student_number, name, furigana, department,
-						gender, phone, email_aoyama, saved_grade,
-						# SET の右辺の email_aoyama は更新前の値。email_confirmed なら上で OTP を確認済み
-						email_confirmed, email_aoyama,
-						email_confirmed, email_aoyama,
-						discord_id,
-					),
-				)
-				final_profile_id = existing[0]
-			else:
-				cur.execute(
-					"""
-					INSERT INTO student_profiles
-					(id, discord_id, student_number, name, furigana, department, gender, phone,
-					 email_aoyama, grade, email_verified, email_verified_at, profile_submitted_at)
-					VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-						CASE WHEN %s THEN now() END, now())
-					""",
-					(
-						profile_id, discord_id, student_number, name, furigana,
-						department, gender, phone, email_aoyama, saved_grade,
-						require_eligibility, require_eligibility,
-					),
-				)
-				final_profile_id = profile_id
+			with _reject_taken_student_number():
+				if existing:
+					cur.execute(
+						"""
+						UPDATE student_profiles
+						SET student_number = %s, name = %s, furigana = %s, department = %s,
+							gender = %s, phone = %s, email_aoyama = %s, grade = %s,
+							email_verified = CASE
+								WHEN %s THEN TRUE WHEN email_aoyama = %s THEN email_verified ELSE FALSE END,
+							email_verified_at = CASE
+								WHEN %s THEN now() WHEN email_aoyama = %s THEN email_verified_at ELSE NULL END,
+							profile_submitted_at = now(), updated_at = now()
+						WHERE discord_id = %s
+						""",
+						(
+							student_number, name, furigana, department,
+							gender, phone, email_aoyama, saved_grade,
+							# SET の右辺の email_aoyama は更新前の値。email_confirmed なら上で OTP を確認済み
+							email_confirmed, email_aoyama,
+							email_confirmed, email_aoyama,
+							discord_id,
+						),
+					)
+					final_profile_id = existing[0]
+				else:
+					cur.execute(
+						"""
+						INSERT INTO student_profiles
+						(id, discord_id, student_number, name, furigana, department, gender, phone,
+						 email_aoyama, grade, email_verified, email_verified_at, profile_submitted_at)
+						VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+							CASE WHEN %s THEN now() END, now())
+						""",
+						(
+							profile_id, discord_id, student_number, name, furigana,
+							department, gender, phone, email_aoyama, saved_grade,
+							require_eligibility, require_eligibility,
+						),
+					)
+					final_profile_id = profile_id
 
 			# ロール変更：pre_memberからmemberへ。
 			# 新規入会（require_eligibility）のときだけ行う。登録済みの会員（obog など）に

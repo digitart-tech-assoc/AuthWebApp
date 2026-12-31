@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from app import main
 from app.api.v1 import student as student_api
-from app.core.exceptions import StudentEmailNotVerifiedError, StudentNumberBeforeEntranceError
+from app.core.exceptions import StudentEmailNotVerifiedError, StudentNumberBeforeEntranceError, StudentNumberTakenError
 from app.core import grade as grade_module
 from app.core.auth import get_current_principal
 from app.core.grade import academic_year, calculate_grade, is_before_entrance, max_grade
@@ -250,9 +250,11 @@ async def test_api_passes_whether_grade_is_specified(monkeypatch, extra, expecte
 	assert res.grade == 2
 
 
-def test_api_returns_409_before_entrance(monkeypatch):
+@pytest.mark.parametrize(("error", "code"), [(StudentNumberBeforeEntranceError, None), (StudentNumberTakenError, "student_number_taken")])
+def test_api_returns_409(monkeypatch, error, code):
+	"""同じ 409 でも、画面は code で理由を見分ける（#366）"""
 	def _upsert(**kwargs):
-		raise StudentNumberBeforeEntranceError()
+		raise error()
 
 	monkeypatch.setattr(student_api.student_repository, "upsert_student_profile_and_promote", _upsert)
 	monkeypatch.setitem(
@@ -262,6 +264,8 @@ def test_api_returns_409_before_entrance(monkeypatch):
 	res = TestClient(main.app).post("/api/v1/student/profile", json=_body(student_number="3A127001"))
 
 	assert res.status_code == 409
+	detail = res.json()["detail"]
+	assert (detail.get("code") if isinstance(detail, dict) else None) == code
 	assert "3A127001" not in res.text
 
 

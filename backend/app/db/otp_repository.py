@@ -11,7 +11,13 @@ from app.core.config import JOIN_LINK_TOKEN_EXPIRY_MINUTES, OTP_EXPIRY_MINUTES, 
 from app.core.exceptions import OTPTooManyAttemptsError, OTPVerificationBusyError
 from app.db.connection import _connect, _log_db_access, limit_lock_wait, retry_on_deadlock
 from app.db.people_repository import link_verified_request, sync_people
-from app.services.join_metadata import PENDING_APPLICATION_KEY, merge_join_metadata
+from app.services.join_metadata import (
+	COLUMN_KEYS,
+	PENDING_APPLICATION_KEY,
+	merge_join_metadata,
+	split_application,
+	to_application,
+)
 from app.utils.otp import verify_otp_code
 
 
@@ -44,7 +50,7 @@ def create_join_request(
 
 	同じメールアドレスの申請があるとき（#306）:
 	- 未認証（pending / failed）: 申請内容を合わせて更新する（新しい値を優先し、空なら古い値を残す）
-	- 認証済み（verified）: 申請内容は変えず、新しい内容を metadata.pending_application に置く。
+	- 認証済み（verified）: 申請内容は変えず、新しい内容を pending_application に置く。
 	  認証に成功したときだけ verify_otp が反映する（招待リンクの取り直しのための再申請を受け付ける）
 	- それ以外（completed 等）: ValueError
 
@@ -55,6 +61,8 @@ def create_join_request(
 		ValueError: if email already exists
 	"""
 	request_id = str(uuid4())
+	# 大文字・小文字だけが違うメールを、別の申請にしない（#366）
+	email = email.strip().lower()
 
 	# メールアドレス・氏名・metadata（学生番号等）は個人情報のためログに出さない
 	_log_db_access("create_join_request", {"form_type": form_type})
@@ -63,44 +71,44 @@ def create_join_request(
 			try:
 				# まず既存レコードを確認する（同じメールアドレスの同時の申請・認証と競合しないよう行をロックする）
 				cur.execute(
-					"SELECT id, status, metadata FROM join_requests WHERE email = %s FOR UPDATE",
+					"SELECT id, status, metadata, student_id, department, src FROM join_requests WHERE lower(email) = %s FOR UPDATE",
 					(email,)
 				)
 				existing = cur.fetchone()
 				if existing:
-					existing_id, existing_status, existing_metadata = existing
+					existing_id, existing_status, existing_metadata, *existing_columns = existing
 					if existing_status in ("pending", "failed"):
 						# 未認証なら申請内容を合わせて更新し、再利用する
+						merged, columns = split_application(
+							merge_join_metadata(to_application(existing_metadata, existing_columns), metadata)
+						)
 						cur.execute(
 							"""
 							UPDATE join_requests
-							SET name = %s, form_type = %s, metadata = %s, status = 'pending', updated_at = now()
+							SET name = %s, form_type = %s, metadata = %s, student_id = %s, department = %s, src = %s,
+								status = 'pending', updated_at = now()
 							WHERE id = %s
 							RETURNING id, email, name, form_type, status, metadata, created_at, updated_at
 							""",
 							(
 								name,
 								form_type,
-								json.dumps(merge_join_metadata(existing_metadata, metadata), ensure_ascii=False),
+								json.dumps(merged, ensure_ascii=False),
+								*columns,
 								existing_id,
 							),
 						)
 					elif existing_status == "verified":
 						# 認証済みなら、認証に成功するまで申請内容は変えない（新しい内容は認証後に verify_otp が反映する）
-						pending_metadata = dict(existing_metadata or {})
-						pending_metadata[PENDING_APPLICATION_KEY] = {
-							"name": name,
-							"form_type": form_type,
-							"metadata": metadata or {},
-						}
+						pending = {"name": name, "form_type": form_type, "metadata": metadata or {}}
 						cur.execute(
 							"""
 							UPDATE join_requests
-							SET metadata = %s, updated_at = now()
+							SET pending_application = %s, updated_at = now()
 							WHERE id = %s
 							RETURNING id, email, name, form_type, status, metadata, created_at, updated_at
 							""",
-							(json.dumps(pending_metadata, ensure_ascii=False), existing_id),
+							(json.dumps(pending, ensure_ascii=False), existing_id),
 						)
 					else:
 						# completed 等は既存登録として扱いエラーを返す
@@ -112,13 +120,14 @@ def create_join_request(
 					return _join_request_dict(row)
 
 				# 存在しなければ新規挿入
+				rest, columns = split_application(metadata)
 				cur.execute(
 					"""
-					INSERT INTO join_requests (id, email, name, form_type, metadata, status)
-					VALUES (%s, %s, %s, %s, %s, 'pending')
+					INSERT INTO join_requests (id, email, name, form_type, metadata, student_id, department, src, status)
+					VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'pending')
 					RETURNING id, email, name, form_type, status, metadata, created_at, updated_at
 					""",
-					(request_id, email, name, form_type, json.dumps(metadata or {})),
+					(request_id, email, name, form_type, json.dumps(rest), *columns),
 				)
 				row = cur.fetchone()
 				if row is None:
@@ -298,18 +307,23 @@ def link_discord_account(link_token_hash: str, discord_id: str) -> bool:
 
 
 def _mark_join_request_verified(cur: Any, join_request_id: str) -> None:
-	cur.execute("SELECT metadata FROM join_requests WHERE id = %s FOR UPDATE", (join_request_id,))
+	cur.execute(
+		"SELECT metadata, pending_application, student_id, department, src FROM join_requests WHERE id = %s FOR UPDATE",
+		(join_request_id,),
+	)
 	row = cur.fetchone()
 	if row is None:
 		return
 	metadata = row[0] if isinstance(row[0], dict) else {}
-	pending = metadata.get(PENDING_APPLICATION_KEY)
+	pending = row[1] or metadata.get(PENDING_APPLICATION_KEY)
 	# completed（本入会まで済んだ等）は verified に戻さない
 	if isinstance(pending, dict):
+		merged, columns = split_application(merge_join_metadata(to_application(metadata, row[2:]), pending.get("metadata")))
 		cur.execute(
 			"""
 			UPDATE join_requests
-			SET name = %s, form_type = %s, metadata = %s,
+			SET name = %s, form_type = %s, metadata = %s, student_id = %s, department = %s, src = %s,
+				pending_application = NULL,
 				status = CASE WHEN status = 'completed' THEN status ELSE 'verified' END,
 				updated_at = now()
 			WHERE id = %s
@@ -317,7 +331,8 @@ def _mark_join_request_verified(cur: Any, join_request_id: str) -> None:
 			(
 				pending.get("name"),
 				pending.get("form_type"),
-				json.dumps(merge_join_metadata(metadata, pending.get("metadata")), ensure_ascii=False),
+				json.dumps(merged, ensure_ascii=False),
+				*columns,
 				join_request_id,
 			),
 		)
@@ -330,6 +345,28 @@ def _mark_join_request_verified(cur: Any, join_request_id: str) -> None:
 			""",
 			(join_request_id,),
 		)
+
+
+def fill_request_columns(cur: Any) -> int:
+	"""古いコードが metadata に入れた値を、空の列に移し、変えた行数を返す（#366。#370 で metadata のキーと一緒に消す）。
+
+	マイグレーション（0023）からデプロイまでの間の申請のためのもの。今のコードは、保存するときに metadata のキーを消す。
+	"""
+	values = {
+		key: f"CASE WHEN jsonb_typeof(metadata::jsonb -> '{key}') = 'string' THEN NULLIF(metadata::jsonb ->> '{key}', '') END"
+		for key in COLUMN_KEYS
+	}
+	values[PENDING_APPLICATION_KEY] = (
+		f"CASE WHEN jsonb_typeof(metadata::jsonb -> '{PENDING_APPLICATION_KEY}') = 'object' "
+		f"THEN (metadata::jsonb -> '{PENDING_APPLICATION_KEY}')::json END"
+	)
+	cur.execute(
+		f"""
+		UPDATE join_requests SET {", ".join(f"{key} = COALESCE({key}, {value})" for key, value in values.items())}
+		WHERE {" OR ".join(f"({key} IS NULL AND {value} IS NOT NULL)" for key, value in values.items())}
+		"""
+	)
+	return cur.rowcount
 
 
 def get_join_request(join_request_id: str) -> dict[str, Any] | None:
@@ -436,7 +473,7 @@ def find_prospective_join_requests_by_department(department: str) -> list[dict[s
 			cur.execute(
 				"""
 				SELECT id, name, metadata FROM join_requests
-				WHERE form_type = 'prospective-student' AND metadata->>'department' = %s
+				WHERE form_type = 'prospective-student' AND department = %s
 				""",
 				(department,),
 			)

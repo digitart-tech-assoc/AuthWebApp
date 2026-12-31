@@ -156,3 +156,14 @@ async def test_join_request_saves_sanitized_metadata(monkeypatch, metadata, expe
 
 	assert response.status == "pending"
 	assert saved["metadata"] == expected
+
+
+@pytest.mark.parametrize("value", [123, ["見本学部"], "x" * 101, "見本\x00学部"])
+def test_invalid_student_id_and_department_are_dropped(value):
+	"""列に保存できない値は、その項目だけを捨てる（#366）"""
+	assert sanitize_join_metadata({"student_id": value, "department": value, "year": 2027}) == {"year": 2027}
+
+
+def test_valid_student_id_and_department_are_kept():
+	metadata = {"student_id": "1A234567", "department": "見本学部 見本学科"}
+	assert sanitize_join_metadata(metadata) == metadata

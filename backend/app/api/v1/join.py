@@ -145,7 +145,7 @@ async def request_otp(req: JoinRequestCreate, request: Request) -> JoinRequestRe
 		if not isinstance(year, int) or isinstance(year, bool):
 			raise HTTPException(status_code=400, detail="metadata.year is required for prospective-student")
 
-	# アンケートの回答（metadata.survey）と流入元（metadata.src）は、不正なら捨てて申請は通す（#309）
+	# アンケートの回答・流入元（#309）・学生番号・学部学科（#366）は、不正ならその項目だけを捨てて申請は通す
 	metadata = sanitize_join_metadata(req.metadata)
 
 	# メールアドレス形式チェック（Pydantic EmailStr で既に検証）

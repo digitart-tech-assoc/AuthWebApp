@@ -55,13 +55,13 @@ def _add_person(url, i, *, days=None, in_server=False, membership=None):
 		INSERT INTO user_memberships (discord_id, membership_type) VALUES ('{i}', 'member');
 		INSERT INTO student_profiles
 			(id, discord_id, student_number, name, furigana, department, phone, email_aoyama, email_verified)
-			VALUES ('prof-{i}', '{i}', 'number-{i}', '見本', 'みほん', '学科', '000', 'mail-{i}@example.com', TRUE);
+			VALUES ('prof-{i}', '{i}', '1A12600{i}', '見本', 'みほん', '学科', '000', 'mail-{i}@example.com', TRUE);
 		INSERT INTO join_requests (id, email, name, form_type, discord_id, updated_at) VALUES
 			('linked-{i}', 'other-{i}@example.com', '見本', 'aoyama-student', '{i}', now() - interval '9 years'),
 			('by-mail-{i}', 'MAIL-{i}@example.com', '見本', 'aoyama-student', NULL, now() - interval '9 years');
 		INSERT INTO otp_codes (id, join_request_id, code_hash, expires_at) VALUES ('code-{i}', 'by-mail-{i}', 'x', now());
-		INSERT INTO member_survey_responses (id, profile_id, student_number) VALUES
-			({i}1, 'prof-{i}', ''), ({i}2, NULL, 'number-{i}');
+		INSERT INTO member_survey_responses (id, profile_id, student_number, survey_version, answers) VALUES
+			({i}1, 'prof-{i}', '', '2026-v1', '{{}}'), ({i}2, NULL, '1A12600{i}', '2027-v1', '{{}}');
 		INSERT INTO otp_records (id, discord_id, email_aoyama, code, expires_at)
 			VALUES ('otp-{i}', '{i}', 'mail-{i}@example.com', 'x', now());
 		INSERT INTO year_end_responses (fiscal_year, discord_id) VALUES (2025, '{i}');
@@ -205,19 +205,19 @@ def test_person_in_server_keeps_name(auth, capsys):
 
 
 def test_information_of_others_is_kept(auth, capsys):
-	"""ほかの人が登録しているメール・学生番号、確認していないメール、退会後に出し直した申請は消さない"""
+	"""ほかの人が登録しているメール、確認していないメールと学生番号、退会後に出し直した申請は消さない"""
 	_add_person(auth, 1, days=15)
 	_add_person(auth, 2)
 	_add_person(auth, 3, days=15)
 	_add_person(auth, 4, days=15)
 	_query(auth, """
-		UPDATE student_profiles SET email_aoyama = 'mail-1@example.com', student_number = 'number-1' WHERE discord_id = '2';
+		UPDATE student_profiles SET email_aoyama = 'mail-1@example.com' WHERE discord_id = '2';
 		UPDATE student_profiles SET email_verified = FALSE WHERE discord_id = '3';
 		UPDATE join_requests SET updated_at = now() WHERE id = 'linked-4';
-		INSERT INTO member_survey_responses (id, student_number) VALUES (99, '');
+		INSERT INTO member_survey_responses (id, student_number, survey_version, answers) VALUES (99, '', '2026-v1', '{}');
 	""")
 	assert _main(capsys, "--apply", "--summary-saved")[0] == 0
-	assert _registration(auth, 1) == {"join_requests_by_mail", "otp_codes", "survey-12"}
+	assert _registration(auth, 1) == {"join_requests_by_mail", "otp_codes"}
 	assert _registration(auth, 3) == {"join_requests_by_mail", "otp_codes", "survey-32"}
 	assert _registration(auth, 4) == {"join_requests"}
 	assert _query(auth, "SELECT count(*) FROM member_survey_responses WHERE id = 99") == [(1,)]
@@ -248,8 +248,8 @@ def test_records_linked_to_person_are_purged(auth, capsys):
 	_add_person(auth, 1, days=15)
 	_add_person(auth, 2)
 	_query(auth, """
-		INSERT INTO member_survey_responses (id, student_number, person_id, survey_version)
-			SELECT 90 + discord_id::int, '', person_id, '2027-v1' FROM discord_accounts;
+		INSERT INTO member_survey_responses (id, student_number, person_id, survey_version, answers)
+			SELECT 90 + discord_id::int, '', person_id, '2028-v1', '{}' FROM discord_accounts;
 		INSERT INTO join_requests (id, email, name, form_type, person_id, updated_at)
 			SELECT 'old-mail-' || discord_id, 'old-' || discord_id || '@example.com', '見本', 'aoyama-student', person_id,
 				now() - interval '9 years' FROM discord_accounts;

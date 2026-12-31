@@ -112,7 +112,7 @@ class _Cursor:
 
 	def execute(self, sql, params=None):
 		self.executed.append((" ".join(sql.split()), params))
-		self._row = self._otp if "FROM otp_codes" in sql else ({},) if "SELECT metadata" in sql else None
+		self._row = self._otp if "FROM otp_codes" in sql else ({}, None, None, None, None) if "SELECT metadata" in sql else None
 
 	def fetchone(self):
 		return self._row
