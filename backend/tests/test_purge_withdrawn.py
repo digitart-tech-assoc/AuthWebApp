@@ -179,6 +179,27 @@ def test_requests_are_not_deleted_before_summary(auth, capsys):
 		assert _dump(auth) == before
 
 
+@pytest.mark.parametrize("args", [(), ("--discord-id", "1")])
+def test_failed_check_does_not_delete_requests(auth, capsys, monkeypatch, args):
+	"""事前の確認だけが失敗しても、申請がないとは見なさず、何も消さない"""
+	_add_person(auth, 1, days=15)
+	before = _dump(auth)
+	original = purge_repository._purge_names
+	calls = []
+
+	def fail_once(cur, ids, counts):
+		calls.append(ids)
+		if len(calls) == 1:
+			raise RuntimeError("見本の氏名")
+		original(cur, ids, counts)
+
+	monkeypatch.setattr(purge_repository, "_purge_names", fail_once)
+	code, output = _main(capsys, "--apply", *args)
+	assert (code, output["mode"], len(calls)) == (1, "refused", 1)
+	assert "見本" not in json.dumps(output, ensure_ascii=False)
+	assert _dump(auth) == before
+
+
 def test_payments_must_be_imported_first(auth, capsys):
 	_query(auth, "INSERT INTO paid_invitations (discord_id) VALUES ('1')")
 	code, output = _main(capsys, "--apply", "--summary-saved")
