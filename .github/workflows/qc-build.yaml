@@ -35,13 +35,13 @@ jobs:
           cache: "pip"
           cache-dependency-path: |
             backend/requirements.txt
-            backend/requirements-dev.txt
+            backend/test-requirements.txt
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install -r requirements-dev.txt
+          pip install -r test-requirements.txt
 
       - name: Run Pytest
         run: pytest tests/ -v
@@ -87,7 +87,7 @@ jobs:
   # 3. Discord Bot CI
   # ==========================================
   discord-bot:
-    name: Discord Bot (Python syntax check)
+    name: Discord Bot (Python syntax check / unittest)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -110,3 +110,6 @@ jobs:
 
       - name: Check Python syntax
         run: python -m compileall app/
+
+      - name: Run unittest
+        run: python -m unittest discover -s tests -t .

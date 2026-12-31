@@ -81,6 +81,10 @@ discord.py (Python 3.11+) をベースに、FastAPI による内部受信用 HTT
 - livenessProbe / readinessProbe に `GET /internal/health` を設定。
 - 構文・コンパイル検証: `python -m compileall app/`
 - テスト: `python -m unittest discover -s tests -t .`（`discord-bot/` で実行。標準ライブラリの `unittest` を使う）
+- 依存パッケージ: 使う版は、間接的に入るものも含めて `requirements.txt` に固定している。直接編集せず、`requirements.in` を編集して、`discord-bot/` で次を実行する（くわしくは [backend.md の「依存パッケージの更新」](./backend.md#依存パッケージの更新)）
+  ```bash
+  docker run --rm -v "$PWD:/w" -w /w python:3.11-slim sh -c "pip install -q pip-tools && pip-compile -q --strip-extras requirements.in"
+  ```
 - 動作確認: `docker compose up --build` で Docker 環境を立ち上げて実施
 
 
