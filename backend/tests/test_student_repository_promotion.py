@@ -6,6 +6,7 @@ from app.api.v1.student import _generate_student_email
 from app.core.exceptions import RegistrationNotEligibleError, StudentEmailNotVerifiedError
 from app.db import student_repository
 from app.db.audit_repository import AuditContext
+from tests.fake_role_db import is_people_sql
 
 
 EMAIL = "aa234567@aoyama.ac.jp"
@@ -27,6 +28,8 @@ class _FakeCursor:
 
 	def execute(self, sql, params=None):
 		normalized = " ".join(sql.split())
+		if is_people_sql(normalized):
+			return
 		self._conn.executed.append(normalized)
 		if normalized.startswith("DELETE FROM user_memberships"):
 			# pre_member の行の DELETE ... RETURNING assigned_by

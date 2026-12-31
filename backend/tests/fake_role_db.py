@@ -1,5 +1,6 @@
 """ロール関連テーブル（role_categories / role_manifests / role_member_assignments / role_audit_logs / user_memberships）の
 インメモリの代替。リポジトリ関数が発行する SQL だけを解釈する。
+people / discord_accounts への書き込み（sync_people など。#364）は people_sql に控えるだけで、解釈しない（実 DB のテスト test_people.py で確認する）。
 user_memberships の既存行の確認（register_pre_member の SELECT）は、未登録として扱う。
 本会員化（upsert_student_profile_and_promote）のため、paid_invitations と student_profiles も最小限だけ扱う。
 deadlock_on に SQL の先頭を入れると、その文を実行したとき deadlocks 回まで DeadlockDetected を送出する（#264）。
@@ -22,6 +23,11 @@ AUDIT_COLUMNS = (
 	"request_id", "operation", "system", "target_type", "target_id", "action",
 	"before", "after", "actor_sub", "actor_discord_id",
 )
+
+
+def is_people_sql(sql: str) -> bool:
+	"""people / discord_accounts を合わせる SQL か（app/db/people_repository.py。#364）。"""
+	return "discord_accounts" in sql or "SELECT owner_discord_id FROM user_memberships WHERE discord_id = ANY(%s)" in sql
 
 
 class AuditInsertError(Exception):
@@ -49,6 +55,7 @@ class FakeRoleDB:
 		self.audit_logs: list[dict[str, Any]] = []
 		self.advisory_locks: list[str] = []
 		self.executed: list[str] = []
+		self.people_sql: list[tuple[str, tuple]] = []
 		self.fail_audit_insert = False
 		self.deadlock_on: str | None = None
 		self.deadlocks = 0
@@ -157,10 +164,13 @@ class FakeCursor:
 	def execute(self, sql: str, params: tuple | None = None) -> None:
 		db = self.db
 		q = " ".join(sql.split())
-		db.executed.append(q)
 		params = params or ()
 		self._rows = []
 		self.rowcount = 0
+		if is_people_sql(q):
+			db.people_sql.append((q, params))
+			return
+		db.executed.append(q)
 		if db.deadlocks > 0 and db.deadlock_on is not None and q.startswith(db.deadlock_on):
 			db.deadlocks -= 1
 			raise pg_errors.DeadlockDetected("deadlock detected")

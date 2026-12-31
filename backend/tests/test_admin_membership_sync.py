@@ -24,6 +24,7 @@ from app.core import shared_secret
 from app.db import membership_repository
 from app.db.audit_repository import internal_audit_context
 from app.services import admin_membership
+from tests.fake_role_db import is_people_sql
 from tests.request_factory import TEST_AUDIT
 
 SECRET = "test-shared-secret-value"
@@ -54,6 +55,8 @@ class _FakeConnection:
 	def execute(self, sql: str, params: tuple = ()):
 		normalized = " ".join(sql.split())
 		self._returned = None
+		if is_people_sql(normalized):
+			return
 		if normalized.startswith("INSERT INTO user_memberships"):
 			assert "ON CONFLICT (discord_id, membership_type) DO NOTHING RETURNING" in normalized
 			if params not in self.rows:
@@ -77,6 +80,11 @@ class _FakeConnection:
 
 	def fetchone(self):
 		return self._returned
+
+	def fetchall(self):
+		return []
+
+	rowcount = 0
 
 	def commit(self):
 		self.commits += 1

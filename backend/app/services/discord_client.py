@@ -418,6 +418,7 @@ async def fetch_all_guild_members(guild_id: str, token: str, client: httpx.Async
 					"display_name": m.get("nick") or user.get("global_name") or user.get("username", ""),
 					"avatar": user.get("avatar"),
 					"role_ids": m.get("roles", []),
+					"joined_at": m.get("joined_at"),
 				})
 			after = batch[-1]["user"]["id"]
 			if len(batch) < 1000:

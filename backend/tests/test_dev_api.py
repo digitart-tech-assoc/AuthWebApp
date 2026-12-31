@@ -13,6 +13,12 @@ from app.api.v1.dev import (
     ALLOWED_ROLES,
 )
 from app.core.constants import DEV_ENVS
+from tests.fake_role_db import is_people_sql
+
+
+def _executed(mock_cur):
+    """発行した SQL（people / discord_accounts を合わせるものを除く）"""
+    return [call for call in mock_cur.execute.call_args_list if not is_people_sql(call.args[0])]
 
 
 class TestDevEnvVerification:
@@ -102,7 +108,7 @@ class TestSwitchRoleTx:
 
         mock_conn.commit.assert_called_once()
         mock_conn.close.assert_called_once()
-        assert mock_cur.execute.call_count == 4  # delete x2, insert membership, insert paid
+        assert len(_executed(mock_cur)) == 4  # delete x2, insert membership, insert paid
 
     @patch("app.api.v1.dev._connect")
     def test_switch_role_tx_none_role(self, mock_connect):
@@ -115,7 +121,7 @@ class TestSwitchRoleTx:
 
         mock_conn.commit.assert_called_once()
         mock_conn.close.assert_called_once()
-        assert mock_cur.execute.call_count == 2  # delete x2 only
+        assert len(_executed(mock_cur)) == 2  # delete x2 only
 
     @patch("app.api.v1.dev._connect")
     def test_switch_role_tx_rollback_on_error(self, mock_connect):

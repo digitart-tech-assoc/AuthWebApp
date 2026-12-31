@@ -21,6 +21,7 @@ from app.core import shared_secret
 from app.db import membership_repository
 from app.db.audit_repository import internal_audit_context
 from app.services import admin_membership
+from tests.fake_role_db import is_people_sql
 
 SECRET = "test-shared-secret-value"
 PATH = "/api/v1/members/internal/admin/reconcile"
@@ -49,6 +50,8 @@ class _FakeConnection:
 	def execute(self, sql: str, params: tuple = ()):
 		normalized = " ".join(sql.split())
 		self._result = []
+		if is_people_sql(normalized):
+			return
 		if normalized == "SELECT discord_id FROM user_memberships WHERE membership_type = %s":
 			self._result = [(d,) for d, m_type in self.rows if m_type == params[0]]
 		elif normalized == "DELETE FROM user_memberships WHERE membership_type = %s AND discord_id = ANY(%s)":
@@ -68,6 +71,8 @@ class _FakeConnection:
 
 	def fetchall(self):
 		return self._result
+
+	rowcount = 0
 
 	def fetchone(self):
 		return self._result[0] if self._result else None

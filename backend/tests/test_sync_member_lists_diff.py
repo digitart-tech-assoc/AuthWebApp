@@ -19,6 +19,7 @@ from app.api.v1 import roles as roles_api
 from app.core.config import MembershipType
 from app.db import membership_repository
 from app.db.membership_assignment_repository import SAVE_MANAGED_TYPES
+from tests.fake_role_db import is_people_sql
 from tests.request_factory import TEST_AUDIT
 
 OLD_ASSIGNED_AT = datetime(2025, 4, 1, tzinfo=timezone.utc)
@@ -37,8 +38,13 @@ class _FakeCursor:
 	def __exit__(self, *args):
 		return False
 
+	rowcount = 0
+
 	def execute(self, sql: str, params: tuple = ()):
 		normalized = " ".join(sql.split())
+		if is_people_sql(normalized):
+			self._rows = []
+			return
 		self._conn.executed.append(normalized)
 		table = self._conn.table
 		if normalized.startswith("SELECT discord_id FROM user_memberships WHERE membership_type"):
