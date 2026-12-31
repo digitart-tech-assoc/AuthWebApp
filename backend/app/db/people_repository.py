@@ -2,7 +2,7 @@
 
 会員の情報を「人」の単位に移す途中のため、user_memberships などの今のテーブルを正とする。
 今のテーブルを変える処理は、同じトランザクションの最後に sync_people を呼び、変わった人の行を合わせる。
-読み取りには、まだ使わない。
+読み取りに使うのは、支払い（payments。#365）の人を求めるときだけ。
 
 行は、変えた内容ではなく今のテーブルの状態から決める。同じ人に何度呼んでも、結果は変わらない。
 例外は people.withdrawn_at で、「会員種別を失ったこと」は状態だけでは分からないため、呼び出し元が lost_ids で伝える。
@@ -57,8 +57,8 @@ def _ensure_and_lock_accounts(cur: Any, discord_ids: list[str]) -> int:
 def sync_people(cur: Any, discord_ids: Iterable[str], lost_ids: Iterable[str] = ()) -> PeopleSyncResult | None:
 	"""呼び出し元のトランザクションで、discord_ids の人とアカウントの行を、今のテーブルに合わせる。
 
-	- 会員種別・プロフィール・支払い・申請のどれかがあり、人のいないアカウントに、人を作る
-	- 持ち主のいるサブアカウントを、持ち主の人に付け替える。アカウントがなくなった人は消す
+	- 会員種別・プロフィール・申請のどれかがあり、人のいないアカウントに、人を作る（支払いは、記録するときに作る）
+	- 持ち主のいるサブアカウントを、持ち主の人に付け替える。アカウントがなくなった人は、支払いの記録を持ち主に移して消す
 	- サブアカウントでなくなったら、持ち主の人から外す
 	- former のアカウントの種別と人は変えない
 	lost_ids は、会員種別を失った人。ほかに会員種別がなければ、people.withdrawn_at を入れる。
@@ -140,7 +140,6 @@ def sync_people(cur: Any, discord_ids: Iterable[str], lost_ids: Iterable[str] = 
 				EXISTS (SELECT 1 FROM user_memberships m WHERE m.discord_id = a.discord_id AND m.membership_type <> 'admin')
 				OR EXISTS (SELECT 1 FROM user_memberships m WHERE m.owner_discord_id = a.discord_id)
 				OR EXISTS (SELECT 1 FROM student_profiles p WHERE p.discord_id = a.discord_id)
-				OR EXISTS (SELECT 1 FROM paid_invitations p WHERE p.discord_id = a.discord_id)
 				OR EXISTS (SELECT 1 FROM join_requests j WHERE j.discord_id = a.discord_id)
 			)
 		), inserted AS (
@@ -156,13 +155,13 @@ def sync_people(cur: Any, discord_ids: Iterable[str], lost_ids: Iterable[str] = 
 	# サブアカウントに付け替える前の人（参加したときに作られた人）を控え、アカウントがなくなったら消す
 	cur.execute(
 		"""
-		SELECT a.person_id FROM discord_accounts a
+		SELECT a.discord_id, a.person_id FROM discord_accounts a
 		JOIN user_memberships m ON m.discord_id = a.discord_id AND m.owner_discord_id IS NOT NULL
 		WHERE a.discord_id = ANY(%s) AND a.person_id IS NOT NULL AND a.account_type <> 'former'
 		""",
 		(ids,),
 	)
-	previous_people = [row[0] for row in cur.fetchall()]
+	previous_people = cur.fetchall()
 	cur.execute(
 		"""
 		UPDATE discord_accounts a SET account_type = 'sub', person_id = o.person_id, updated_at = now()
@@ -177,12 +176,24 @@ def sync_people(cur: Any, discord_ids: Iterable[str], lost_ids: Iterable[str] = 
 	subs_linked = cur.rowcount
 	people_removed = 0
 	if previous_people:
+		moved_ids, person_ids = [row[0] for row in previous_people], [row[1] for row in previous_people]
+		# サブアカウントにできるのは有効な支払いのない人だけなので、移るのは取り消した支払いだけ
+		cur.execute(
+			"""
+			UPDATE payments p SET person_id = a.person_id
+			FROM unnest(%s::text[], %s::uuid[]) AS t(discord_id, person_id)
+			JOIN discord_accounts a ON a.discord_id = t.discord_id
+			WHERE p.person_id = t.person_id
+				AND NOT EXISTS (SELECT 1 FROM discord_accounts r WHERE r.person_id = t.person_id)
+			""",
+			(moved_ids, person_ids),
+		)
 		cur.execute(
 			"""
 			DELETE FROM people p
 			WHERE p.id = ANY(%s) AND NOT EXISTS (SELECT 1 FROM discord_accounts a WHERE a.person_id = p.id)
 			""",
-			(previous_people,),
+			(person_ids,),
 		)
 		people_removed = cur.rowcount
 
@@ -216,6 +227,35 @@ def sync_people(cur: Any, discord_ids: Iterable[str], lost_ids: Iterable[str] = 
 	return PeopleSyncResult(
 		accounts_added, accounts_updated, subs_released, people_added, subs_linked, people_removed, people_restored,
 	)
+
+
+def ensure_person(cur: Any, discord_id: str) -> Any:
+	"""アカウントの人の ID を返す。人がいなければ作る（呼び出し元のトランザクション）。"""
+	_ensure_and_lock_accounts(cur, [discord_id])
+	cur.execute("SELECT person_id FROM discord_accounts WHERE discord_id = %s", (discord_id,))
+	person_id = cur.fetchone()[0]
+	if person_id is None:
+		cur.execute("INSERT INTO people DEFAULT VALUES RETURNING id")
+		person_id = cur.fetchone()[0]
+		cur.execute(
+			"UPDATE discord_accounts SET person_id = %s, updated_at = now() WHERE discord_id = %s", (person_id, discord_id),
+		)
+	return person_id
+
+
+def has_active_payment(cur: Any, discord_id: str, *, lock: bool = False) -> bool:
+	"""アカウントの人に、取り消していない支払いがあるか（サブアカウントなら、持ち主の支払い。#365）。
+
+	lock が True なら、呼び出し元のトランザクションが終わるまで、支払いの取り消しを待たせる。
+	"""
+	cur.execute(
+		f"""
+		SELECT 1 FROM payments p JOIN discord_accounts a ON a.person_id = p.person_id
+		WHERE a.discord_id = %s AND p.voided_at IS NULL {"FOR SHARE OF p" if lock else ""}
+		""",
+		(discord_id,),
+	)
+	return cur.fetchone() is not None
 
 
 def mark_account_joined(cur: Any, discord_id: str) -> None:

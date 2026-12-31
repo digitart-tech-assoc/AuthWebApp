@@ -21,7 +21,7 @@ from app.db.audit_repository import AuditContext, insert_audit_logs
 from app.db.connection import _connect, _log_db_access, limit_lock_wait, retry_on_deadlock
 from app.db.guild_repository import member_roles_audit_logs
 from app.db.membership_assignment_repository import is_member_or_sub_user, lock_memberships
-from app.db.people_repository import sync_people
+from app.db.people_repository import has_active_payment, sync_people
 from app.db.profile_role_repository import apply_role_plans, fetch_department_roles, fetch_grade_roles, is_obog
 from app.utils.otp import verify_otp_code
 
@@ -57,15 +57,11 @@ class OTPVerificationResult(Enum):
 
 
 def is_paid_invitation(discord_id: str) -> bool:
-	"""Discord IDが支払済リストにあるか確認"""
+	"""入会費を支払い済みか（取り消した支払いは数えない）"""
 	try:
 		with _connect() as conn:
 			with conn.cursor() as cur:
-				cur.execute(
-					"SELECT 1 FROM paid_invitations WHERE discord_id = %s AND (expires_at IS NULL OR expires_at > now()) LIMIT 1",
-					(discord_id,),
-				)
-				return cur.fetchone() is not None
+				return has_active_payment(cur, discord_id)
 	except Exception as e:
 		logger.warning("is_paid_invitation query failed: %s", e)
 		return False
@@ -202,7 +198,7 @@ def upsert_student_profile_and_promote(
 	"""学生プロフィールを保存し、pre_memberからmemberへ昇格する。
 
 	require_eligibility が True の場合、同一トランザクション内で入会資格
-	（pre_member かつ有効な paid_invitations、かつ member / sub垢 ではない）を確認し、
+	（pre_member かつ支払い済み、かつ member / sub垢 ではない）を確認し、
 	満たさなければ RegistrationNotEligibleError を送出してロールバックする。
 	sub垢 は、sub_user の行または sub_user_role_ids の割当で判断する（/members/member/add と同じ。#264）。
 	sub_user_role_ids は、渡し忘れでこの確認が抜けないよう、デフォルト値のないキーワード引数にしている
@@ -251,15 +247,7 @@ def upsert_student_profile_and_promote(
 				if cur.fetchone() is None:
 					raise RegistrationNotEligibleError(NOT_ELIGIBLE_NOT_PRE_MEMBER)
 
-				cur.execute(
-					"""
-					SELECT 1 FROM paid_invitations
-					WHERE discord_id = %s AND (expires_at IS NULL OR expires_at > now())
-					FOR SHARE
-					""",
-					(discord_id,),
-				)
-				if cur.fetchone() is None:
+				if not has_active_payment(cur, discord_id, lock=True):
 					raise RegistrationNotEligibleError(NOT_ELIGIBLE_NOT_PAID)
 
 				# 新規入会かどうかはトランザクションの外（認証時の app_role）で判断しているため、

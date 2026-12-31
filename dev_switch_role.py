@@ -26,7 +26,7 @@ Usage:
 
 .env から DATABASE_URL を自動で読み込みます。
 
-注意: このスクリプトは people / discord_accounts を更新しません（#364）。使った後に、Backend のコンテナ内で
+注意: このスクリプトは、会員種別の変更を people / discord_accounts に反映しません（#364）。使った後に、Backend のコンテナ内で
 python -m app.scripts.sync_people --apply を実行して合わせてください（docs/backend.md の「保守用スクリプト」）。
 """
 
@@ -183,9 +183,12 @@ def show_current_state(discord_id: str) -> None:
             )
             memberships = cur.fetchall()
 
-            # paid_invitations 確認
+            # 支払いの確認
             cur.execute(
-                "SELECT 1 FROM paid_invitations WHERE discord_id = %s AND (expires_at IS NULL OR expires_at > now())",
+                """
+                SELECT 1 FROM payments p JOIN discord_accounts a ON a.person_id = p.person_id
+                WHERE a.discord_id = %s AND p.voided_at IS NULL
+                """,
                 (discord_id,)
             )
             is_paid = cur.fetchone() is not None
@@ -213,7 +216,7 @@ def show_current_state(discord_id: str) -> None:
                 print(f"     🏷️  user_memberships: {mt} (assigned: {at})")
         else:
             print("     ⚪ user_memberships: なし (none)")
-        print(f"  💰 paid_invitations: {'✅ 登録あり (支払い済み)' if is_paid else '❌ 未登録'}")
+        print(f"  💰 payments: {'✅ 登録あり (支払い済み)' if is_paid else '❌ 未登録'}")
         print(f"{'─' * 45}\n")
     finally:
         conn.close()
@@ -227,8 +230,16 @@ def switch_role(discord_id: str, target_role: str, is_paid: bool) -> None:
             # 1. 全メンバーシップをクリア
             cur.execute("DELETE FROM user_memberships WHERE discord_id = %s", (discord_id,))
 
-            # 2. paid_invitations をクリア
-            cur.execute("DELETE FROM paid_invitations WHERE discord_id = %s", (discord_id,))
+            # 2. 支払いを取り消し済みにする（サブアカウントなら、持ち主の支払いなので変えない）
+            cur.execute(
+                """
+                UPDATE payments SET voided_at = now(), voided_by = 'dev-cli', void_reason = 'dev-cli'
+                WHERE voided_at IS NULL AND person_id = (
+                    SELECT person_id FROM discord_accounts WHERE discord_id = %s AND account_type <> 'sub'
+                )
+                """,
+                (discord_id,)
+            )
 
             # 3. 新しいメンバーシップを追加
             if target_role != "none":
@@ -241,15 +252,23 @@ def switch_role(discord_id: str, target_role: str, is_paid: bool) -> None:
                     (discord_id, target_role)
                 )
 
-            # 4. paid_invitations を追加
+            # 4. 支払いを追加（人がいなければ作る）
             if is_paid:
                 cur.execute(
+                    "INSERT INTO discord_accounts (discord_id) VALUES (%s) ON CONFLICT (discord_id) DO NOTHING", (discord_id,)
+                )
+                cur.execute("SELECT person_id FROM discord_accounts WHERE discord_id = %s FOR UPDATE", (discord_id,))
+                person_id = cur.fetchone()[0]
+                if person_id is None:
+                    cur.execute("INSERT INTO people DEFAULT VALUES RETURNING id")
+                    person_id = cur.fetchone()[0]
+                    cur.execute("UPDATE discord_accounts SET person_id = %s WHERE discord_id = %s", (person_id, discord_id))
+                cur.execute(
                     """
-                    INSERT INTO paid_invitations (discord_id, note, assigned_by)
-                    VALUES (%s, 'dev-cli', 'dev-cli')
-                    ON CONFLICT (discord_id) DO UPDATE SET note = 'dev-cli', assigned_by = 'dev-cli', assigned_at = now()
+                    INSERT INTO payments (person_id, note, recorded_by) VALUES (%s, 'dev-cli', 'dev-cli')
+                    ON CONFLICT (person_id) WHERE voided_at IS NULL DO NOTHING
                     """,
-                    (discord_id,)
+                    (person_id,)
                 )
 
             conn.commit()
@@ -303,7 +322,7 @@ def main():
     parser.add_argument(
         "--paid",
         action="store_true",
-        help="paid_invitations にも追加する（pre_member 以外のロールでも明示的に付与可能）",
+        help="支払いも記録する（pre_member 以外のロールでも明示的に付与可能）",
     )
     parser.add_argument(
         "--show",

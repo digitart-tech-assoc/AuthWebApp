@@ -101,13 +101,13 @@ def _promote(require_eligibility=True, audit=AUDIT):
 def _eligible(db):
 	db.add_membership(USER, "pre_member", "S")
 	db.assign(PRE, USER)
-	db.paid_invitations.add(USER)
+	db.paid_ids.add(USER)
 	db.otp_records[USER] = (True, "aa234567@aoyama.ac.jp")
 
 
 def _state(db):
 	return (
-		set(db.assignments), dict(db.memberships), set(db.paid_invitations),
+		set(db.assignments), dict(db.memberships), set(db.paid_ids),
 		dict(db.student_profiles), list(db.audit_logs),
 	)
 

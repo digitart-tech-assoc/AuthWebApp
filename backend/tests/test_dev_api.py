@@ -18,7 +18,8 @@ from tests.fake_role_db import is_people_sql
 
 def _executed(mock_cur):
     """発行した SQL（people / discord_accounts を合わせるものを除く）"""
-    return [call for call in mock_cur.execute.call_args_list if not is_people_sql(call.args[0])]
+    calls = mock_cur.execute.call_args_list
+    return [call for call in calls if not is_people_sql(call.args[0]) and "person_id FROM discord_accounts" not in call.args[0]]
 
 
 class TestDevEnvVerification:
@@ -56,7 +57,7 @@ class TestGetCurrentState:
         mock_connect.return_value = mock_conn
         mock_conn.cursor.return_value.__enter__.return_value = mock_cur
 
-        # 1回目の fetchone() はロール ("member")、2回目は paid_invitations (True)
+        # 1回目の fetchone() はロール ("member")、2回目は支払い (True)
         mock_cur.fetchone.side_effect = [("member",), (1,)]
 
         role, is_paid = _get_current_state("123456789")
@@ -108,7 +109,7 @@ class TestSwitchRoleTx:
 
         mock_conn.commit.assert_called_once()
         mock_conn.close.assert_called_once()
-        assert len(_executed(mock_cur)) == 4  # delete x2, insert membership, insert paid
+        assert len(_executed(mock_cur)) == 3  # delete, insert membership, insert payment（支払いの取り消しと人の取得を除く）
 
     @patch("app.api.v1.dev._connect")
     def test_switch_role_tx_none_role(self, mock_connect):
@@ -121,7 +122,7 @@ class TestSwitchRoleTx:
 
         mock_conn.commit.assert_called_once()
         mock_conn.close.assert_called_once()
-        assert len(_executed(mock_cur)) == 2  # delete x2 only
+        assert len(_executed(mock_cur)) == 1  # delete only（支払いの取り消しを除く）
 
     @patch("app.api.v1.dev._connect")
     def test_switch_role_tx_rollback_on_error(self, mock_connect):

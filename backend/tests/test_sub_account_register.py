@@ -144,7 +144,7 @@ REJECTED = [
 	(lambda db: db.add_membership(SUB, "obog"), 409, "already_member"),
 	(lambda db: db.add_membership(SUB, "admin"), 409, "already_member"),
 	(lambda db: db.add_membership(SUB, "sub_user"), 409, "already_sub_account"),
-	(lambda db: db.paid_invitations.add(SUB), 409, "has_member_records"),
+	(lambda db: db.paid_ids.add(SUB), 409, "has_member_records"),
 	(lambda db: db.student_profiles.update({SUB: "profile-1"}), 409, "has_member_records"),
 	(_issuer_left, 403, "issuer_not_eligible"),
 	(lambda db: db.add_membership("902", "sub_user", owner=OWNER), 409, "limit_reached"),

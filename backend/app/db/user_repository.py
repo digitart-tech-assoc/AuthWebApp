@@ -7,7 +7,7 @@ from typing import Any
 
 from app.core.config import MEMBERSHIP_PRIORITY_SQL
 from app.db.connection import _connect
-from app.db.people_repository import sync_people
+from app.db.people_repository import has_active_payment, sync_people
 
 logger = logging.getLogger(__name__)
 
@@ -228,20 +228,10 @@ def update_user_role(user_id: str, role: str) -> None:
 
 
 def is_paid_invitation(discord_id: str) -> bool:
-	"""discord_id が入会費支払い済みリストに存在するか確認する。
-	期限が設定されている場合は現在より未来のもののみ有効。
-	"""
+	"""入会費を支払い済みか（取り消した支払いは数えない）"""
 	with _connect() as conn:
 		with conn.cursor() as cur:
-			cur.execute(
-				"""
-				SELECT 1 FROM paid_invitations
-				WHERE discord_id = %s
-				  AND (expires_at IS NULL OR expires_at > now())
-				""",
-				(discord_id,),
-			)
-			return cur.fetchone() is not None
+			return has_active_payment(cur, discord_id)
 
 def get_guild_member_info(discord_id: str) -> dict[str, Any] | None:
 	"""discord_id から current profile info を取得する。"""

@@ -32,7 +32,7 @@ async def login_or_register(principal: dict = Depends(get_current_principal)) ->
 	discord_id = principal.get("discord_id", sub)
 	app_role = principal.get("app_role", "none")
 
-	# paid_invitations を確認
+	# 入会費の支払いを確認
 	paid = False
 	if discord_id and app_role == "none":
 		paid = await asyncio.to_thread(is_paid_invitation, discord_id)

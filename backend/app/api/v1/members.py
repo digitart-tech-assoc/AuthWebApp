@@ -304,7 +304,7 @@ async def add_member(
 ) -> dict:
 	"""Pre-member を member_list に追加（admin のみ）。
 	
-	同時に paid_invitations にも登録する場合必要があれば。
+	支払いの記録がなければ、同時に記録する。
 	ロールの割当（member ロールの追加・pre-member ロールの削除）も同じトランザクションで変える（#251）。
 	"""
 	try:
@@ -336,7 +336,7 @@ def _payment_error(error: PaymentRecordError) -> HTTPException:
 
 
 def _actor_ids(principal: dict) -> set[str]:
-	"""paid_invitations.assigned_by に入りうる、操作する admin の ID"""
+	"""payments.recorded_by に入りうる、操作する admin の ID"""
 	return {str(value) for value in (principal.get("discord_id"), principal.get("sub")) if value}
 
 
@@ -346,7 +346,7 @@ async def register_paid_invitation_endpoint(
 	_principal: dict = Depends(require_admin),
 	audit: AuditContext = Depends(get_audit_context),
 ) -> dict:
-	"""入会費の支払いを paid_invitations に記録する（admin のみ）。すでに記録がある人は 409"""
+	"""入会費の支払いを記録する（admin のみ）。すでに記録がある人は 409"""
 	try:
 		assigned_by = _principal.get("discord_id") or _principal.get("sub") or "unknown"
 

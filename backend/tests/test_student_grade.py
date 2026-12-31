@@ -79,7 +79,7 @@ class _Cursor:
 			self._row = self._conn.existing and (*self._conn.existing, "見本学部")
 		elif q.startswith("SELECT 1 FROM user_memberships") and "'pre_member'" in q:
 			self._row = (1,)
-		elif "FROM paid_invitations" in q:
+		elif "FROM payments" in q:
 			self._row = (1,)
 		elif q.startswith("SELECT 1 FROM student_profiles p JOIN user_memberships m"):
 			assert "m.membership_type = 'member'" in q and "p.email_aoyama IS DISTINCT FROM %s" in q

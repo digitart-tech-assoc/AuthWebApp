@@ -193,7 +193,7 @@ interface StudentProfile {
 - `join_requests`: 仮入会の申請（照合にだけ使う。回答内容は画面に返さない）
 - `otp_records`: 在学生メール認証用 OTP コードと検証状態
 - `user_memberships`: 仮入会（pre_member）およびメンバーシップ管理
-- `paid_invitations`: 入会費支払い照合レコード
+- `payments`: 入会費の支払いの記録
 
 ## 備考
 

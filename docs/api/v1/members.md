@@ -50,7 +50,7 @@
 
 ## POST `/api/v1/members/paid_invitation/register`
 
-管理者が入会費の支払いを確認した際、対象の Discord ID に対して支払いを記録します。記録したことは、同じトランザクションで監査ログに残します（[db.md](../../db.md) の `role_audit_logs`。#349）。
+管理者が入会費の支払いを確認した際、対象の Discord ID の人（`people`）の支払いとして `payments` に記録します（#365。サブアカウントなら、持ち主の支払いになります）。記録したことは、同じトランザクションで監査ログに残します（[db.md](../../db.md) の `role_audit_logs`。#349）。
 
 * **認可レベル**: `Admin`
 * **リクエストヘッダー**: `Authorization: Bearer <SUPABASE_JWT_TOKEN>`
@@ -76,13 +76,13 @@
 ```
 
 ### エラー
-* `409 Conflict`（`detail.code = "already_recorded"`）: すでに記録がある。取り消せる人が入れ替わらないよう、上書きしない
+* `409 Conflict`（`detail.code = "already_recorded"`）: 取り消していない記録がすでにある。取り消せる人が入れ替わらないよう、上書きしない
 
 ---
 
 ## POST `/api/v1/members/paid_invitation/cancel`
 
-入会費の支払い記録を取り消します（#349）。記録の行を削除し、取り消した記録と理由を監査ログに残します。
+入会費の支払い記録を取り消します（#349）。記録の行は消さず、取り消した人・日時・理由を `payments` に残します（#365）。監査ログにも残します。
 
 * **認可レベル**: `Admin`（その支払いを記録した本人だけ）
 * **リクエストヘッダー**: `Authorization: Bearer <SUPABASE_JWT_TOKEN>`
@@ -145,7 +145,7 @@
 
 * `can_cancel`: 呼び出した admin が、今の記録を取り消せるか
 * `actor_name`: 操作した管理者の名前（`guild_members` の表示名、なければユーザー名）。取得できない場合は `null`
-* #349 より前の記録は含まない
+* `payments` から取得する（#365）。履歴を残し始める前（#349 より前）の記録も含む
 
 ---
 

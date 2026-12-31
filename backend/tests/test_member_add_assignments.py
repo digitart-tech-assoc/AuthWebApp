@@ -55,7 +55,7 @@ def test_member_add_with_multiple_member_roles(member_db, monkeypatch):
 def test_member_add_with_existing_assignment_records_nothing(member_db):
 	member_db.add_membership("1", "pre_member")
 	member_db.assign(MEMBER, "1")
-	member_db.paid_invitations.add("1")
+	member_db.paid_ids.add("1")
 
 	membership_repository.add_to_member_list("1", "111", None, AUDIT)
 

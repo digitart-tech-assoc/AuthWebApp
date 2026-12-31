@@ -163,8 +163,9 @@ async function getPaymentHistory(discordId: string): Promise<{ can_cancel: boole
 - `user_memberships` テーブル（`pre_member` の行と、今年度の `member` の行）
 - `join_requests` テーブル（結び付いた申請の氏名・メールアドレス・区分）
 - `student_profiles` テーブル（本入会を終えた人の氏名・学生番号）
-- `paid_invitations` テーブル（入会費清算・照合記録）
-- `role_audit_logs` テーブル（支払いの記録と取り消しの履歴）
+- `payments` テーブル（入会費の支払いの記録と取り消しの履歴）
+- `discord_accounts` テーブル（Discord ID から、支払いを持つ人を求める）
+- `role_audit_logs` テーブル（支払いの記録と取り消しの監査ログ）
 
 
 ## 備考
