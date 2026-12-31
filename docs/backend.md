@@ -107,7 +107,7 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
 
 ```bash
 docker run -d --rm --name migration-test -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:15-alpine
-MIGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres pytest tests/test_schema_from_alembic.py tests/test_people.py tests/test_purge_withdrawn.py tests/test_person_links.py tests/test_request_columns.py
+MIGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres pytest tests/test_schema_from_alembic.py tests/test_people.py tests/test_purge_withdrawn.py tests/test_person_links.py tests/test_request_columns.py tests/test_memberships.py
 docker stop migration-test
 ```
 
@@ -126,9 +126,9 @@ docker stop migration-test
 
 ## 5. 保守用スクリプト
 
-### 人・アカウント・支払いの補正（`app.scripts.sync_people`、#364・#365・#366）
+### 人・アカウント・支払いの補正（`app.scripts.sync_people`、#364・#365・#366・#368）
 
-`people` と `discord_accounts`（[db.md](db.md)）を今のテーブルに合わせ、`paid_invitations` の支払いのうち `payments` にないものを取り込み、プロフィール・申請・アンケートの `person_id` と、申請の列（`student_id` など）を埋めます。マイグレーション（`0020_people`・`0021_payments`・`0022_person_links`・`0023_request_columns`）の適用からデプロイまでの間は、古いコードが新しいテーブルに書かないため、その間の変更をデプロイの後に反映します。
+`people` と `discord_accounts`（[db.md](db.md)）を今のテーブルに合わせ、`paid_invitations` の支払いのうち `payments` にないものを取り込み、プロフィール・申請・アンケートの `person_id` と、申請の列（`student_id` など）を埋め、会員種別の履歴（`memberships`）を今の会員種別に合わせます。マイグレーション（`0020_people`・`0021_payments`・`0022_person_links`・`0023_request_columns`・`0024_memberships`）の適用からデプロイまでの間は、古いコードが新しいテーブルに書かないため、その間の変更をデプロイの後に反映します。
 
 ```bash
 python -m app.scripts.sync_people           # 件数の確認だけ（dry-run。何も書き込まない）
@@ -144,6 +144,19 @@ python -m app.scripts.sync_people --apply   # 反映する
 - 出力は件数だけです。何度実行しても、人・アカウント・支払いは重複しません。新しいコードで取り消した支払いも、復活しません。
 - 適用からデプロイまでの間に退会・失効した人の `people.withdrawn_at` は、補正できません（今のテーブルに、失った会員種別が残らないため）。
 - `payments` に切り替えた後は `paid_invitations` に書きません。切り替える前のバージョンに戻すと、その後の記録と取り消しは反映されていないように見えます。マイグレーションを取り消す（downgrade）と、その分の記録は失われます。
+
+### 新旧の権限の比較（`app.scripts.compare_app_roles`、#368）
+今の権限（`user_memberships`）と、新しい権限（`memberships` から求めるビュー `account_app_roles`）を、全アカウントで比べます。何も書き込みません。
+
+```bash
+python -m app.scripts.compare_app_roles
+```
+
+- `differences` は、差がある人の Discord ID を「今の権限 -> 新しい権限」ごとに並べたものです。空なら終了コード 0、差があれば 1 で終わります。
+- `expected_expired_pre_members` は、新しい規則の期限が過ぎていて、今の処理ではまだ外れていない仮会員です。期限の規則が違うために出る意図した差で、終了コードには含めません（#426 で今の処理も同じ規則にします）。
+- 差があれば、先に `python -m app.scripts.sync_people` で食い違いの件数を確認します。
+
+**権限の判定を切り替える（#369）条件:** 3 月の年度末の一括反映の後も含めて、週 1 回の確認で 4 週続けて `differences` が空であること。
 
 ### 退会した人の情報の削除（`app.scripts.purge_withdrawn`、#428）
 

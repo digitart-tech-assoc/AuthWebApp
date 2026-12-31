@@ -153,7 +153,7 @@
 
 管理者がユーザーを正式メンバー（本会員）として承認し、本会員ロールを付与します。
 
-同じトランザクションで、`user_memberships` の `pre_member` の行を消して `member` の行を作り、ロールの割当（`role_member_assignments`）も合わせます（#251）。`MEMBER_ROLE_IDS` のロールの割当を追加し、`PRE_MEMBER_ROLE_ID` のロールの割当を外します。実際に変えた割当は監査ログ（`operation = 'member_add'`、`target_type = 'member_roles'`）に記録します。Discord のロールは、次の push で反映します。すでに `member` の行がある場合は何も変更しません。sub_user の行または sub垢 ロールの割当がある人は、member と sub垢 の両方を持つことになるため `400 Bad Request`（`"Failed to add member"`）を返し、何も変更しません。この確認より前に、会員種別を変える全経路で共通のアドバイザリーロックを取り、管理画面の保存などと直列化します（[db.md](../../db.md) の `user_memberships`。#264）。
+同じトランザクションで、`user_memberships` の `pre_member` の行を消して `member` の行を作り、ロールの割当（`role_member_assignments`）も合わせます（#251）。`MEMBER_ROLE_IDS` のロールの割当を追加し、`PRE_MEMBER_ROLE_ID` のロールの割当を外します。実際に変えた割当は監査ログ（`operation = 'member_add'`、`target_type = 'member_roles'`）に記録します。Discord のロールは、次の push で反映します。すでに `member` の行がある場合は何も変更しません。sub_user / obog の行または sub垢 ロールの割当がある人は、2 つの種別を持つことになるため `400 Bad Request`（`"Failed to add member"`）を返し、何も変更しません。この確認より前に、会員種別を変える全経路で共通のアドバイザリーロックを取り、管理画面の保存などと直列化します（[db.md](../../db.md) の `user_memberships`。#264）。
 
 * **認可レベル**: `Admin`
 * **リクエストヘッダー**: `Authorization: Bearer <SUPABASE_JWT_TOKEN>`
@@ -229,14 +229,14 @@ Discord Bot が新規参加者を検知した際に呼び出す内部登録エ�
 }
 ```
 
-`membership_type` は処理後の会員種別です。`pre_member` のほか、登録しなかった人では `member`（`member` の行があり、`sub_user` の行がない）または `sub_user`（`sub_user` の行がある、または `member` の行がなく sub垢 ロールの割当がある）になります。両方の行がある人（既存データ）は、Bot のロール同期と同じく `sub_user` を優先します。
+`membership_type` は処理後の会員種別です。`pre_member` のほか、登録しなかった人では `member` / `sub_user` / `obog` のどれかになります。行がなく sub垢 ロールの割当だけがある人は `sub_user` です。2 つ以上の行がある人（既存データ）は、`sub_user`、`member`、`obog` の順に優先します。
 
 登録しなかった場合の `result` は `created` が `false` になり、`message` に理由が入ります。
 
 | `message` | 理由 |
 |---|---|
 | `"Already in pre_member"` | すでに `pre_member` の行がある（割当がなければ追加し、`role_assignment_created` が `true` になる） |
-| `"Already member or sub_user"` | `member` / `sub_user` の行、または sub垢 ロールの割当がある（`assigned_at` / `assigned_by` は `null`） |
+| `"Already member, sub_user or obog"` | `member` / `sub_user` / `obog` の行、または sub垢 ロールの割当がある（`assigned_at` / `assigned_by` は `null`） |
 
 ### エラーレスポンス
 * `400 Bad Request`: 登録に失敗した場合（`"Failed to register pre-member"`。やり直してもデッドロックした場合を含む）。何も変更しません。
