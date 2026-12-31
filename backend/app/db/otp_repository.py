@@ -10,6 +10,7 @@ from uuid import uuid4
 from app.core.config import JOIN_LINK_TOKEN_EXPIRY_MINUTES, OTP_EXPIRY_MINUTES, OTP_LOCK_TIMEOUT_MS, OTP_MAX_ATTEMPTS
 from app.core.exceptions import OTPTooManyAttemptsError, OTPVerificationBusyError
 from app.db.connection import _connect, _log_db_access, limit_lock_wait
+from app.db.people_repository import sync_people
 from app.services.join_metadata import PENDING_APPLICATION_KEY, merge_join_metadata
 from app.utils.otp import verify_otp_code
 
@@ -288,6 +289,8 @@ def link_discord_account(link_token_hash: str, discord_id: str) -> bool:
 				(discord_id, link_token_hash),
 			)
 			linked = cur.rowcount > 0
+			if linked:
+				sync_people(cur, [discord_id])
 		conn.commit()
 	return linked
 

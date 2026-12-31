@@ -21,6 +21,7 @@ from app.db.membership_assignment_repository import (
 	membership_audit_logs,
 )
 from app.db.payment_repository import payment_recorded_log
+from app.db.people_repository import mark_account_joined, sync_people
 
 logger = logging.getLogger(__name__)
 
@@ -234,6 +235,7 @@ def _sync_membership_type(cur: Any, m_type: str, desired_ids: set[str]) -> tuple
 			""",
 			(discord_id, m_type),
 		)
+	sync_people(cur, added_ids | removed_ids)
 	logger.info(
 		"user_memberships synced: membership_type='%s' added=%d removed=%d",
 		m_type, len(added_ids), len(removed_ids),
@@ -268,6 +270,7 @@ def set_admin_membership(discord_id: str, is_admin_in_discord: bool, audit: Audi
 			if changed:
 				added, removed = ([MembershipType.ADMIN], []) if is_admin_in_discord else ([], [MembershipType.ADMIN])
 				insert_audit_logs(cur, audit, membership_audit_logs(discord_id, added, removed))
+				sync_people(cur, [discord_id])
 		conn.commit()
 	return changed
 
@@ -420,6 +423,7 @@ def add_to_user_membership(discord_id: str, membership_type: str) -> None:
 				""",
 				(discord_id, membership_type)
 			)
+			sync_people(cur, [discord_id])
 			conn.commit()
 
 
@@ -431,6 +435,7 @@ def remove_from_user_membership(discord_id: str, membership_type: str) -> None:
 				"DELETE FROM user_memberships WHERE discord_id = %s AND membership_type = %s",
 				(discord_id, membership_type)
 			)
+			sync_people(cur, [discord_id], lost_ids=[discord_id])
 			conn.commit()
 
 
@@ -483,6 +488,8 @@ def register_pre_member(discord_id: str, source: str | None = None, audit: Audit
 	member の行だけがあれば member、それ以外（sub_user の行がある、または sub垢 の割当だけ）は sub_user とする。
 	両方の行がある人（既存データ）は、Bot の同期・membership_backfill と同じく sub_user を優先する。
 
+	会員が再参加した場合も含め、discord_accounts を参加中にする（#364）。
+
 	トランザクションの最初に lock_memberships を取り、確認から書き込みまでを、種別を変えるほかの経路と直列化する。
 	デッドロックで失敗した場合は、1 回だけ呼び直す（retry_on_deadlock。#264）。
 	
@@ -507,6 +514,8 @@ def register_pre_member(discord_id: str, source: str | None = None, audit: Audit
 					(discord_id,),
 				)
 				held_types = {row[0] for row in cur.fetchall()}
+				sync_people(cur, [discord_id])
+				mark_account_joined(cur, discord_id)
 				is_member = MembershipType.MEMBER in held_types and MembershipType.SUB_USER not in held_types
 				return {
 					"discord_id": discord_id,
@@ -571,6 +580,8 @@ def register_pre_member(discord_id: str, source: str | None = None, audit: Audit
 			else:
 				# Keep the registration itself working, but make the missing configuration visible in logs.
 				logger.warning("PRE_MEMBER_ROLE_ID is not configured; skipping role_member_assignments insert")
+			sync_people(cur, [discord_id])
+			mark_account_joined(cur, discord_id)
 			conn.commit()
 
 			return {
@@ -636,6 +647,8 @@ def cleanup_expired_prospective_members() -> dict[str, int]:
 					pass
 				removed += 1
 
+			expired_ids = [discord_id for discord_id, _ in to_remove]
+			sync_people(cur, expired_ids, lost_ids=expired_ids)
 		conn.commit()
 
 	return {"removed": removed}
@@ -837,6 +850,7 @@ def add_to_member_list(
 				if cur.rowcount > 0:
 					removed_role_ids.append(role_id)
 			insert_audit_logs(cur, audit, member_roles_audit_logs(discord_id, added_role_ids, removed_role_ids))
+			sync_people(cur, [discord_id])
 
 			conn.commit()
 			

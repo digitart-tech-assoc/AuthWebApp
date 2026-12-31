@@ -312,6 +312,46 @@ CREATE TABLE guild_members (
 );
 ```
 
+### `people`・`discord_accounts`
+会員を「人」の単位で持つためのテーブル（#364）。1 人が複数の Discord アカウント（本アカウント・サブアカウント）を持てます。
+
+**移行の途中のため、読み取りにはまだ使いません。** `user_memberships` などの今のテーブルを正とし、Backend は今のテーブルを変えるのと同じトランザクションで、この 2 つも合わせます（`backend/app/db/people_repository.py`）。
+
+```sql
+CREATE TABLE people (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  withdrawn_at TIMESTAMPTZ -- 退会、または仮会員の失効の日時。再入会したら NULL に戻す
+);
+
+CREATE TABLE discord_accounts (
+  discord_id TEXT PRIMARY KEY,
+  person_id UUID REFERENCES people(id) ON DELETE RESTRICT,
+  account_type TEXT NOT NULL DEFAULT 'main' CHECK (account_type IN ('main', 'sub', 'former')),
+  is_admin BOOLEAN NOT NULL DEFAULT FALSE,
+  username TEXT,
+  display_name TEXT,
+  avatar TEXT,
+  joined_at TIMESTAMPTZ, -- サーバーに参加した日時。参加したことがなければ NULL
+  left_at TIMESTAMPTZ,   -- サーバーを退出した日時。戻ってきたら NULL に戻す
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT discord_accounts_sub_person_check CHECK (account_type <> 'sub' OR person_id IS NOT NULL),
+  CONSTRAINT discord_accounts_left_check CHECK (left_at IS NULL OR joined_at IS NOT NULL)
+);
+CREATE INDEX idx_discord_accounts_person_id ON discord_accounts (person_id);
+-- サーバーに参加中の本アカウントは、1 人 1 つまで
+CREATE UNIQUE INDEX uq_discord_accounts_active_main ON discord_accounts (person_id)
+  WHERE account_type = 'main' AND joined_at IS NOT NULL AND left_at IS NULL;
+```
+
+- **人を作るとき:** 会員種別（`member` / `obog` / `pre_member`）・学生情報・支払い・申請のどれかがある Discord ID に、1 人ずつ作ります。ログインしただけの人・Bot・`admin` だけの人は、`person_id` が `NULL` です。
+- **サブアカウント:** `user_memberships.owner_discord_id` の人に結び付け、`account_type` を `sub` にします。参加したときに作られた人は、アカウントがなくなるため消します。サブアカウントでなくなると `main` に戻し、`person_id` を `NULL` にします。持ち主の分からない既存の `sub_user` は、`main` のまま `person_id` を `NULL` にします。
+- **`former`:** アカウントの統合（#429）で使う、前に使っていたアカウントです。今は、この値を入れる処理はありません。
+- **退会と退出の違い:** 会員種別を失うと `people.withdrawn_at` に、サーバーを抜けると `discord_accounts.left_at` に日時が入ります。サーバーを抜けただけでは退会にしません。
+- **`joined_at` と `left_at` の更新:** 参加はすぐに、退出は次の「Discord から同期」で反映します。移行のときは仮の日時が入り、最初の同期で、参加中の人の `joined_at` が Discord の参加日時に変わります。
+
+今のテーブルとの食い違いは、`python -m app.scripts.sync_people` で確認・補正できます（[backend.md](backend.md) の「保守用スクリプト」）。
+
 ---
 
 ## 3. 入会申請・学生認証（OTP）・アンケート
@@ -514,7 +554,7 @@ CREATE TABLE year_end_responses (
 ## 4. 運用・セキュリティルール
 
 1. **個人情報（PII）の保護**:
-   - `student_profiles`（氏名、電話番号、学生番号、メールアドレス）、`join_requests`（氏名、メールアドレス）、`guild_members`（ユーザー名、表示名）、`member_survey_responses`（学生番号）などは個人情報（PII）です。ログ出力やエラーレスポンスに生値を含めないこと。
+   - `student_profiles`（氏名、電話番号、学生番号、メールアドレス）、`join_requests`（氏名、メールアドレス）、`guild_members`・`discord_accounts`（ユーザー名、表示名）、`member_survey_responses`（学生番号）などは個人情報（PII）です。ログ出力やエラーレスポンスに生値を含めないこと。
    - `discord_id` は個人情報として扱いません。個人情報の範囲とログ・エラーの出力規約の詳細は [logging-and-errors.md](./logging-and-errors.md) を参照してください。
 2. **権限判定の原則**:
    - アプリケーション側の権限判定は、`user_memberships` から求めた `app_role` で行います（優先順位: admin > member > sub_user > obog > pre_member。`backend/app/db/user_repository.py`）。`v_users_with_app_role` ビューは使いません。JWT の `app_role` クレームは使いません（#269）。

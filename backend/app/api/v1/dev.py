@@ -19,6 +19,7 @@ from app.core.auth import get_current_principal
 from app.core.config import MEMBERSHIP_PRIORITY_SQL
 from app.core.constants import DEV_ENVS
 from app.db.connection import _connect
+from app.db.people_repository import sync_people
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +100,9 @@ def _switch_role_tx(discord_id: str, target_role: str, is_paid: bool) -> None:
 					""",
 					(discord_id,),
 				)
+
+			# 4. people / discord_accounts を合わせる（持ち主のない sub_user は、本アカウントのまま扱う）
+			sync_people(cur, [discord_id], lost_ids=[discord_id])
 
 		conn.commit()
 	except Exception:

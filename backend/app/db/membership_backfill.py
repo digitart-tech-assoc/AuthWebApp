@@ -29,6 +29,7 @@ from app.db.audit_repository import AuditContext, insert_audit_logs
 from app.db.guild_repository import member_roles_audit_logs
 from app.db.connection import limit_lock_wait
 from app.db.membership_assignment_repository import EXCLUSIVE_TYPE_PAIRS, SAVE_MANAGED_TYPES, membership_audit_logs
+from app.db.people_repository import sync_people
 
 MEMBER = MembershipType.MEMBER
 SUB_USER = MembershipType.SUB_USER
@@ -209,5 +210,6 @@ def run_backfill(conn: Any, *, apply: bool, audit: AuditContext | None = None) -
 		for discord_id in sorted(removed_types):
 			logs.extend(membership_audit_logs(discord_id, [], removed_types[discord_id]))
 		insert_audit_logs(cur, audit, logs)
+		sync_people(cur, removed_types, lost_ids=removed_types)
 	conn.commit()
 	return plan

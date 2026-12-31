@@ -22,6 +22,7 @@ from app.db.audit_repository import (
 )
 from app.db.connection import _connect, _log_db_access, retry_on_deadlock
 from app.db.membership_assignment_repository import lock_memberships
+from app.db.people_repository import sync_people
 
 # 本入会が済んだ人の種別。卒業して OB/OG になった人も、入会費を使って入会しているため含める
 _JOINED_TYPES = [MembershipType.MEMBER, MembershipType.OBOG]
@@ -79,6 +80,7 @@ def register_paid_invitation(
 			if row is None:
 				raise PaymentRecordError("already_recorded")
 			insert_audit_logs(cur, audit, [payment_recorded_log(discord_id, note)])
+			sync_people(cur, [discord_id])
 			conn.commit()
 
 	return {

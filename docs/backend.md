@@ -99,11 +99,28 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
 
 ```bash
 docker run -d --rm --name migration-test -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:15-alpine
-MIGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres pytest tests/test_schema_from_alembic.py
+MIGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres pytest tests/test_schema_from_alembic.py tests/test_people.py
 docker stop migration-test
 ```
 
 ## 5. 保守用スクリプト
+
+### 人とアカウントの補正（`app.scripts.sync_people`、#364）
+
+`people` と `discord_accounts`（[db.md](db.md)）を、今のテーブルに合わせます。マイグレーション `0020_people` の適用からデプロイまでの間は、古いコードが新しいテーブルに書かないため、その間の変更をデプロイの後に反映します。
+
+```bash
+python -m app.scripts.sync_people           # 件数の確認だけ（dry-run。何も書き込まない）
+python -m app.scripts.sync_people --apply   # 反映する
+```
+
+1. `0020_people` を適用し、デプロイする。
+2. `--apply` で反映する。
+3. 管理画面の「Discord から同期」を実行し、参加日時を Discord の値に直す。
+4. 引数なしで実行し、件数がすべて 0 になることを確認する。
+
+- 出力は件数だけです。何度実行しても、人やアカウントは重複しません。
+- 適用からデプロイまでの間に退会・失効した人の `people.withdrawn_at` は、補正できません（今のテーブルに、失った会員種別が残らないため）。
 
 ### 学年の一括設定（`app.scripts.set_student_grades`、#350）
 

@@ -7,6 +7,7 @@ from typing import Any
 
 from app.core.config import MEMBERSHIP_PRIORITY_SQL
 from app.db.connection import _connect
+from app.db.people_repository import sync_people
 
 logger = logging.getLogger(__name__)
 
@@ -130,6 +131,7 @@ def _upsert_user_record(user_id: str, discord_id: str | None) -> dict[str, Any]:
 							""",
 							(discord_id, row[0]),
 						)
+						sync_people(cur, [discord_id])
 						conn.commit()
 						effective_discord_id = discord_id
 				else:
@@ -171,6 +173,8 @@ def _upsert_user_record(user_id: str, discord_id: str | None) -> dict[str, Any]:
 				(user_id, discord_id),
 			)
 			row = cur.fetchone()
+			if discord_id:
+				sync_people(cur, [discord_id])
 			conn.commit()
 			return {
 				"id": row[0],

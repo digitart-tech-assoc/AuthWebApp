@@ -1,0 +1,281 @@
+"""役割: 人（people）と Discord アカウント（discord_accounts）を、今のテーブルの内容に合わせる（#364）
+
+会員の情報を「人」の単位に移す途中のため、user_memberships などの今のテーブルを正とする。
+今のテーブルを変える処理は、同じトランザクションの最後に sync_people を呼び、変わった人の行を合わせる。
+読み取りには、まだ使わない。
+
+行は、変えた内容ではなく今のテーブルの状態から決める。同じ人に何度呼んでも、結果は変わらない。
+例外は people.withdrawn_at で、「会員種別を失ったこと」は状態だけでは分からないため、呼び出し元が lost_ids で伝える。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Any
+
+# 参加した日時。Discord の値があれば使う。なければ、参加中なら今の値を残し、戻ってきた人は現在の日時にする
+_JOINED_AT = "COALESCE({value}, CASE WHEN a.left_at IS NULL THEN a.joined_at END, now())"
+
+# 人と結び付ける会員種別（admin だけの人と、サブアカウントは含めない）
+_PERSON_TYPES = "('member', 'obog', 'pre_member')"
+
+
+@dataclass(frozen=True)
+class PeopleSyncResult:
+	"""変えた行の数。"""
+
+	accounts_added: int
+	accounts_updated: int
+	subs_released: int
+	people_added: int
+	subs_linked: int
+	people_removed: int
+	people_restored: int
+
+
+def _ensure_and_lock_accounts(cur: Any, discord_ids: list[str]) -> int:
+	"""アカウントの行を用意してロックし、追加した行数を返す。
+
+	並行する処理が、同じアカウントに人を 2 つ作らないようにする。デッドロックを避けるため、ID の順に処理する。
+	"""
+	cur.execute(
+		"""
+		INSERT INTO discord_accounts (discord_id)
+		SELECT id FROM unnest(%s::text[]) AS t(id) ORDER BY id
+		ON CONFLICT (discord_id) DO NOTHING
+		""",
+		(discord_ids,),
+	)
+	added = cur.rowcount
+	cur.execute(
+		"SELECT 1 FROM discord_accounts WHERE discord_id = ANY(%s) ORDER BY discord_id FOR UPDATE", (discord_ids,),
+	)
+	return added
+
+
+def sync_people(cur: Any, discord_ids: Iterable[str], lost_ids: Iterable[str] = ()) -> PeopleSyncResult | None:
+	"""呼び出し元のトランザクションで、discord_ids の人とアカウントの行を、今のテーブルに合わせる。
+
+	- 会員種別・プロフィール・支払い・申請のどれかがあり、人のいないアカウントに、人を作る
+	- 持ち主のいるサブアカウントを、持ち主の人に付け替える。アカウントがなくなった人は消す
+	- サブアカウントでなくなったら、持ち主の人から外す
+	- former のアカウントの種別と人は変えない
+	lost_ids は、会員種別を失った人。ほかに会員種別がなければ、people.withdrawn_at を入れる。
+	会員種別を変える処理では、今のテーブルを変えた後に呼ぶこと。
+	"""
+	ids = sorted(set(discord_ids))
+	if not ids:
+		return None
+	cur.execute(
+		"SELECT owner_discord_id FROM user_memberships WHERE discord_id = ANY(%s) AND owner_discord_id IS NOT NULL",
+		(ids,),
+	)
+	ids = sorted({*ids, *(row[0] for row in cur.fetchall())})
+	accounts_added = _ensure_and_lock_accounts(cur, ids)
+
+	# 管理者・名前。guild_members にいる人は、サーバーに参加中とする
+	cur.execute(
+		f"""
+		UPDATE discord_accounts a SET
+			is_admin = s.is_admin,
+			username = COALESCE(s.username, a.username),
+			display_name = CASE WHEN s.in_guild THEN s.display_name ELSE a.display_name END,
+			avatar = CASE WHEN s.in_guild THEN s.avatar ELSE a.avatar END,
+			joined_at = CASE WHEN s.in_guild THEN {_JOINED_AT.format(value="NULL")} ELSE a.joined_at END,
+			left_at = CASE WHEN s.in_guild THEN NULL ELSE a.left_at END,
+			updated_at = now()
+		FROM (
+			SELECT t.id, g.username, g.display_name, g.avatar, g.user_id IS NOT NULL AS in_guild,
+				EXISTS (
+					SELECT 1 FROM user_memberships m WHERE m.discord_id = t.id AND m.membership_type = 'admin'
+				) AS is_admin
+			FROM unnest(%s::text[]) AS t(id)
+			LEFT JOIN guild_members g ON g.user_id = t.id
+		) AS s
+		WHERE a.discord_id = s.id AND (
+			a.is_admin <> s.is_admin
+			OR (s.in_guild AND (
+				(a.username, a.display_name, a.avatar) IS DISTINCT FROM (s.username, s.display_name, s.avatar)
+				OR a.joined_at IS NULL OR a.left_at IS NOT NULL
+			))
+		)
+		""",
+		(ids,),
+	)
+	accounts_updated = cur.rowcount
+
+	cur.execute(
+		"""
+		UPDATE discord_accounts a SET account_type = 'main', person_id = NULL, updated_at = now()
+		WHERE a.discord_id = ANY(%s) AND a.account_type = 'sub' AND NOT EXISTS (
+			SELECT 1 FROM user_memberships m WHERE m.discord_id = a.discord_id AND m.owner_discord_id IS NOT NULL
+		)
+		""",
+		(ids,),
+	)
+	subs_released = cur.rowcount
+
+	cur.execute(
+		"""
+		WITH targets AS MATERIALIZED (
+			SELECT a.discord_id, gen_random_uuid() AS person_id
+			FROM discord_accounts a
+			WHERE a.discord_id = ANY(%s) AND a.person_id IS NULL AND NOT EXISTS (
+				SELECT 1 FROM user_memberships m WHERE m.discord_id = a.discord_id AND m.membership_type = 'sub_user'
+			) AND (
+				EXISTS (SELECT 1 FROM user_memberships m WHERE m.discord_id = a.discord_id AND m.membership_type <> 'admin')
+				OR EXISTS (SELECT 1 FROM user_memberships m WHERE m.owner_discord_id = a.discord_id)
+				OR EXISTS (SELECT 1 FROM student_profiles p WHERE p.discord_id = a.discord_id)
+				OR EXISTS (SELECT 1 FROM paid_invitations p WHERE p.discord_id = a.discord_id)
+				OR EXISTS (SELECT 1 FROM join_requests j WHERE j.discord_id = a.discord_id)
+			)
+		), inserted AS (
+			INSERT INTO people (id) SELECT person_id FROM targets
+		)
+		UPDATE discord_accounts a SET person_id = t.person_id, updated_at = now()
+		FROM targets t WHERE a.discord_id = t.discord_id
+		""",
+		(ids,),
+	)
+	people_added = cur.rowcount
+
+	# サブアカウントに付け替える前の人（参加したときに作られた人）を控え、アカウントがなくなったら消す
+	cur.execute(
+		"""
+		SELECT a.person_id FROM discord_accounts a
+		JOIN user_memberships m ON m.discord_id = a.discord_id AND m.owner_discord_id IS NOT NULL
+		WHERE a.discord_id = ANY(%s) AND a.person_id IS NOT NULL AND a.account_type <> 'former'
+		""",
+		(ids,),
+	)
+	previous_people = [row[0] for row in cur.fetchall()]
+	cur.execute(
+		"""
+		UPDATE discord_accounts a SET account_type = 'sub', person_id = o.person_id, updated_at = now()
+		FROM user_memberships m
+		JOIN discord_accounts o ON o.discord_id = m.owner_discord_id
+		WHERE a.discord_id = ANY(%s) AND m.discord_id = a.discord_id
+			AND a.account_type <> 'former' AND o.person_id IS NOT NULL
+			AND (a.account_type <> 'sub' OR a.person_id IS DISTINCT FROM o.person_id)
+		""",
+		(ids,),
+	)
+	subs_linked = cur.rowcount
+	people_removed = 0
+	if previous_people:
+		cur.execute(
+			"""
+			DELETE FROM people p
+			WHERE p.id = ANY(%s) AND NOT EXISTS (SELECT 1 FROM discord_accounts a WHERE a.person_id = p.id)
+			""",
+			(previous_people,),
+		)
+		people_removed = cur.rowcount
+
+	cur.execute(
+		f"""
+		UPDATE people p SET withdrawn_at = NULL
+		WHERE p.withdrawn_at IS NOT NULL
+			AND p.id IN (SELECT person_id FROM discord_accounts WHERE discord_id = ANY(%s))
+			AND EXISTS (
+				SELECT 1 FROM discord_accounts a JOIN user_memberships m ON m.discord_id = a.discord_id
+				WHERE a.person_id = p.id AND m.membership_type IN {_PERSON_TYPES}
+			)
+		""",
+		(ids,),
+	)
+	people_restored = cur.rowcount
+	lost = sorted(set(lost_ids))
+	if lost:
+		cur.execute(
+			f"""
+			UPDATE people p SET withdrawn_at = now()
+			WHERE p.withdrawn_at IS NULL
+				AND p.id IN (SELECT person_id FROM discord_accounts WHERE discord_id = ANY(%s) AND account_type <> 'sub')
+				AND NOT EXISTS (
+					SELECT 1 FROM discord_accounts a JOIN user_memberships m ON m.discord_id = a.discord_id
+					WHERE a.person_id = p.id AND m.membership_type IN {_PERSON_TYPES}
+				)
+			""",
+			(lost,),
+		)
+	return PeopleSyncResult(
+		accounts_added, accounts_updated, subs_released, people_added, subs_linked, people_removed, people_restored,
+	)
+
+
+def mark_account_joined(cur: Any, discord_id: str) -> None:
+	"""サーバーに参加したアカウントを、参加中にする（呼び出し元のトランザクション）。
+
+	guild_members は次の「Discord から同期」まで変わらないため、参加の通知を受けたときに呼ぶ。
+	sync_people も呼ぶときは、その後に呼ぶ（持ち主の行も含めて ID の順にロックし、デッドロックを避けるため）。
+	"""
+	_ensure_and_lock_accounts(cur, [discord_id])
+	cur.execute(
+		f"""
+		UPDATE discord_accounts a SET joined_at = {_JOINED_AT.format(value="NULL")}, left_at = NULL, updated_at = now()
+		WHERE a.discord_id = %s AND (a.joined_at IS NULL OR a.left_at IS NOT NULL)
+		""",
+		(discord_id,),
+	)
+
+
+def save_guild_accounts(cur: Any, members: list[dict[str, Any]]) -> None:
+	"""サーバーにいる全員のアカウントを保存し、いなくなった人に left_at を入れる（呼び出し元のトランザクション）。
+
+	members には必ず全メンバーを、user_id の重複なしで渡すこと。joined_at は Discord の参加日時（ISO 8601）。
+	"""
+	ids = [m["user_id"] for m in members]
+	cur.execute(
+		"""
+		SELECT discord_id FROM discord_accounts
+		WHERE discord_id <> ALL(%s) AND joined_at IS NOT NULL AND left_at IS NULL
+		""",
+		(ids,),
+	)
+	left_ids = [row[0] for row in cur.fetchall()]
+	# いなくなった人の行も一緒に、ID の順にロックする（後から別にロックすると、sync_people とデッドロックしうる）
+	_ensure_and_lock_accounts(cur, sorted([*ids, *left_ids]))
+	cur.execute(
+		f"""
+		UPDATE discord_accounts a SET
+			username = v.username, display_name = v.display_name, avatar = v.avatar,
+			joined_at = {_JOINED_AT.format(value="v.joined_at")}, left_at = NULL, updated_at = now()
+		FROM unnest(%s::text[], %s::text[], %s::text[], %s::text[], %s::timestamptz[])
+			AS v(discord_id, username, display_name, avatar, joined_at)
+		WHERE a.discord_id = v.discord_id AND (
+			(a.username, a.display_name, a.avatar) IS DISTINCT FROM (v.username, v.display_name, v.avatar)
+			OR a.left_at IS NOT NULL OR a.joined_at IS NULL OR a.joined_at <> v.joined_at
+		)
+		""",
+		(
+			ids, [m["username"] for m in members], [m.get("display_name") for m in members],
+			[m.get("avatar") for m in members], [m.get("joined_at") for m in members],
+		),
+	)
+	cur.execute(
+		"""
+		UPDATE discord_accounts SET left_at = now(), updated_at = now()
+		WHERE discord_id = ANY(%s) AND joined_at IS NOT NULL AND left_at IS NULL
+		""",
+		(left_ids,),
+	)
+
+
+def fetch_all_discord_ids(cur: Any) -> list[str]:
+	"""今のテーブルと discord_accounts に出てくる、すべての Discord ID を返す。"""
+	cur.execute(
+		"""
+		SELECT discord_id FROM discord_accounts
+		UNION SELECT user_id FROM guild_members
+		UNION SELECT discord_id FROM user_memberships
+		UNION SELECT owner_discord_id FROM user_memberships WHERE owner_discord_id IS NOT NULL
+		UNION SELECT discord_id FROM student_profiles
+		UNION SELECT discord_id FROM paid_invitations
+		UNION SELECT discord_id FROM users WHERE discord_id IS NOT NULL
+		UNION SELECT discord_id FROM join_requests WHERE discord_id IS NOT NULL
+		UNION SELECT user_id FROM role_member_assignments
+		"""
+	)
+	return [row[0] for row in cur.fetchall()]

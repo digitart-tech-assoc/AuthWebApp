@@ -25,6 +25,9 @@ Usage:
     python dev_switch_role.py pre_member --paid           # --paid フラグ併用も可能
 
 .env から DATABASE_URL を自動で読み込みます。
+
+注意: このスクリプトは people / discord_accounts を更新しません（#364）。使った後に、Backend のコンテナ内で
+python -m app.scripts.sync_people --apply を実行して合わせてください（docs/backend.md の「保守用スクリプト」）。
 """
 
 from __future__ import annotations

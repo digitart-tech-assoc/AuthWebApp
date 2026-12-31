@@ -17,6 +17,7 @@ from app.db.audit_repository import (
 )
 from app.core.exceptions import RoleAssignmentChangeConflictError
 from app.db.connection import _connect
+from app.db.people_repository import save_guild_accounts
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +46,7 @@ def save_guild_members(members: list[dict[str, Any]]) -> int:
 	members にいないユーザーはサーバーを退出したとみなし、行を削除する（#188）。
 	そのため、members には必ず全メンバーを渡すこと。
 	空の場合は取得の失敗とみなし、全行が消えないよう何もしない。
+	同じトランザクションで、discord_accounts の名前・参加日時・退出日時も合わせる（#364）。
 	"""
 	if not members:
 		return 0
@@ -70,6 +72,7 @@ def save_guild_members(members: list[dict[str, Any]]) -> int:
 			)
 			cur.execute("DELETE FROM guild_members WHERE user_id <> ALL(%s)", (list(rows),))
 			deleted = cur.rowcount
+			save_guild_accounts(cur, list({m["user_id"]: m for m in members}.values()))
 		conn.commit()
 	return deleted
 

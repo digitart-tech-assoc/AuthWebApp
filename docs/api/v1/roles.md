@@ -346,7 +346,7 @@ Discord にはサーバーあたりのロール数の上限があります（250
 
 Discord のギルドメンバーを取り込み、admin の会員種別を Discord から同期します。ほかの会員種別（member / sub_user / obog / pre_member）は書き込まず、Discord との差分を返します（#251）。
 
-同期時に Discord のギルドメンバーを全件取得し、同期対象のロールを持たないメンバー（Bot を含む）も含めた全員の名前・アイコンを `guild_members` に保存します。取得結果にいないユーザーはサーバーを退出したものとして、`guild_members` の行を同じトランザクションで削除します（#188）。`user_memberships` と `role_member_assignments` の行は、この削除では変わりません。
+同期時に Discord のギルドメンバーを全件取得し、同期対象のロールを持たないメンバー（Bot を含む）も含めた全員の名前・アイコンを `guild_members` に保存します。取得結果にいないユーザーはサーバーを退出したものとして、`guild_members` の行を同じトランザクションで削除します（#188）。`user_memberships` と `role_member_assignments` の行は、この削除では変わりません。同じトランザクションで、`discord_accounts` の名前・アイコン・参加日時も更新し、退出した人には `left_at` を入れます（行は消しません。#364）。
 
 `user_memberships` の `admin` の行は、差分で同期します。Discord で admin ロールを持たなくなったユーザーの行だけを削除し、新しくロールを持ったユーザーの行だけを追加します。既存の行の `assigned_by` / `assigned_at` は変更しません。普段の admin ロールの変更は、Bot が検知して自動で取り込みます（[`POST /api/v1/members/internal/admin/sync`](members.md#post-apiv1membersinternaladminsync)。#252）。Bot の停止中などに取りこぼした変更も、Bot の起動時と 1 時間ごとの照合で取り込みます（[`POST /api/v1/members/internal/admin/reconcile`](members.md#post-apiv1membersinternaladminreconcile)。#404）。すぐに反映したいときは、この同期を使います。
 
@@ -374,9 +374,9 @@ Bot が操作できないロール（Bot の最上位ロール以上の位置に
 
 `sub垢` と member の両方のロールを Discord で持つユーザーは、`member` の差分（`discord_only`）に含まれます。sync で書き込まなくなったため、#187 の「member から除外する」扱いはなくなりました。
 
-Discord から取得したギルドメンバーが 0 件の場合は、取得に失敗したものとみなして同期を中止し、`502` を返します（`guild_members` / `user_memberships` / `role_member_assignments` は変更しません）。
+Discord から取得したギルドメンバーが 0 件の場合は、取得に失敗したものとみなして同期を中止し、`502` を返します（`guild_members` / `discord_accounts` / `user_memberships` / `role_member_assignments` は変更しません）。
 
-次の場合は同期を中止し、`400` を返します（`guild_members` / `user_memberships` / `role_member_assignments` は変更しません）。
+次の場合は同期を中止し、`400` を返します（`guild_members` / `discord_accounts` / `user_memberships` / `role_member_assignments` は変更しません）。
 - 必須の種別のロール ID が設定されていない場合
 - 設定したロール ID が Discord のロール一覧に存在しない場合（ロールの削除や ID の設定誤りのまま同期して、その種別の行を消さないため）
 

@@ -19,6 +19,7 @@ from app.db.membership_assignment_repository import (
 	lock_memberships,
 	membership_audit_logs,
 )
+from app.db.people_repository import sync_people
 
 
 def fetch_membership_types(discord_id: str) -> set[str]:
@@ -184,4 +185,5 @@ def register_sub_account(token_hash: str, discord_id: str, audit: AuditContext |
 				*membership_audit_logs(discord_id, [MembershipType.SUB_USER], removed_types, added_owner=owner),
 				*member_roles_audit_logs(discord_id, added_role_ids, removed_role_ids),
 			])
+			sync_people(cur, [discord_id])
 		conn.commit()

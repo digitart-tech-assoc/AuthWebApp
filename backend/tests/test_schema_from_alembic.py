@@ -62,6 +62,8 @@ EXPECTED_COLUMNS = {
 		"fiscal_year discord_id kind grade_before answer after_leaving answered_at answer_before_leave answered_at_before_leave "
 		"applied_at"
 	),
+	"people": "id created_at withdrawn_at",
+	"discord_accounts": "discord_id person_id account_type is_admin username display_name avatar joined_at left_at updated_at",
 	"alembic_version": "version_num",
 	"v_users_with_app_role": "id user_id discord_id app_role created_at updated_at",
 }

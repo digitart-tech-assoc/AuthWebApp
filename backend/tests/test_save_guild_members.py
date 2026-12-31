@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.db import guild_repository
+from tests.fake_role_db import is_people_sql
 
 MEMBER_COUNT = 1000
 
@@ -27,7 +28,13 @@ class FakeCursor:
 	def __exit__(self, exc_type, exc, tb):
 		return None
 
+	def fetchall(self):
+		# 使うのは discord_accounts の処理だけ（内容は test_people.py で確かめる）
+		return []
+
 	def execute(self, sql, params=None):
+		if is_people_sql(sql):
+			return
 		(self.deletes if sql.startswith("DELETE") else self.inserts).append((sql, params))
 		self.rowcount = 2
 
