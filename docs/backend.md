@@ -141,6 +141,7 @@ python -m app.scripts.sync_people --apply   # 反映する
 4. 引数なしで実行し、件数がすべて 0 になることを確認する。
 
 - `0022_person_links` の適用からデプロイまでの間に、本入会の手続き中の人が保存したアンケートは、誰の回答か分からないため `person_id` を埋められません。手続き中の人がいない時間に、間を空けずにデプロイしてください。
+- `0024_memberships` を適用してからデプロイするまでの間は、仮会員をサブアカウントに登録する操作（招待リンク・ロール管理の保存）が失敗します。古いコードが、`memberships` に行のある人を消そうとするためです。データは壊れず、デプロイの後にやり直せます。適用したまま Backend を前の版に戻したときも、同じ操作が失敗し続けます。間を空けずにデプロイしてください。
 - 出力は件数だけです。何度実行しても、人・アカウント・支払いは重複しません。新しいコードで取り消した支払いも、復活しません。
 - 適用からデプロイまでの間に退会・失効した人の `people.withdrawn_at` は、補正できません（今のテーブルに、失った会員種別が残らないため）。
 - `payments` に切り替えた後は `paid_invitations` に書きません。切り替える前のバージョンに戻すと、その後の記録と取り消しは反映されていないように見えます。マイグレーションを取り消す（downgrade）と、その分の記録は失われます。
@@ -248,7 +249,7 @@ python -m app.scripts.sync_profile_roles --apply     # 反映する（監査ロ�
 
 - sub垢 と member の両方を持つ人: member ロールの割当を外します。sub_user の行もある場合は member の行も消します。
 - 行はあるが割当がない人（member / sub_user / obog / pre_member）: その種別のロールの割当を補完します。ただし次の場合は補完せず、件数だけを表示します。
-  - 補完すると、同時に持てない組（member と sub垢、pre-member と member / sub垢）になる場合（`skipped_conflicting_rows`）。例: OTP 検証済みでプロフィール未送信の、pre_member の行と member の割当を持つ人
+  - 補完すると、同時に持てない組（member・sub垢・OB/OG・pre-member のうち 2 つ）になる場合（`skipped_conflicting_rows`）。例: OTP 検証済みでプロフィール未送信の、pre_member の行と member の割当を持つ人
   - sub垢 の割当があり、sub_user の行がなく member の行だけがある人（`member_rows_of_sub_role_holders`）。先に sync で揃えてください
 - 割当はあるが行がない人: 変更せず、件数だけを表示します（`assignments_without_row`）。
 - admin の行と admin ロールの割当は扱いません。
