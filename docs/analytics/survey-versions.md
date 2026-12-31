@@ -48,11 +48,13 @@
 
 ---
 
-## 2026 年度（版なし）
+## 本入会 `2026-v1`
 
-本入会のときだけ聞いていました。`member_survey_responses` の設問ごとの列に入っています（`survey_version` が `NULL` の行）。
+本入会のときだけ聞いていました。`member_survey_responses.answers` に、次のキーで入っています。答えなかった設問は `null` です。「その他」の記入は `<キー>_other`（`circle_search_channels` は `circle_search_other`、`discord_invite_source` は `discord_invite_other`）に入ります。
 
-| 列 | 設問 | 選び方 | 選択肢 |
+#366 で設問ごとの列から移しました（それまでは版がなく、`survey_version` は `NULL` でした）。元の列は #370 で削除します。
+
+| キー | 設問 | 選び方 | 選択肢 |
 |---|---|---|---|
 | `digitart_channels` | Digitartをどのようにして知りましたか？ | いくつでも | 新歓イベント(対面説明会)／公式SNS(X/Instagram)／公式ウェブサイト／非公式SNS/ウェブサイト／大学アプリ・掲示板／先輩・友人からの紹介／その他 |
 | `circle_search_channels` | サークルを探す際になにを使いましたか？ | いくつでも | `digitart_channels` と同じ |

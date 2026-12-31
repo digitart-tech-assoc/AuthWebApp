@@ -18,7 +18,7 @@ registerHooks({
     return nextResolve(specifier, context);
   },
 });
-const { checkEligibility } = await import("./studentRegistration.ts");
+const { checkEligibility, submitStudentProfile, updateStudentProfile } = await import("./studentRegistration.ts");
 
 test("未ログインのときはエラーを送出せず null を返す", async () => {
   globalThis.testAuthorization = null;
@@ -31,4 +31,21 @@ test("ログイン済みのときは Backend の判定結果を返す", async ()
   globalThis.testAuthorization = "Bearer dummy";
   globalThis.testFetch = async () => Response.json(result);
   assert.deepEqual(await checkEligibility(), result);
+});
+
+test("ほかの人が登録済みの学生番号と、入学年度の前の学生番号で、別の文言を返す", async () => {
+  globalThis.testAuthorization = "Bearer dummy";
+  const respond = (detail) => {
+    globalThis.testFetch = async () => Response.json({ detail }, { status: 409 });
+  };
+
+  respond({ code: "student_number_taken" });
+  for (const save of [submitStudentProfile, updateStudentProfile]) {
+    const result = await save({});
+    assert.equal(result.ok, false);
+    assert.match(result.error, /別の Discord アカウントで登録されています.*管理者に連絡/);
+  }
+
+  respond("Backend の文言");
+  assert.match((await updateStudentProfile({})).error, /4 月 1 日から登録できます/);
 });

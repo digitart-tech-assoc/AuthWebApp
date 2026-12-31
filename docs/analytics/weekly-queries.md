@@ -25,7 +25,7 @@ WITH params AS (
   -- 集計の開始日（日本時間）。年度が変わったら書き換える
   SELECT TIMESTAMPTZ '2027-01-01 00:00:00+09' AS since
 ),
--- 学部名（入学予定者の metadata.department の最初の語）→ 所属 3 区分
+-- 学部名（入学予定者の department の最初の語）→ 所属 3 区分
 faculty_group(faculty, affiliation) AS (
   VALUES
     ('統計データサイエンス学環', '学環'),
@@ -60,12 +60,12 @@ base AS (
     jr.created_at AT TIME ZONE 'Asia/Tokyo' AS created_jst,
     -- metadata は環境によって json 型・jsonb 型のどちらもあるため、jsonb にそろえる
     jr.metadata::jsonb -> 'survey' AS survey,
-    jr.metadata::jsonb ->> 'src' AS src,
-    split_part(jr.metadata::jsonb ->> 'department', ' ', 1) AS faculty,
-    left(regexp_replace(upper(coalesce(jr.metadata::jsonb ->> 'student_id', '')), '^A', ''), 3) AS student_code,
+    jr.src,
+    split_part(jr.department, ' ', 1) AS faculty,
+    left(regexp_replace(upper(coalesce(jr.student_id, '')), '^A', ''), 3) AS student_code,
     -- 形式（docs/analytics/src.md）に合う src だけをコードとして扱う。2 桁は全体、3 桁はキャンパス指定。
     -- 媒体の位置（最後から 2 文字目）だけ英字（a〜f）を許す
-    CASE WHEN jr.metadata::jsonb ->> 'src' ~ '^[1-9]?[1-9a-f][1-9]$' THEN jr.metadata::jsonb ->> 'src' END AS src_code
+    CASE WHEN jr.src ~ '^[1-9]?[1-9a-f][1-9]$' THEN jr.src END AS src_code
   FROM join_requests jr, params
   WHERE jr.form_type IN ('aoyama-student', 'prospective-student')
     AND jr.created_at >= params.since

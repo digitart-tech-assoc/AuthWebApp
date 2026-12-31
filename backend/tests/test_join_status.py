@@ -158,30 +158,28 @@ def _updates(conn):
 
 
 def test_reapplication_to_unverified_request_merges_metadata(monkeypatch):
-	conn = _use(monkeypatch, _ScriptedConnection([("req-1", "pending", {"student_id": "10000000", "src": "131"}), _returned()]))
+	conn = _use(monkeypatch, _ScriptedConnection([("req-1", "pending", {}, "10000000", None, "131"), _returned()]))
 	otp_repository.create_join_request("a0000000@aoyama.ac.jp", "見本 太郎", "aoyama-student", {"student_id": "10000000"})
 	(sql, params), = _updates(conn)
 	assert "status = 'pending'" in sql
-	assert json.loads(params[2]) == {"student_id": "10000000", "src": "131"}
+	assert (json.loads(params[2]), params[3:6]) == ({}, ("10000000", None, "131"))
 
 
 def test_reapplication_to_verified_request_keeps_application_until_verified(monkeypatch):
-	old = {"student_id": "10000000", "src": "131"}
-	conn = _use(monkeypatch, _ScriptedConnection([("req-1", "verified", old), _returned(status="verified")]))
+	conn = _use(monkeypatch, _ScriptedConnection([("req-1", "verified", {}, "10000000", None, "131"), _returned(status="verified")]))
 	result = otp_repository.create_join_request("a0000000@aoyama.ac.jp", "見本 次郎", "aoyama-student", {"student_id": "10000001"})
 	(sql, params), = _updates(conn)
 	# 氏名・申請区分・状態は変えず、新しい内容は pending_application に置く
-	assert "SET metadata = %s, updated_at = now()" in sql
+	assert "SET pending_application = %s, updated_at = now()" in sql
 	assert "name" not in sql.split("SET")[1].split("WHERE")[0]
 	assert json.loads(params[0]) == {
-		**old,
-		PENDING_APPLICATION_KEY: {"name": "見本 次郎", "form_type": "aoyama-student", "metadata": {"student_id": "10000001"}},
+		"name": "見本 次郎", "form_type": "aoyama-student", "metadata": {"student_id": "10000001"},
 	}
 	assert result["status"] == "verified"
 
 
 def test_reapplication_to_completed_request_is_rejected(monkeypatch):
-	_use(monkeypatch, _ScriptedConnection([("req-1", "completed", {})]))
+	_use(monkeypatch, _ScriptedConnection([("req-1", "completed", {}, None, None, None)]))
 	with pytest.raises(ValueError):
 		otp_repository.create_join_request("a0000000@aoyama.ac.jp", "見本 太郎", "aoyama-student", {})
 
@@ -197,7 +195,7 @@ def _otp_row(code="123456"):
 
 
 def test_successful_verification_marks_request_verified_in_same_transaction(monkeypatch):
-	conn = _use(monkeypatch, _ScriptedConnection([_otp_row(), ({"student_id": "10000000"},)]))
+	conn = _use(monkeypatch, _ScriptedConnection([_otp_row(), ({}, None, "10000000", None, None)]))
 	assert otp_repository.verify_otp("req-1", "123456") is True
 	(sql, params), (link_sql, link_params) = _updates(conn)
 	assert "status = CASE WHEN status = 'completed' THEN status ELSE 'verified' END" in sql
@@ -211,7 +209,7 @@ def test_successful_verification_marks_request_verified_in_same_transaction(monk
 
 
 def test_successful_verification_applies_pending_application(monkeypatch):
-	old = {"student_id": "10000000", "src": "131", "survey": survey(join_reasons=["実際に作品を作れそう"])}
+	old = {"survey": survey(join_reasons=["実際に作品を作れそう"])}
 	pending = {
 		"name": "見本 次郎",
 		"form_type": "aoyama-student",
@@ -219,15 +217,16 @@ def test_successful_verification_applies_pending_application(monkeypatch):
 	}
 	conn = _use(
 		monkeypatch,
-		_ScriptedConnection([_otp_row(), ({**old, PENDING_APPLICATION_KEY: pending},)]),
+		_ScriptedConnection([_otp_row(), (old, pending, "10000000", None, "131")]),
 	)
 	otp_repository.verify_otp("req-1", "123456")
 	(sql, params), _ = _updates(conn)
 	assert params[0] == "見本 次郎"
 	assert params[1] == "aoyama-student"
 	# 新しい値を優先し、空（スキップしたアンケート）なら古い値を残す。pending_application は消す
-	assert json.loads(params[2]) == {"student_id": "10000001", "src": "131", "survey": old["survey"]}
-	assert params[3] == "req-1"
+	assert json.loads(params[2]) == old
+	assert params[3:] == ("10000001", None, "131", "req-1")
+	assert "pending_application = NULL" in sql
 
 
 def test_failed_verification_does_not_touch_request(monkeypatch):

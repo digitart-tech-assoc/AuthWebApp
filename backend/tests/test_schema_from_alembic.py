@@ -49,7 +49,7 @@ EXPECTED_COLUMNS = {
 		"id discord_id student_number name furigana department gender phone email_aoyama email_verified email_verified_at "
 		"otp_verified otp_verified_at profile_submitted_at updated_at created_at grade person_id"
 	),
-	"join_requests": "id email name form_type status metadata created_at updated_at discord_id discord_linked_at link_token_hash link_token_expires_at person_id",
+	"join_requests": "id email name form_type status metadata created_at updated_at discord_id discord_linked_at link_token_hash link_token_expires_at person_id student_id department src pending_application",
 	"otp_codes": "id join_request_id code_hash expires_at verified_at attempt_count created_at",
 	"otp_records": "id discord_id email_aoyama code attempt_count verified verified_at expires_at created_at",
 	"member_survey_responses": (

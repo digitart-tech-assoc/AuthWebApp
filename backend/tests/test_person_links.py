@@ -33,7 +33,7 @@ MAIL = "a5826001@aoyama.ac.jp"
 OLD_ROWS = """
 INSERT INTO user_memberships (discord_id, membership_type) SELECT i, 'member' FROM unnest(ARRAY['1','2','3','4','5','6']) AS i;
 INSERT INTO student_profiles (id, discord_id, student_number, name, furigana, department, phone, email_aoyama, email_verified)
-	SELECT 'p' || i, i, 'n' || i, '見本', 'みほん', '学科', '000', CASE i WHEN '6' THEN 'm5' ELSE 'm' || i END || '@example.com', i <> '4'
+	SELECT 'p' || i, i, '1A12600' || i, '見本', 'みほん', '学科', '000', CASE i WHEN '6' THEN 'm5' ELSE 'm' || i END || '@example.com', i <> '4'
 	FROM unnest(ARRAY['2','3','4','5','6']) AS i;
 INSERT INTO join_requests (id, email, name, form_type, status, discord_id) VALUES
 	('j1', 'other@example.com', '見本', 'aoyama-student', 'verified', '1'),
@@ -42,8 +42,8 @@ INSERT INTO join_requests (id, email, name, form_type, status, discord_id) VALUE
 	('j4', 'm4@example.com', '見本', 'aoyama-student', 'verified', NULL),
 	('j5', 'm5@example.com', '見本', 'aoyama-student', 'verified', NULL),
 	('j9', 'm9@example.com', '見本', 'aoyama-student', 'verified', NULL);
-INSERT INTO member_survey_responses (id, profile_id, student_number, survey_version) VALUES
-	(1, 'p2', 'n2', '2027-v1'), (2, 'p2', 'n2', '2027-v1'), (3, NULL, '', NULL), (4, NULL, '', NULL);
+INSERT INTO member_survey_responses (id, profile_id, student_number, survey_version, answers) VALUES
+	(1, 'p2', '1A126002', '2027-v1', '{}'), (2, 'p2', '1A126002', '2027-v1', '{}'), (3, NULL, '', '2026-v1', '{}'), (4, NULL, '', '2026-v1', '{}');
 """
 LINKED = {
 	"student_profiles": [("p2", "2"), ("p3", "3"), ("p4", "4"), ("p5", "5"), ("p6", "6")],
@@ -106,7 +106,7 @@ def test_migration_links_existing_rows():
 			INSERT INTO discord_accounts (discord_id, person_id) SELECT i::text, md5(i::text)::uuid FROM generate_series(1, 6) AS i;
 		""")
 		for _ in range(2):
-			_alembic(url, "upgrade", "head")
+			_alembic(url, "upgrade", "0022_person_links")
 			assert _all_links(url) == LINKED
 			_alembic(url, "downgrade", "0021_payments")
 		assert _query(url, "SELECT count(*) FROM join_requests") == [(6,)]

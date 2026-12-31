@@ -19,6 +19,13 @@ class StudentEmailNotVerifiedError(Exception):
 	pass
 
 
+class StudentNumberTakenError(Exception):
+	"""ほかの人が登録している学生番号を登録しようとした（#366）"""
+
+	def __init__(self, message: str = "この学生番号は、別のアカウントで登録されています") -> None:
+		super().__init__(message)
+
+
 class StudentNumberBeforeEntranceError(Exception):
 	"""登録済みの人が、入学年度がまだ始まっていない学生番号に変えようとした（#359）"""
 

@@ -46,7 +46,7 @@ UI 刷新済みの画面です（[UI 設計方針](../../../../frontend/ui-desig
 | メールアドレス | email | ○ | RFC 5322 準拠 |
 | メールアドレス（確認） | email | ○ | メールアドレスと同値 |
 
-- 入学予定年度と学部学科は `join_requests` に専用カラムがないため、`metadata.year`（数値）と `metadata.department`（文字列）として送信する。
+- 入学予定年度と学部学科は、`metadata.year`（数値）と `metadata.department`（文字列）として送信する（学部学科は、Backend が `join_requests.department` に保存する。#366）。
 - 質問・連絡事項の入力欄は設けない。補足欄からお問い合わせフォーム（`/contact`）へ誘導する。
 
 ### アンケートの回答（#309）

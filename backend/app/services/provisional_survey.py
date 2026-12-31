@@ -17,6 +17,7 @@ SURVEY_VERSION = "2027-v1"
 OTHER = "その他"
 OTHER_MAX_LENGTH = 200
 SRC_PATTERN = re.compile(r"^[a-z0-9_]{1,64}$")
+TEXT_MAX_LENGTH = 100
 # 合成絵文字（例: 🙇‍♂️）をつなぐゼロ幅接合子。カテゴリは Cf だが、記入として正当なので許す
 ZERO_WIDTH_JOINER = "\u200d"
 
@@ -151,7 +152,7 @@ def validate_survey(value: Any) -> dict[str, Any]:
 
 
 def sanitize_join_metadata(metadata: dict[str, Any] | None) -> dict[str, Any] | None:
-	"""metadata の survey と src を検証する。不正なものはその項目だけを捨て、ほかの項目はそのまま返す"""
+	"""metadata の survey・src・student_id・department を検証する。不正なものはその項目だけを捨て、ほかの項目はそのまま返す"""
 	if metadata is None:
 		return None
 	result = dict(metadata)
@@ -169,5 +170,12 @@ def sanitize_join_metadata(metadata: dict[str, Any] | None) -> dict[str, Any] | 
 		if not isinstance(src, str) or not SRC_PATTERN.fullmatch(src):
 			logger.warning("Dropped invalid src in join metadata")
 			del result["src"]
+
+	# 列に入れるため、文字列でない値と、DB に保存できない制御文字を除く（#366）
+	for key in ("student_id", "department"):
+		value = result.get(key)
+		if value is not None and (not isinstance(value, str) or len(value) > TEXT_MAX_LENGTH or has_invalid_chars(value)):
+			logger.warning("Dropped invalid %s in join metadata", key)
+			del result[key]
 
 	return result

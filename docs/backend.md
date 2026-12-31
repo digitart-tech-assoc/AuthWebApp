@@ -107,7 +107,7 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
 
 ```bash
 docker run -d --rm --name migration-test -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:15-alpine
-MIGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres pytest tests/test_schema_from_alembic.py tests/test_people.py tests/test_purge_withdrawn.py tests/test_person_links.py
+MIGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres pytest tests/test_schema_from_alembic.py tests/test_people.py tests/test_purge_withdrawn.py tests/test_person_links.py tests/test_request_columns.py
 docker stop migration-test
 ```
 
@@ -128,7 +128,7 @@ docker stop migration-test
 
 ### 人・アカウント・支払いの補正（`app.scripts.sync_people`、#364・#365・#366）
 
-`people` と `discord_accounts`（[db.md](db.md)）を今のテーブルに合わせ、`paid_invitations` の支払いのうち `payments` にないものを取り込み、プロフィール・申請・アンケートの `person_id` を埋めます。マイグレーション（`0020_people`・`0021_payments`・`0022_person_links`）の適用からデプロイまでの間は、古いコードが新しいテーブルに書かないため、その間の変更をデプロイの後に反映します。
+`people` と `discord_accounts`（[db.md](db.md)）を今のテーブルに合わせ、`paid_invitations` の支払いのうち `payments` にないものを取り込み、プロフィール・申請・アンケートの `person_id` と、申請の列（`student_id` など）を埋めます。マイグレーション（`0020_people`・`0021_payments`・`0022_person_links`・`0023_request_columns`）の適用からデプロイまでの間は、古いコードが新しいテーブルに書かないため、その間の変更をデプロイの後に反映します。
 
 ```bash
 python -m app.scripts.sync_people           # 件数の確認だけ（dry-run。何も書き込まない）

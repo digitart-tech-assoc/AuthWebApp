@@ -3,6 +3,7 @@
 import { backendFetch } from "@/lib/backendFetch";
 import { getBackendAuthorizationHeader } from "@/lib/backendAuth";
 import { type ActionResult, type StatusMessages, messageForStatus } from "@/lib/errorMessages";
+import { errorCode } from "@/lib/subAccountMessages";
 
 import type { EligibilityCheckResult, StudentProfile, SurveyApplicant, SurveyMatchResult } from "@/types/join";
 
@@ -84,6 +85,10 @@ const VERIFY_OTP_ERROR_MESSAGES: StatusMessages = {
   default: "認証に失敗しました。時間をおいて再度お試しください。",
 };
 
+// 409 の detail.code が student_number_taken のとき（#366）。入学年度の前の 409 と見分ける
+const STUDENT_NUMBER_TAKEN_MESSAGE =
+  "この学生番号は、別の Discord アカウントで登録されています。心当たりがない場合や、Discord アカウントを変えた場合は、管理者に連絡してください。";
+
 const SUBMIT_PROFILE_ERROR_MESSAGES: StatusMessages = {
   400: "入力した学生番号でのメール認証が完了していません。認証コードを再送信して、もう一度認証してください。",
   401: NOT_AUTHENTICATED_MESSAGE,
@@ -130,7 +135,9 @@ async function postToBackend<T>(
     });
 
     if (!response.ok) {
-      return { ok: false, error: messageForStatus(response.status, messages), status: response.status };
+      const taken = response.status === 409 && errorCode(await response.json().catch(() => null)) === "student_number_taken";
+      const error = taken ? STUDENT_NUMBER_TAKEN_MESSAGE : messageForStatus(response.status, messages);
+      return { ok: false, error, status: response.status };
     }
 
     return { ok: true, data: (await response.json()) as T };
