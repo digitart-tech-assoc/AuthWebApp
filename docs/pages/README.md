@@ -17,6 +17,7 @@
 | `/sub-account` | サブアカウントの登録 | 招待リンクを受け取った人 | [sub-account/index.md](./sub-account/index.md) |
 | `/roles` | ロール確認・マニフェスト管理 | メンバー / 管理者 | [roles/index.md](./roles/index.md)<br>・[一般メンバー表示](./roles/member-view.md)<br>・[管理者表示](./roles/admin-view.md) |
 | `/members` | 会員管理・入会費照合 | 管理者 | [members/index.md](./members/index.md) |
+| `/members/merge` | アカウントの統合 | 管理者 | [members/merge/index.md](./members/merge/index.md) |
 | `/members/year-end` | 進級・卒業の確認 | 管理者 | [members/year-end/index.md](./members/year-end/index.md) |
 | `/year-end` | 進級しない方の届け出 | メンバー | [year-end/index.md](./year-end/index.md) |
 | `/join` | 入会案内トップ | 入会希望者 | [join/index.md](./join/index.md) |
