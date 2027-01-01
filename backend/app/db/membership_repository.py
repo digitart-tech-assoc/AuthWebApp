@@ -4,22 +4,23 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from app.core.config import MEMBERSHIP_PRIORITY_SQL, MembershipType
+from app.core.grade import student_number_from_email
 from app.core.membership_roles import membership_role_ids
 from app.db.audit_repository import AuditContext, insert_audit_logs
 from app.db.connection import _connect, _log_db_access, retry_on_deadlock
 from app.db.guild_repository import member_roles_audit_logs, replace_role_assignments, role_assignment_audit_logs
 from app.db.membership_assignment_repository import (
 	SAVE_MANAGED_TYPES,
-	is_member_or_sub_user,
+	has_joined_type,
 	lock_memberships,
 	membership_audit_logs,
 )
+from app.db.membership_history import SOURCE_EXPIRED, SOURCE_JOIN, SOURCE_MEMBER_ADD
 from app.db.payment_repository import insert_payment
 from app.db.people_repository import mark_account_joined, sync_people
 
@@ -481,11 +482,10 @@ def get_pre_member_user_count() -> int:
 def register_pre_member(discord_id: str, source: str | None = None, audit: AuditContext | None = None) -> dict[str, Any]:
 	"""新しい参加者を user_memberships (pre_member) に登録.
 
-	member / sub_user の行、または sub垢 ロールの割当がある人（サーバーを抜けて再参加した会員など）は、
-	pre-member と同時に持てない種別のため、行も割当も作らずに created=False を返す（#276）。
-	obog は同時に持てない種別ではないため、判定に含めない。
+	member / sub_user / obog の行、または sub垢 ロールの割当がある人（サーバーを抜けて再参加した会員や OB/OG など）は、
+	pre-member と同時に持てない種別のため、行も割当も作らずに created=False を返す（#276・#368）。
 	Bot が参加時に付けるロールを決められるよう、結果の membership_type で種別を返す（#342）。
-	member の行だけがあれば member、それ以外（sub_user の行がある、または sub垢 の割当だけ）は sub_user とする。
+	sub_user の行がなければ、member、obog の順に、行がある種別とする。行がない（sub垢 の割当だけの）人は sub_user とする。
 	両方の行がある人（既存データ）は、Bot の同期・membership_backfill と同じく sub_user を優先する。
 
 	会員が再参加した場合も含め、discord_accounts を参加中にする（#364）。
@@ -499,7 +499,7 @@ def register_pre_member(discord_id: str, source: str | None = None, audit: Audit
 		audit: 渡すと、ロール割り当てを実際に追加したときに同じトランザクションで監査ログに記録する
 		
 	Returns:
-		{"discord_id": "...", "created": True/False, "membership_type": "pre_member" / "member" / "sub_user"}
+		{"discord_id": "...", "created": True/False, "membership_type": "pre_member" / "member" / "sub_user" / "obog"}
 	"""
 	pre_member_role_id = os.getenv("PRE_MEMBER_ROLE_ID", "").strip()
 	sub_user_role_ids = membership_role_ids()[MembershipType.SUB_USER]
@@ -507,8 +507,8 @@ def register_pre_member(discord_id: str, source: str | None = None, audit: Audit
 		with conn.cursor() as cur:
 			lock_memberships(cur)
 
-			if is_member_or_sub_user(cur, discord_id, sub_user_role_ids):
-				logger.info("register_pre_member: skipped (already member or sub_user)")
+			if has_joined_type(cur, discord_id, sub_user_role_ids):
+				logger.info("register_pre_member: skipped (already member, sub_user or obog)")
 				cur.execute(
 					"SELECT membership_type FROM user_memberships WHERE discord_id = %s",
 					(discord_id,),
@@ -516,12 +516,12 @@ def register_pre_member(discord_id: str, source: str | None = None, audit: Audit
 				held_types = {row[0] for row in cur.fetchall()}
 				sync_people(cur, [discord_id])
 				mark_account_joined(cur, discord_id)
-				is_member = MembershipType.MEMBER in held_types and MembershipType.SUB_USER not in held_types
+				priority = (MembershipType.SUB_USER, MembershipType.MEMBER, MembershipType.OBOG)
 				return {
 					"discord_id": discord_id,
 					"created": False,
-					"membership_type": MembershipType.MEMBER if is_member else MembershipType.SUB_USER,
-					"message": "Already member or sub_user",
+					"membership_type": next((t for t in priority if t in held_types), MembershipType.SUB_USER),
+					"message": "Already member, sub_user or obog",
 					"assigned_at": None,
 					"assigned_by": None,
 					"pre_member_role_id": pre_member_role_id or None,
@@ -580,7 +580,7 @@ def register_pre_member(discord_id: str, source: str | None = None, audit: Audit
 			else:
 				# Keep the registration itself working, but make the missing configuration visible in logs.
 				logger.warning("PRE_MEMBER_ROLE_ID is not configured; skipping role_member_assignments insert")
-			sync_people(cur, [discord_id])
+			sync_people(cur, [discord_id], source=SOURCE_JOIN)
 			mark_account_joined(cur, discord_id)
 			conn.commit()
 
@@ -648,23 +648,10 @@ def cleanup_expired_prospective_members() -> dict[str, int]:
 				removed += 1
 
 			expired_ids = [discord_id for discord_id, _ in to_remove]
-			sync_people(cur, expired_ids, lost_ids=expired_ids)
+			sync_people(cur, expired_ids, lost_ids=expired_ids, source=SOURCE_EXPIRED)
 		conn.commit()
 
 	return {"removed": removed}
-
-
-# 仮入会フォーム（在学生向け）が作る大学メール。先頭の 1 文字は学生番号の先頭を置き換えたもの（student.py の _generate_student_email）
-_STUDENT_EMAIL = re.compile(r"([abcds])([a-z0-9]{7})@aoyama\.ac\.jp")
-_STUDENT_NUMBER_HEAD = {"a": "1", "b": "2", "c": "3", "d": "4", "s": "S"}
-
-
-def student_number_from_email(email: str | None, form_type: str | None) -> str | None:
-	"""在学生向けフォームの大学メールから学生番号を求める。ほかの区分や、形式が違うメールは None"""
-	if form_type != "aoyama-student":
-		return None
-	match = _STUDENT_EMAIL.fullmatch((email or "").strip().lower())
-	return _STUDENT_NUMBER_HEAD[match[1]] + match[2].upper() if match else None
 
 
 def fiscal_year_start(now: datetime) -> datetime:
@@ -753,7 +740,8 @@ def add_to_member_list(
 	支払いの記録がなければ、同時に payments に記録する。
 
 	同じトランザクションで、ロールの割当も種別に合わせる（#251）。
-	sub_user の行または sub垢 の割当がある人は、member と sub垢 の両方を持つことになるため ValueError を送出する。
+	sub_user / obog の行または sub垢 の割当がある人は、2 つの種別を持つことになるため ValueError を送出する。
+	OB/OG を会員に戻すときは、管理画面の割当の保存で OB/OG を外し、member を付ける（#368）。
 	member ロール（MEMBER_ROLE_IDS）の割当を追加し、pre-member ロール（PRE_MEMBER_ROLE_ID）の割当を外す。
 	audit を渡すと、実際に変えた割当と、新しく作った支払い記録（#349）を監査ログに記録する。Discord への反映は次の push で行う。
 
@@ -787,20 +775,9 @@ def add_to_member_list(
 			if cur.fetchone() is not None:
 				return {"discord_id": discord_id, "added_to_member_list": False, "message": "Already member"}
 
-			# sub垢 の人を member にすると、member と sub垢 の両方を持つ状態になるため拒否する（#251）
-			cur.execute(
-				"SELECT 1 FROM user_memberships WHERE discord_id = %s AND membership_type = 'sub_user'",
-				(discord_id,),
-			)
-			is_sub_user = cur.fetchone() is not None
-			if not is_sub_user and sub_user_role_ids:
-				cur.execute(
-					"SELECT 1 FROM role_member_assignments WHERE user_id = %s AND role_id = ANY(%s)",
-					(discord_id, list(sub_user_role_ids)),
-				)
-				is_sub_user = cur.fetchone() is not None
-			if is_sub_user:
-				raise ValueError("sub_user cannot be added as member")
+			# sub垢・OB/OG の人を member にすると、2 つの種別を持つ状態になるため拒否する（#251・#368）
+			if has_joined_type(cur, discord_id, sub_user_role_ids):
+				raise ValueError("sub_user or obog cannot be added as member")
 			
 			# Add to user_memberships as member
 			cur.execute(
@@ -842,7 +819,7 @@ def add_to_member_list(
 				if cur.rowcount > 0:
 					removed_role_ids.append(role_id)
 			insert_audit_logs(cur, audit, member_roles_audit_logs(discord_id, added_role_ids, removed_role_ids))
-			sync_people(cur, [discord_id])
+			sync_people(cur, [discord_id], source=SOURCE_MEMBER_ADD)
 
 			conn.commit()
 			

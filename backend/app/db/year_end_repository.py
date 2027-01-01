@@ -33,6 +33,7 @@ from app.db.audit_repository import (
 from app.db.connection import _connect, _log_db_access, retry_on_deadlock
 from app.db.guild_repository import member_roles_audit_logs
 from app.db.membership_assignment_repository import apply_membership_changes, lock_memberships
+from app.db.membership_history import SOURCE_YEAR_END
 from app.db.profile_role_repository import apply_role_plans, fetch_grade_roles
 
 
@@ -395,14 +396,18 @@ def count_pending_leaves() -> list[dict[str, int]]:
 def _convert_to_obog(
 	cur: Any, discord_ids: list[str], audit: AuditContext, unmanageable_role_ids: frozenset[str],
 ) -> None:
-	"""会員のロールの割当を OB/OG に変え、会員種別も合わせる。学年のロールは外し、学部学科のロールは残す。"""
+	"""会員のロールの割当を OB/OG に変え、会員種別も合わせる。学年のロールは外し、学部学科のロールは残す。
+
+	本入会の後も仮会員の行か割当が残っていれば、それも外す（残すと 1 人 1 種別にならず、全員の反映が失敗するため。#368）。
+	"""
 	role_ids = membership_role_ids()
-	member_role_ids, obog_role_ids = role_ids[MembershipType.MEMBER], role_ids[MembershipType.OBOG]
+	old_role_ids = [*role_ids[MembershipType.MEMBER], *role_ids[MembershipType.PRE_MEMBER]]
+	obog_role_ids = role_ids[MembershipType.OBOG]
 	if not obog_role_ids:
 		raise YearEndError("obog_role_not_configured")
 	for discord_id in discord_ids:
 		added, removed = [], []
-		for role_id in member_role_ids:
+		for role_id in old_role_ids:
 			cur.execute("DELETE FROM role_member_assignments WHERE role_id = %s AND user_id = %s", (role_id, discord_id))
 			if cur.rowcount > 0:
 				removed.append(role_id)
@@ -418,11 +423,12 @@ def _convert_to_obog(
 	apply_membership_changes(
 		cur,
 		{
-			**{role_id: ([], discord_ids) for role_id in member_role_ids},
+			**{role_id: ([], discord_ids) for role_id in old_role_ids},
 			**{role_id: (discord_ids, []) for role_id in obog_role_ids},
 		},
 		audit,
 		unmanageable_role_ids=unmanageable_role_ids,
+		source=SOURCE_YEAR_END,
 	)
 
 
@@ -436,6 +442,7 @@ def apply_round(
 	変更した人には applied_at を付けるため、同じ年度に 2 回実行しても、2 回目は変更しない。
 	画面で確認した内容（plan_token）から変わっていたら、何も変えずに YearEndError にする。
 	unmanageable_role_ids（Bot が操作できないロール）は、学年のロールの付け外しの対象から除く（#418）。
+	OB/OG にする人がサブアカウントでもあるなど、会員種別が成り立たない人がいたら、何も変えずに MembershipAssignmentError にする。
 	"""
 	_log_db_access("apply_round", {"fiscal_year": fiscal_year})
 	with _connect() as conn:

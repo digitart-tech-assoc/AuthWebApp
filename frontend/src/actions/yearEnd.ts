@@ -55,8 +55,8 @@ export interface YearEndOverview {
 	plan_token: string;
 }
 
-/** 失敗したときの code は Backend のエラーの種類（分からないときは null） */
-export type YearEndResult = { ok: true } | { ok: false; code: string | null };
+/** 失敗したときの code は Backend のエラーの種類（分からないときは null）。discordId は、原因の人が分かるときだけ入る */
+export type YearEndResult = { ok: true } | { ok: false; code: string | null; discordId?: string };
 
 /** 年度の対象者と回答の一覧を取得する。取得できないときは null */
 export async function getYearEndOverview(fiscalYear?: number): Promise<YearEndOverview | null> {
@@ -85,9 +85,14 @@ async function sendYearEnd(method: "POST" | "PUT", path: string, body: unknown):
 			cache: "no-store",
 		});
 		if (res.ok) return { ok: true };
-		const error = (await res.json().catch(() => null)) as { detail?: { code?: unknown } } | null;
+		const error = (await res.json().catch(() => null)) as { detail?: { code?: unknown; discord_id?: unknown } } | null;
 		const code = error?.detail?.code;
-		return { ok: false, code: typeof code === "string" ? code : null };
+		const discordId = error?.detail?.discord_id;
+		return {
+			ok: false,
+			code: typeof code === "string" ? code : null,
+			discordId: typeof discordId === "string" ? discordId : undefined,
+		};
 	} catch {
 		return { ok: false, code: null };
 	}

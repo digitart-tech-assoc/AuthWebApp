@@ -13,7 +13,7 @@ from pydantic import BaseModel, model_validator
 from app.api.v1.roles import fetch_unmanageable_role_ids
 from app.core.auth import require_admin, require_member
 from app.core.errors import log_exception_without_message
-from app.core.exceptions import YearEndError
+from app.core.exceptions import MembershipAssignmentError, YearEndError
 from app.core.grade import academic_year
 from app.core.year_end import is_valid_closing_date, review_year, startable_year
 from app.core.shared_secret import verify_internal_authorization
@@ -145,6 +145,12 @@ async def apply_year_end(
 		)
 	except YearEndError as e:
 		raise _http_error(e)
+	except MembershipAssignmentError as e:
+		# 固定文言に Discord ID と種別名だけを埋めたもの（app/core/exceptions.py）。だれが原因かを画面に出す
+		raise HTTPException(
+			status_code=409,
+			detail={"code": "membership_assignment_invalid", "message": e.response_detail, "discord_id": e.discord_id},
+		)
 	except Exception as e:
 		log_exception_without_message(logger, "apply_year_end", e)
 		raise HTTPException(status_code=500, detail="Failed to apply year-end responses")

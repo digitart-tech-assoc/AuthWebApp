@@ -6,7 +6,7 @@
 
 - admin の行は保存では変更しない（admin ロールは Discord で直接付け外しし、sync で取り込む）
 - 1 種別に複数のロールがある場合（MEMBER_ROLE_IDS など）、すべてを持つときだけその種別とし、一部だけ持つ状態にする保存は拒否する
-- member と sub垢 の両方、または pre-member と member / sub垢 の両方を持つ状態にする保存は拒否する
+- 2 つ以上の種別（member / sub垢 / OB/OG / pre-member）を持つ状態にする保存は拒否する（#368）
 - sub垢 を新しく付ける保存は、本アカウント（持ち主）の指定がなければ拒否する（#364）
 
 会員種別を変える経路（保存・/members/member/add・本会員化・pre_member の登録）は、トランザクションの最初に共通のロック（lock_memberships）を取る（#264・#276）。
@@ -31,6 +31,7 @@ from app.db.audit_repository import (
 	assignment_diff,
 	insert_audit_logs,
 )
+from app.db.membership_history import SOURCE_ROLES_SAVE
 from app.db.people_repository import has_active_payment, sync_people
 from app.db.profile_role_repository import remove_grade_roles_from_obog
 
@@ -44,11 +45,14 @@ SAVE_MANAGED_TYPES: tuple[str, ...] = (
 	MembershipType.PRE_MEMBER,
 )
 
-# 同時に持つ状態にする保存を拒否する種別の組
+# 同時に持つ状態にする保存を拒否する種別の組（すべての組。会員種別は 1 人 1 つ。#368）
 EXCLUSIVE_TYPE_PAIRS: tuple[tuple[str, str], ...] = (
 	(MembershipType.MEMBER, MembershipType.SUB_USER),
 	(MembershipType.PRE_MEMBER, MembershipType.MEMBER),
 	(MembershipType.PRE_MEMBER, MembershipType.SUB_USER),
+	(MembershipType.MEMBER, MembershipType.OBOG),
+	(MembershipType.PRE_MEMBER, MembershipType.OBOG),
+	(MembershipType.OBOG, MembershipType.SUB_USER),
 )
 
 
@@ -99,12 +103,15 @@ def has_member_records(cur: Any, discord_id: str) -> bool:
 	return cur.fetchone() is not None
 
 
-def is_member_or_sub_user(cur: Any, discord_id: str, sub_user_role_ids: Iterable[str]) -> bool:
-	"""member / sub_user の行、または sub垢 ロールの割当があるか（呼び出し元のトランザクションで読む）。"""
+def has_joined_type(cur: Any, discord_id: str, sub_user_role_ids: Iterable[str]) -> bool:
+	"""member / sub_user / obog の行、または sub垢 ロールの割当があるか（呼び出し元のトランザクションで読む）。
+
+	ある人は、pre_member として登録したり、本入会させたりしない（#276・#368）。
+	"""
 	cur.execute(
 		"""
 		SELECT 1 FROM user_memberships
-		WHERE discord_id = %s AND membership_type IN ('member', 'sub_user')
+		WHERE discord_id = %s AND membership_type IN ('member', 'sub_user', 'obog')
 		LIMIT 1
 		""",
 		(discord_id,),
@@ -239,12 +246,14 @@ def apply_membership_changes(
 	sub_account_owners: dict[str, str] | None = None,
 	*,
 	unmanageable_role_ids: frozenset[str] = frozenset(),
+	source: str = SOURCE_ROLES_SAVE,
 ) -> dict[str, tuple[list[str], list[str]]]:
 	"""割当の変更（replace_role_assignments の戻り値）に合わせて、呼び出し元のトランザクションで user_memberships を更新する。
 
 	member と OB/OG の両方を失った人がいれば、その人のサブアカウントも外す（#343）。
 	sub_account_owners（サブアカウント -> 持ち主の Discord ID）は、sub_user の行を新しく作る人の分だけを使う（#364）。
 	OB/OG になった人からは学年のロールも外す。unmanageable_role_ids（Bot が操作できないロール）は外さない（#418）。
+	source は、memberships に残す経路（#368）。
 	種別として成り立たない状態になる場合は MembershipAssignmentError を送出する（呼び出し元でロールバックする）。
 	Discord ID -> (追加した種別, 削除した種別) を返す（実際に変わったものだけ）。
 	"""
@@ -333,7 +342,8 @@ def apply_membership_changes(
 		result[sub_id] = (added_types, [*removed_types, MembershipType.SUB_USER])
 
 	insert_audit_logs(cur, audit, [*logs, *orphan_logs])
-	sync_people(cur, result, lost_ids=[discord_id for discord_id, (_, removed) in result.items() if removed])
+	lost_ids = [discord_id for discord_id, (_, removed) in result.items() if removed]
+	sync_people(cur, result, lost_ids=lost_ids, source=source)
 	# OB/OG になった人から学年のロールを外す（Discord には次の push で反映する。#352）
 	remove_grade_roles_from_obog(cur, result, audit, unmanageable_role_ids)
 	return result

@@ -207,10 +207,10 @@ CREATE TABLE users (
 ```
 
 ### `user_memberships`
-ユーザーに付与されたメンバーシップ権限を管理するテーブル（1ユーザーが複数の種別を持つことも可能）。
+ユーザーに付与されたメンバーシップ権限を管理するテーブル（`admin` は、ほかの種別と同時に持てる。それ以外の種別は 1 人 1 つ。#368）。
 会員種別（`member` / `sub_user` / `obog` / `pre_member`）はこのテーブルを正とします。管理画面で種別のロールの割当を保存すると、同じトランザクションでこのテーブルも更新します（[マニフェスト API](api/v1/manifest.md) の「会員種別のロールの割当」）。`admin` の行は保存では変更せず、Bot からの通知（`POST /api/v1/members/internal/admin/sync`。#252）、Bot が起動時と定期的に頼む照合（`POST /api/v1/members/internal/admin/reconcile`。#404）、`POST /api/v1/roles/members/sync` で Discord から取り込みます。
 
-会員種別を変える次の経路は、トランザクションの最初の文として共通のアドバイザリーロック（`pg_advisory_xact_lock(hashtext('membership'))`）を取り、互いに直列化します（#264）。同時に持てない種別（member と sub垢、pre-member と member / sub垢）の判定を、並行するほかの経路の変更が見えないまま通らないようにするためです。どの経路も「共通のロック → 割当・種別の行」の順にロックを取るため、経路の間でロックの順序が逆になりません。
+会員種別を変える次の経路は、トランザクションの最初の文として共通のアドバイザリーロック（`pg_advisory_xact_lock(hashtext('membership'))`）を取り、互いに直列化します（#264）。同時に持てない種別（`admin` を除く種別は 1 人 1 つ。#368）の判定を、並行するほかの経路の変更が見えないまま通らないようにするためです。どの経路も「共通のロック → 割当・種別の行」の順にロックを取るため、経路の間でロックの順序が逆になりません。
 - 管理画面の割当の保存（`PUT` / `PATCH /api/v1/manifest`）: 会員種別のロールの割当を送るときだけ
 - `POST /api/v1/members/member/add`
 - 本会員化（`POST /api/v1/student/profile` の新規入会）
@@ -239,6 +239,58 @@ CREATE INDEX idx_user_memberships_owner_discord_id ON user_memberships (owner_di
 ```
 
 `owner_discord_id` は、サブアカウント側の `sub_user` の行にだけ入れます。1 つの本アカウントに複数のサブアカウントを紐づけられます。管理画面で sub垢 を付けるときも持ち主の指定が必須です（#364）。必須になる前に管理画面で付けた人は `NULL` です（本アカウントが分からないため）。管理画面の保存で本アカウントが `member` と `obog` の両方を失うと、紐づくサブアカウントの行と sub垢 の割当も削除します（#343）。
+
+### `memberships`
+会員種別の履歴（Alembic `0024_memberships`、#368）。`people` の人ごとに持ち、種別が変わっても行を残します。
+
+**移行の途中のため、権限の判定にはまだ使いません**（#369 で切り替えます）。`user_memberships` を正とし、Backend は種別を変えるのと同じトランザクションで、このテーブルも合わせます（`sync_people` から `backend/app/db/membership_history.py` を呼びます）。
+
+```sql
+CREATE TABLE memberships (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  person_id UUID NOT NULL REFERENCES people(id) ON DELETE RESTRICT,
+  status TEXT NOT NULL,                      -- pre_member / member / obog
+  source TEXT NOT NULL,                      -- 始まった経路（下の表）
+  granted_by TEXT,                           -- 操作した人の Discord ID（ない場合は Supabase のユーザー ID）
+  started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at TIMESTAMPTZ,                    -- 仮会員の期限。pre_member だけ
+  ended_at TIMESTAMPTZ,                      -- NULL なら終了していない
+  end_reason TEXT,                           -- 終わった経路（source と同じ値）
+  CONSTRAINT memberships_status_check CHECK (status IN ('pre_member', 'member', 'obog')),
+  CONSTRAINT memberships_expires_check CHECK (expires_at IS NULL OR status = 'pre_member'),
+  CONSTRAINT memberships_ended_check CHECK ((ended_at IS NULL) = (end_reason IS NULL) AND ended_at >= started_at)
+);
+
+CREATE INDEX idx_memberships_person_id ON memberships (person_id);
+-- 終了していない行は 1 人 1 つ
+CREATE UNIQUE INDEX uq_memberships_active ON memberships (person_id) WHERE ended_at IS NULL;
+```
+
+| `source` / `end_reason` | 経路 |
+|---|---|
+| `join` | サーバーへの参加 |
+| `registration` | 本入会の登録 |
+| `member_add` | 会員管理の画面での本会員化 |
+| `roles_save` | ロール管理の画面の保存 |
+| `year_end` | 年度末の一括反映 |
+| `sub_account` | サブアカウントの登録（参加したときの仮会員の履歴は、持ち主に移す） |
+| `expired` | 仮会員の期限切れ |
+| `migration` / `sync` / `backfill` / `dev` | マイグレーション / `sync_people` などでの補正 / `fix_membership_assignments` / 開発用の切り替え |
+
+- **サブアカウント:** 行を作りません。持ち主の種別から権限を求めます。
+- **仮会員の期限（`expires_at`）:** 在学生は卒業予定年の 3 月 31 日、入学見込みの人は申請した年の 4 月 30 日、計算できない人は登録した年度の翌年度の 4 月 30 日です（日本時間のその日の終わり）。申請が後から結び付いたときは計算し直します。申請を削除しても、期限は変えません。
+- **期限切れ:** 期限が過ぎても、今の期限切れの処理が `user_memberships` の行を消すまで、行は終わりません。ビューでは権限なしになります。
+- **退会した後の削除:** `purge_withdrawn` で、履歴を含めて消します（#428）。
+
+### `account_app_roles`（VIEW）
+`discord_accounts` と `memberships` から、アカウントごとの新しい権限を求めるビュー（#368）。今は `python -m app.scripts.compare_app_roles` で、今の権限との差を確認するためだけに使います。上から順に判定します。
+
+| 条件 | `app_role` |
+|---|---|
+| サーバーに参加中で、`former` ではなく、`is_admin` が true | `admin` |
+| サブアカウントで、持ち主が `member` か `obog` | `sub_user` |
+| 本アカウントで、終了も期限切れもしていない `memberships` がある | その `status` |
+| それ以外 | `none` |
 
 ### `sub_account_invites`
 サブアカウントの招待リンク（Alembic `0012_sub_account_invites`、#339）。リンクのトークンそのものは保存せず、ハッシュだけを保存します。

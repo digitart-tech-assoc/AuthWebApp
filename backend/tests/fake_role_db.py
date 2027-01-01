@@ -297,8 +297,8 @@ class FakeCursor:
 					self._rows = [(assigned_by,)]
 		elif q.startswith("SELECT 1 FROM user_memberships WHERE discord_id = %s AND membership_type = 'pre_member' FOR UPDATE"):
 			self._rows = [(1,)] if (params[0], "pre_member") in db.memberships else []
-		elif q.startswith("SELECT 1 FROM user_memberships WHERE discord_id = %s AND membership_type IN ('member', 'sub_user')"):
-			held = db.membership_types_of(params[0]) & {"member", "sub_user"}
+		elif q.startswith("SELECT 1 FROM user_memberships WHERE discord_id = %s AND membership_type IN ('member', 'sub_user', 'obog')"):
+			held = db.membership_types_of(params[0]) & {"member", "sub_user", "obog"}
 			self._rows = [(1,)] if held else []
 		elif q.startswith("SELECT 1 FROM payments p JOIN discord_accounts a"):
 			self._rows = [(1,)] if params[0] in db.paid_ids else []

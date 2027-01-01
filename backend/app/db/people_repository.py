@@ -14,6 +14,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from app.db.membership_history import SOURCE_SYNC, sync_memberships, update_expirations
+
 # 参加した日時。Discord の値があれば使う。なければ、参加中なら今の値を残し、戻ってきた人は現在の日時にする
 _JOINED_AT = "COALESCE({value}, CASE WHEN a.left_at IS NULL THEN a.joined_at END, now())"
 
@@ -33,6 +35,9 @@ class PeopleSyncResult:
 	records_linked: int
 	people_removed: int
 	people_restored: int
+	memberships_started: int
+	memberships_ended: int
+	expirations_changed: int
 
 
 def _ensure_and_lock_accounts(cur: Any, discord_ids: list[str]) -> int:
@@ -102,12 +107,19 @@ def _link_records(cur: Any, discord_ids: list[str]) -> int:
 
 
 def link_verified_request(cur: Any, join_request_id: str) -> None:
-	"""メールの確認が済んだ申請を、同じ大学メールを登録している人に結び付ける（呼び出し元のトランザクション。#366）。"""
+	"""メールの確認が済んだ申請を、同じ大学メールを登録している人に結び付ける（呼び出し元のトランザクション。#366）。
+
+	申請し直して区分が変わることがあるため、結び付いた人の仮会員の期限も計算し直す（#368）。
+	"""
 	cur.execute(_LINK_REQUESTS_BY_EMAIL.format(condition="j.id = %s"), (join_request_id,))
+	cur.execute("SELECT person_id FROM join_requests WHERE id = %s AND person_id IS NOT NULL", (join_request_id,))
+	row = cur.fetchone()
+	if row is not None:
+		update_expirations(cur, [row[0]])
 
 
-def _move_records(cur: Any, discord_ids: list[str], person_ids: list[Any]) -> None:
-	"""アカウントがなくなった人の支払い・申請・アンケートを、アカウントの今の人（持ち主）に移す。"""
+def _move_records(cur: Any, discord_ids: list[str], person_ids: list[Any], source: str) -> None:
+	"""アカウントがなくなった人の支払い・申請・アンケート・会員種別の履歴を、アカウントの今の人（持ち主）に移す。"""
 	moved = """
 		unnest(%s::text[], %s::uuid[]) AS t(discord_id, person_id)
 		JOIN discord_accounts a ON a.discord_id = t.discord_id
@@ -128,18 +140,31 @@ def _move_records(cur: Any, discord_ids: list[str], person_ids: list[Any]) -> No
 	# サブアカウントにできるのは有効な支払いのない人だけなので、移る支払いは取り消したものだけ
 	for table in ("payments", "join_requests", "member_survey_responses"):
 		cur.execute(f"UPDATE {table} r SET person_id = a.person_id FROM {moved}", (discord_ids, person_ids))
+	# 有効な会員種別は持ち主のものだけなので、終えてから移す
+	cur.execute(
+		f"""
+		UPDATE memberships r SET person_id = a.person_id, ended_at = COALESCE(r.ended_at, GREATEST(now(), r.started_at)),
+			end_reason = COALESCE(r.end_reason, %s)
+		FROM {moved}
+		""",
+		(source, discord_ids, person_ids),
+	)
 
 
-def sync_people(cur: Any, discord_ids: Iterable[str], lost_ids: Iterable[str] = ()) -> PeopleSyncResult | None:
+def sync_people(
+	cur: Any, discord_ids: Iterable[str], lost_ids: Iterable[str] = (), *, source: str = SOURCE_SYNC,
+) -> PeopleSyncResult | None:
 	"""呼び出し元のトランザクションで、discord_ids の人とアカウントの行を、今のテーブルに合わせる。
 
 	- 会員種別・プロフィール・申請のどれかがあり、人のいないアカウントに、人を作る（支払いは、記録するときに作る）
-	- 持ち主のいるサブアカウントを、持ち主の人に付け替える。アカウントがなくなった人は、支払い・申請・アンケートを持ち主に移して消す
+	- 持ち主のいるサブアカウントを、持ち主の人に付け替える。アカウントがなくなった人は、支払い・申請・アンケート・会員種別の履歴を持ち主に移して消す
 	- サブアカウントでなくなったら、持ち主の人から外す
 	- former のアカウントの種別と人は変えない
 	- プロフィール・申請・アンケートを、アカウントの人に結び付ける
+	- 人ごとの会員種別の履歴（memberships）を、今の会員種別に合わせる（#368）
 	lost_ids は、会員種別を失った人。ほかに会員種別がなければ、people.withdrawn_at を入れる。
 	ただし、サブアカウントを外した人は、持ち主も会員でなくなったときだけ入れる。
+	source は種別を変えた経路で、memberships に残す（membership_history の SOURCE_*）。
 	会員種別を変える処理では、今のテーブルを変えた後に呼ぶこと。
 	"""
 	ids = sorted(set(discord_ids))
@@ -255,7 +280,7 @@ def sync_people(cur: Any, discord_ids: Iterable[str], lost_ids: Iterable[str] = 
 	people_removed = 0
 	if previous_people:
 		moved_ids, person_ids = [row[0] for row in previous_people], [row[1] for row in previous_people]
-		_move_records(cur, moved_ids, person_ids)
+		_move_records(cur, moved_ids, person_ids, source)
 		cur.execute(
 			"""
 			DELETE FROM people p
@@ -292,9 +317,10 @@ def sync_people(cur: Any, discord_ids: Iterable[str], lost_ids: Iterable[str] = 
 			""",
 			(lost,),
 		)
+	memberships = sync_memberships(cur, ids, source)
 	return PeopleSyncResult(
 		accounts_added, accounts_updated, subs_released, people_added, subs_linked, records_linked,
-		people_removed, people_restored,
+		people_removed, people_restored, *memberships,
 	)
 
 

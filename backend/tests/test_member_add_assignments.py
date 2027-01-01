@@ -73,10 +73,12 @@ def test_member_add_for_existing_member_changes_nothing(member_db):
 	assert member_db.audit_logs == []
 
 
-@pytest.mark.parametrize("setup", ["row", "assignment"])
-def test_member_add_rejects_sub_user(member_db, setup):
+@pytest.mark.parametrize("setup", ["row", "assignment", "obog"])
+def test_member_add_rejects_sub_user_and_obog(member_db, setup):
 	if setup == "row":
 		member_db.add_membership("1", "sub_user")
+	elif setup == "obog":
+		member_db.add_membership("1", "obog")
 	else:
 		member_db.assign(SUB, "1")
 	before = (set(member_db.assignments), dict(member_db.memberships))

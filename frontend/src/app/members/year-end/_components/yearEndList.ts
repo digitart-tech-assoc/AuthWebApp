@@ -35,7 +35,11 @@ const APPLY_ERRORS: Record<string, string> = {
   obog_role_not_configured: "OB/OG のロールが設定されていないため、反映できません。システムの担当者に連絡してください。",
 };
 
-export function applyErrorMessage(code: string | null): string {
+/** who は、原因の人の表示名（分かるときだけ） */
+export function applyErrorMessage(code: string | null, who?: string): string {
+  if (code === "membership_assignment_invalid") {
+    return `${who ? `${who} さん` : "一部の人"}に、ほかの会員種別（sub垢 など）のロールも付いているため、反映できませんでした。だれの内容も変更していません。ロール管理のページで余分なロールを外してから、もう一度反映してください。`;
+  }
   return (code && APPLY_ERRORS[code]) || "反映できませんでした。何も変更していません。時間をおいて再度お試しください。";
 }
 

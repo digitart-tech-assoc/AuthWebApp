@@ -36,7 +36,10 @@ export default function ApplyPanel({ overview, onApplied }: { overview: YearEndO
     setError(null)
     const result = await applyYearEnd(overview.fiscal_year, overview.plan_token)
     if (result.ok) await push(`OB/OG への変更 ${counts.obog} 名、進級 ${counts.grade_up} 名を反映しました。`)
-    else setError(applyErrorMessage(result.code))
+    else {
+      const member = overview.members.find((m) => m.discord_id === result.discordId)
+      setError(applyErrorMessage(result.code, member?.name ?? member?.discord_name ?? undefined))
+    }
     setSending(false)
     setConfirming(null)
     // 内容が変わっていて反映できなかったときも、最新の一覧を確認できるようにする

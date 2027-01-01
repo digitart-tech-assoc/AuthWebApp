@@ -192,7 +192,7 @@
 
 | `action` | 対象 | 行うこと |
 |---|---|---|
-| `obog` | 「卒業して抜ける」と回答した人 | 会員ロールの割当を `OBOG_ROLE_IDS` に変え、会員種別を OB/OG にする。学年のロールは外し、学部学科のロールは残す |
+| `obog` | 「卒業して抜ける」と回答した人 | 会員ロールの割当を `OBOG_ROLE_IDS` に変え、会員種別を OB/OG にする。仮会員の行か割当が残っていれば外す。学年のロールは外し、学部学科のロールは残す |
 | `grade_up` | 区分が `continuing` で、届け出がない人 | 学年を 1 つ上げ、学年のロールの割当を変える |
 | `keep` | 「本学の大学院に進学」「留年・休学」の人。確認を始めた後に、本人が学年を変えた人 | 変えない |
 | `manual` | 卒業の対象者の未回答、「その他」「退学・転出」、区分が `review` の人など | 変えない（管理者が確認する） |
@@ -204,7 +204,7 @@
 - 変更は監査ログに `operation = 'year_end_apply'` で記録します。
 
 ### エラー (409)
-`not_started`、`still_open`（締め切りの前）、`plan_changed`（一覧を取得した後に、回答・学年・会員種別が変わった）、`obog_role_not_configured`（OB/OG にする人がいるのに `OBOG_ROLE_IDS` が未設定）。どれも、何も変更しません。
+`not_started`、`still_open`（締め切りの前）、`plan_changed`（一覧を取得した後に、回答・学年・会員種別が変わった）、`obog_role_not_configured`（OB/OG にする人がいるのに `OBOG_ROLE_IDS` が未設定）、`membership_assignment_invalid`（OB/OG にする人に sub垢 のロールも付いているなど、会員種別が 1 つにならない。`detail.discord_id` に原因の人の Discord ID が入る）。どれも、何も変更しません。
 
 ---
 

@@ -25,7 +25,8 @@ from app.core.profile_roles import RolePlan, department_role_plan, grade_role_ke
 from app.db.audit_repository import AuditContext, insert_audit_logs
 from app.db.connection import _connect, _log_db_access, limit_lock_wait, retry_on_deadlock
 from app.db.guild_repository import member_roles_audit_logs
-from app.db.membership_assignment_repository import is_member_or_sub_user, lock_memberships
+from app.db.membership_assignment_repository import has_joined_type, lock_memberships
+from app.db.membership_history import SOURCE_REGISTRATION
 from app.db.people_repository import has_active_payment, sync_people
 from app.db.profile_role_repository import apply_role_plans, fetch_department_roles, fetch_grade_roles, is_obog
 from app.utils.otp import verify_otp_code
@@ -219,7 +220,7 @@ def upsert_student_profile_and_promote(
 	"""学生プロフィールを保存し、pre_memberからmemberへ昇格する。
 
 	require_eligibility が True の場合、同一トランザクション内で入会資格
-	（pre_member かつ支払い済み、かつ member / sub垢 ではない）を確認し、
+	（pre_member かつ支払い済み、かつ member / sub垢 / OB/OG ではない）を確認し、
 	満たさなければ RegistrationNotEligibleError を送出してロールバックする。
 	sub垢 は、sub_user の行または sub_user_role_ids の割当で判断する（/members/member/add と同じ。#264）。
 	sub_user_role_ids は、渡し忘れでこの確認が抜けないよう、デフォルト値のないキーワード引数にしている
@@ -273,8 +274,8 @@ def upsert_student_profile_and_promote(
 					raise RegistrationNotEligibleError(NOT_ELIGIBLE_NOT_PAID)
 
 				# 新規入会かどうかはトランザクションの外（認証時の app_role）で判断しているため、
-				# member / sub垢 の人がこの経路に入っても、member と sub垢 の両方を持つ状態にしない（#264）
-				if is_member_or_sub_user(cur, discord_id, sub_user_role_ids):
+				# member / sub垢 / OB/OG の人がこの経路に入っても、2 つの種別を持つ状態にしない（#264・#368）
+				if has_joined_type(cur, discord_id, sub_user_role_ids):
 					raise RegistrationNotEligibleError(NOT_ELIGIBLE_ALREADY_MEMBER)
 
 				_ensure_email_verified(cur, discord_id, email_aoyama)
@@ -423,7 +424,7 @@ def upsert_student_profile_and_promote(
 				if grade_plan is not None:
 					role_plans.append(grade_plan)
 			apply_role_plans(cur, discord_id, role_plans, audit)
-			sync_people(cur, [discord_id])
+			sync_people(cur, [discord_id], source=SOURCE_REGISTRATION)
 
 			conn.commit()
 			return PromotionResult(final_profile_id, promoted, saved_grade, tuple(role_plans))

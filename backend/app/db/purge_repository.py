@@ -164,7 +164,7 @@ def _run(cur: Any, counts: Counter[str], name: str, sql: str, params: tuple[Any,
 
 
 def _purge_registration(cur: Any, ids: list[str], withdrawn_at: datetime | None, counts: Counter[str]) -> None:
-	"""登録情報・申請・アンケート・ログイン情報を消し、支払いの記録からメモと理由を消す。
+	"""登録情報・申請・アンケート・会員種別の履歴・ログイン情報を消し、支払いの記録からメモと理由を消す。
 
 	申請とアンケートは、人（person_id。#366）のほか、プロフィールのメール・学生番号でも探すため、プロフィールを最後に消す。
 	確認していないメール・学生番号は、ほかの人のものかもしれないため使わない。
@@ -206,6 +206,7 @@ def _purge_registration(cur: Any, ids: list[str], withdrawn_at: datetime | None,
 		cur, counts, "member_survey_responses",
 		"DELETE FROM member_survey_responses WHERE person_id = ANY(%s::uuid[])", (person_ids,),
 	)
+	_run(cur, counts, "memberships", "DELETE FROM memberships WHERE person_id = ANY(%s::uuid[])", (person_ids,))
 	for table in ("student_profiles", "otp_records", "year_end_responses", "pre_member_removal_log"):
 		_run(cur, counts, table, f"DELETE FROM {table} WHERE discord_id = ANY(%s)", (ids,))
 	_run(
@@ -271,7 +272,7 @@ def _purge_discord_ids(cur: Any, ids: list[str], counts: Counter[str]) -> None:
 	# 管理者として、ほかの人の記録に残した ID
 	for table, column in (
 		("payments", "recorded_by"), ("payments", "voided_by"),
-		("user_memberships", "assigned_by"), ("year_end_rounds", "started_by"),
+		("user_memberships", "assigned_by"), ("memberships", "granted_by"), ("year_end_rounds", "started_by"),
 	):
 		_run(cur, counts, f"{table}.{column}", f"UPDATE {table} SET {column} = NULL WHERE {column} = ANY(%s)", (ids,))
 	_run(

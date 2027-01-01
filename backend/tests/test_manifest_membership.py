@@ -247,12 +247,14 @@ def test_memberships_are_locked_with_common_lock(db):
 	assert set(db.advisory_locks) == {"membership"}
 
 
-def test_unrelated_type_change_on_partial_holder_is_allowed(db, monkeypatch):
-	# 既存データで member ロールの一部だけを持つ人でも、member 以外の種別の変更はできる
+def test_other_type_cannot_be_added_to_partial_holder(db, monkeypatch):
+	# 既存データで member ロールの一部だけを持つ人には、先に member を外さないと、ほかの種別を付けられない（#368）
 	monkeypatch.setenv("MEMBER_ROLE_IDS", f"{MEMBER},role-member-2")
 	db.assign(MEMBER, USER)
 
-	_patch({OBOG: _add(USER)})
+	with pytest.raises(MembershipAssignmentError):
+		_patch({OBOG: _add(USER)})
+	_patch({MEMBER: _remove(USER), OBOG: _add(USER)})
 
 	assert db.membership_types_of(USER) == {"obog"}
 
@@ -279,13 +281,14 @@ def test_removing_member_role_from_legacy_holder_is_allowed(db):
 	assert db.membership_types_of(USER) == {"sub_user"}
 
 
-def test_unrelated_type_change_on_legacy_holder_is_allowed(db):
+def test_third_type_cannot_be_added_to_legacy_holder(db):
 	db.assign(MEMBER, USER)
 	db.assign(SUB, USER)
 
-	_patch({OBOG: _add(USER)})
+	with pytest.raises(MembershipAssignmentError):
+		_patch({OBOG: _add(USER)})
 
-	assert db.membership_types_of(USER) == {"obog"}
+	assert db.membership_types_of(USER) == set()
 
 
 # --- エンドポイント ---
@@ -347,7 +350,6 @@ def test_put_endpoint_returns_400_on_invalid_membership(client, monkeypatch):
 
 @pytest.mark.parametrize(("changes", "held"), [
 	pytest.param({MEMBER: _remove(USER), OBOG: _add(USER)}, set(), id="obog"),
-	pytest.param({OBOG: _add(USER)}, {"grade-b4"}, id="member and obog"),
 	pytest.param({MEMBER: _remove(USER)}, {"grade-b4"}, id="neither"),
 ])
 def test_grade_roles_are_removed_when_saved_as_obog(db, changes, held):

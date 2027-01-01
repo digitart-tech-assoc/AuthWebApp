@@ -11,7 +11,7 @@
    - その種別のロールの割当を追加する。割当がないと、push のたびに Discord のロールが外され、reconcile で付け直される
    - member の割当は、sub_user の行または sub垢 の割当がある人には補完しない（1 で外すため）。
      sub垢 の割当があり、sub_user の行がなく member の行だけがある人は件数だけ数える（先に sync で揃える）
-   - 補完すると同時に持てない組（member と sub垢、pre-member と member / sub垢）になる場合は補完せず、件数だけ数える
+   - 補完すると同時に持てない組（member・sub垢・OB/OG・pre-member のうち 2 つ）になる場合は補完せず、件数だけ数える
      （例: OTP 検証済みでプロフィール未送信の、pre_member の行と member の割当を持つ人）
 3. 割当はあるが行がない人は、変更せず件数だけ数える（どちらを正とするか決められないため）
 
@@ -29,6 +29,7 @@ from app.db.audit_repository import AuditContext, insert_audit_logs
 from app.db.guild_repository import member_roles_audit_logs
 from app.db.connection import limit_lock_wait
 from app.db.membership_assignment_repository import EXCLUSIVE_TYPE_PAIRS, SAVE_MANAGED_TYPES, membership_audit_logs
+from app.db.membership_history import SOURCE_BACKFILL
 from app.db.people_repository import sync_people
 
 MEMBER = MembershipType.MEMBER
@@ -210,6 +211,6 @@ def run_backfill(conn: Any, *, apply: bool, audit: AuditContext | None = None) -
 		for discord_id in sorted(removed_types):
 			logs.extend(membership_audit_logs(discord_id, [], removed_types[discord_id]))
 		insert_audit_logs(cur, audit, logs)
-		sync_people(cur, removed_types, lost_ids=removed_types)
+		sync_people(cur, removed_types, lost_ids=removed_types, source=SOURCE_BACKFILL)
 	conn.commit()
 	return plan
