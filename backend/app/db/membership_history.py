@@ -22,6 +22,7 @@ SOURCE_MEMBER_ADD = "member_add"  # 会員管理の画面
 SOURCE_ROLES_SAVE = "roles_save"  # ロール管理の画面の保存
 SOURCE_YEAR_END = "year_end"  # 年度末の一括反映
 SOURCE_SUB_ACCOUNT = "sub_account"  # サブアカウントの登録
+SOURCE_MERGE = "merge"  # アカウントを変えた人の統合
 SOURCE_EXPIRED = "expired"  # 仮会員の期限切れ
 SOURCE_BACKFILL = "backfill"  # fix_membership_assignments
 SOURCE_DEV = "dev"  # 開発用の切り替え

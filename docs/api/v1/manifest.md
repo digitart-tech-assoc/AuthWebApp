@@ -287,6 +287,7 @@ Discord のロールと Bot のメンバー情報を読み、push・`POST /api/v
 | `owner_not_eligible` | 持ち主が、保存後の状態で `member` でも `obog` でもない、サブアカウントである、または本人である |
 | `owner_limit_reached` | 持ち主のサブアカウントが上限（`SUB_ACCOUNT_LIMIT`。1 つ）を超える |
 | `has_member_records` | サブアカウントにする人に、取り消していない支払いの記録（`payments`）か学生情報（`student_profiles`）がある |
+| `former_account` | 別のアカウントに統合した、前のアカウント（#429）に、会員種別のロールを付けようとした（sub垢 以外も対象） |
 
 - すでに `sub_user` の行がある人の分と、sub垢 を付けない人の分は使いません（エラーにもしません）。
 - 持ち主を変えるときは、sub垢 をいったん外して保存してから、付け直します。

@@ -17,6 +17,7 @@ from app.db.guild_repository import member_roles_audit_logs, replace_role_assign
 from app.db.membership_assignment_repository import (
 	SAVE_MANAGED_TYPES,
 	has_joined_type,
+	is_former_account,
 	lock_memberships,
 	membership_audit_logs,
 )
@@ -487,6 +488,7 @@ def register_pre_member(discord_id: str, source: str | None = None, audit: Audit
 	Bot が参加時に付けるロールを決められるよう、結果の membership_type で種別を返す（#342）。
 	sub_user の行がなければ、member、obog の順に、行がある種別とする。行がない（sub垢 の割当だけの）人は sub_user とする。
 	両方の行がある人（既存データ）は、Bot の同期・membership_backfill と同じく sub_user を優先する。
+	別のアカウントに統合した前のアカウントは、登録せず、membership_type を former にして返す（#429）。
 
 	会員が再参加した場合も含め、discord_accounts を参加中にする（#364）。
 
@@ -499,13 +501,27 @@ def register_pre_member(discord_id: str, source: str | None = None, audit: Audit
 		audit: 渡すと、ロール割り当てを実際に追加したときに同じトランザクションで監査ログに記録する
 		
 	Returns:
-		{"discord_id": "...", "created": True/False, "membership_type": "pre_member" / "member" / "sub_user" / "obog"}
+		{"discord_id": "...", "created": True/False, "membership_type": "pre_member" / "member" / "sub_user" / "obog" / "former"}
 	"""
 	pre_member_role_id = os.getenv("PRE_MEMBER_ROLE_ID", "").strip()
 	sub_user_role_ids = membership_role_ids()[MembershipType.SUB_USER]
 	with _connect() as conn:
 		with conn.cursor() as cur:
 			lock_memberships(cur)
+
+			if is_former_account(cur, discord_id):
+				logger.info("register_pre_member: skipped (former account)")
+				mark_account_joined(cur, discord_id)
+				return {
+					"discord_id": discord_id,
+					"created": False,
+					"membership_type": "former",
+					"message": "Former account of a merged person",
+					"assigned_at": None,
+					"assigned_by": None,
+					"pre_member_role_id": pre_member_role_id or None,
+					"role_assignment_created": False,
+				}
 
 			if has_joined_type(cur, discord_id, sub_user_role_ids):
 				logger.info("register_pre_member: skipped (already member, sub_user or obog)")
@@ -770,6 +786,8 @@ def add_to_member_list(
 			# sub垢・OB/OG の人を member にすると、2 つの種別を持つ状態になるため拒否する（#251・#368）
 			if has_joined_type(cur, discord_id, sub_user_role_ids):
 				raise ValueError("sub_user or obog cannot be added as member")
+			if is_former_account(cur, discord_id):
+				raise ValueError("former account cannot be added as member")
 			
 			# Add to user_memberships as member
 			cur.execute(

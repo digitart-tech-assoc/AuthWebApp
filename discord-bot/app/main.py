@@ -81,6 +81,7 @@ async def on_member_join(member: discord.Member) -> None:
 	- sub_user: sub垢 ロール（登録済みのサブアカウントの参加・再参加）
 	- member: 会員ロール（再参加した会員。それ以外のロールは次の push で割当に合わせて付く。#383）
 	- obog: OB/OG ロール（再参加した OB/OG。#368）
+	- former: 付けない（別のアカウントに統合した、前のアカウント。#429）
 	- pre_member、または Backend に確認できなかったとき: pre-member ロール
 
 	reconcile の実行中は、同じ変更を両方が記録しないよう、JOIN_LOCK_TIMEOUT_SECONDS まで終わるのを待つ（#229）。
@@ -110,6 +111,8 @@ async def on_member_join(member: discord.Member) -> None:
 			await _assign_roles(member, SUB_USER_ROLE_IDS, "sub-user")
 		elif membership_type == "obog":
 			await _assign_roles(member, OBOG_ROLE_IDS, "obog")
+		elif membership_type == "former":
+			logger.info(f"No role assigned to {member.id}: former account of a merged person")
 		else:
 			await _assign_roles(member, PRE_MEMBER_ROLE_ID, "pre-member")
 
@@ -183,7 +186,7 @@ async def _refetch_member(member: discord.Member) -> discord.Member:
 async def _register_pre_member(discord_id: int) -> str | None:
 	"""Backend に pre_member として登録し、登録後の会員種別を返す。確認できなかったときは None を返す。
 
-	member / sub_user / obog の人は登録されず、その種別が返る。
+	member / sub_user / obog の人と、統合した前のアカウント（former）は登録されず、その種別が返る。
 	"""
 	try:
 		async with httpx.AsyncClient(timeout=5.0) as client:
@@ -196,7 +199,7 @@ async def _register_pre_member(discord_id: int) -> str | None:
 				logger.error(f"Failed to register {discord_id} in pre_member_list: {response.status_code}")
 				return None
 			membership_type = response.json()["result"].get("membership_type")
-			if membership_type in ("member", "sub_user", "obog"):
+			if membership_type in ("member", "sub_user", "obog", "former"):
 				logger.info(f"Not registered {discord_id} in pre_member_list: already {membership_type}")
 			else:
 				logger.info(f"Registered {discord_id} in pre_member_list")

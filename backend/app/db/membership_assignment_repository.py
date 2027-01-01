@@ -95,9 +95,15 @@ def fetch_sub_account_ids(cur: Any, owner_discord_id: str) -> list[str]:
 	return [row[0] for row in cur.fetchall()]
 
 
+def is_former_account(cur: Any, discord_id: str) -> bool:
+	"""別のアカウントに統合した、前のアカウントか（権限を付けない。#429）。"""
+	cur.execute("SELECT 1 FROM discord_accounts WHERE discord_id = %s AND account_type = 'former'", (discord_id,))
+	return cur.fetchone() is not None
+
+
 def has_member_records(cur: Any, discord_id: str) -> bool:
-	"""取り消していない支払いか学生プロフィールがあるか（ある人は、統合できるまでサブアカウントにしない。#364）。"""
-	if has_active_payment(cur, discord_id):
+	"""取り消していない支払いか学生プロフィールがあるか、統合した前のアカウントか（サブアカウントにしない。#364・#429）。"""
+	if has_active_payment(cur, discord_id) or is_former_account(cur, discord_id):
 		return True
 	cur.execute("SELECT 1 FROM student_profiles WHERE discord_id = %s", (discord_id,))
 	return cur.fetchone() is not None
@@ -298,6 +304,8 @@ def apply_membership_changes(
 		for m_type in sorted(types):
 			if 0 < held_counts[m_type] < len(type_role_ids[m_type]):
 				raise MembershipAssignmentError(MembershipAssignmentError.PARTIAL, discord_id, (m_type,))
+		if any(held_counts[m_type] > 0 for m_type in types) and is_former_account(cur, discord_id):
+			raise MembershipAssignmentError(MembershipAssignmentError.FORMER_ACCOUNT, discord_id, tuple(sorted(types)))
 		for first, second in EXCLUSIVE_TYPE_PAIRS:
 			if (first in types or second in types) and has_type[first] and has_type[second]:
 				raise MembershipAssignmentError(MembershipAssignmentError.EXCLUSIVE, discord_id, (first, second))

@@ -19,6 +19,7 @@ from app.api.v1.contact import router as contact_router
 from app.api.v1.student import router as student_router
 from app.api.v1.members import router as members_router
 from app.api.v1.survey import router as survey_router
+from app.api.v1.person_merge import router as person_merge_router
 from app.api.v1.sub_accounts import router as sub_accounts_router
 from app.api.v1.year_end import router as year_end_router
 from app.db.connection import dispose_pool, ping_database
@@ -133,6 +134,7 @@ app.include_router(join_router)
 app.include_router(contact_router)
 app.include_router(student_router)
 app.include_router(members_router)
+app.include_router(person_merge_router)
 app.include_router(survey_router)
 app.include_router(sub_accounts_router)
 app.include_router(year_end_router)

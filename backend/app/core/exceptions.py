@@ -46,12 +46,15 @@ class MembershipAssignmentError(ValueError):
 	OWNER_NOT_ELIGIBLE = "owner_not_eligible"
 	OWNER_LIMIT_REACHED = "owner_limit_reached"
 	HAS_MEMBER_RECORDS = "has_member_records"
+	# 統合で使わなくなったアカウントに、種別のロールを付けようとした（#429）
+	FORMER_ACCOUNT = "former_account"
 
-	_SUB_ACCOUNT_DETAILS: dict[str, str] = {
+	_FIXED_DETAILS: dict[str, str] = {
 		OWNER_REQUIRED: "sub垢 を付けるには、持ち主を指定してください",
 		OWNER_NOT_ELIGIBLE: "サブアカウントの持ち主にできるのは、member か OB/OG の人だけです",
 		OWNER_LIMIT_REACHED: "持ち主のサブアカウントの数が上限に達しています",
 		HAS_MEMBER_RECORDS: "支払いの記録か学生情報があるため、サブアカウントにできません",
+		FORMER_ACCOUNT: "別のアカウントに統合した、前のアカウントです。会員種別のロールは付けられません",
 	}
 
 	def __init__(self, reason: str, discord_id: str, membership_types: tuple[str, ...]) -> None:
@@ -62,8 +65,8 @@ class MembershipAssignmentError(ValueError):
 
 	@property
 	def response_detail(self) -> str:
-		if self.reason in self._SUB_ACCOUNT_DETAILS:
-			return f"{self.discord_id}: {self._SUB_ACCOUNT_DETAILS[self.reason]}"
+		if self.reason in self._FIXED_DETAILS:
+			return f"{self.discord_id}: {self._FIXED_DETAILS[self.reason]}"
 		names = " と ".join(f"'{t}'" for t in self.membership_types)
 		if self.reason == self.PARTIAL:
 			return f"{self.discord_id}: 会員種別 {names} のロールは、すべて付けるか、すべて外してください"
@@ -167,6 +170,38 @@ class PaymentRecordError(Exception):
 		"not_recorded": "支払いの記録がありません",
 		"not_recorder": "記録を取り消せるのは、その支払いを記録した管理者だけです",
 		"already_joined": "本入会が済んでいるため、記録を取り消せません",
+	}
+
+	def __init__(self, code: str) -> None:
+		self.code = code
+		super().__init__(self.response_detail)
+
+	@property
+	def response_detail(self) -> str:
+		return self.MESSAGES[self.code]
+
+
+class PersonMergeError(Exception):
+	"""アカウントを変えた人の統合ができない（#429）
+
+	レスポンスの detail には、code と response_detail（固定文言）を使う。
+	"""
+
+	MESSAGES = {
+		"same_account": "前のアカウントと今のアカウントに、同じものが指定されています",
+		"old_not_found": "前のアカウントに、引き継ぐ記録がありません",
+		"old_in_server": "前のアカウントが、まだサーバーにいます",
+		"new_not_in_server": "今のアカウントが、サーバーにいません",
+		"sub_account": "サブアカウントは統合できません",
+		"already_merged": "この 2 つのアカウントは、すでに統合されています",
+		"new_is_former": "今のアカウントは、ほかの人の前のアカウントです",
+		"both_have_profile": "両方のアカウントに、学生情報が登録されています",
+		"membership_conflict": "片方が会員、もう片方が OB/OG です",
+		"sub_account_limit": "サブアカウントの数が上限を超えます",
+		"role_not_configured": "引き継ぐ会員種別のロールが設定されていません",
+		"survey_overlap": "両方のアカウントで、同じ年度のアンケートに答えています",
+		"year_end_overlap": "両方のアカウントに、同じ年度の進級・卒業の回答があります",
+		"plan_changed": "確認した後に、統合する内容が変わりました",
 	}
 
 	def __init__(self, code: str) -> None:

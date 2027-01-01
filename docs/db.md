@@ -115,6 +115,7 @@ CREATE INDEX idx_role_audit_logs_occurred_at ON role_audit_logs (occurred_at DES
 | | `membership_backfill` | 保守用スクリプト `python -m app.scripts.fix_membership_assignments --apply`（[backend.md](backend.md) の「保守用スクリプト」） |
 | | `sub_account_register` | `POST /api/v1/sub-accounts/invites/accept`（サブアカウントの登録と、Discord のロールの更新） |
 | | `year_end_apply` | `POST /api/v1/year-end/apply`（進級・卒業の一括反映。#358） |
+| | `person_merge` | `POST /api/v1/members/merge`（アカウントを変えた人の統合。#429） |
 | `system` | `db` | DB への変更 |
 | | `discord` | Discord への変更 |
 | `target_type` | `category` | `target_id` = カテゴリ ID |
@@ -124,6 +125,7 @@ CREATE INDEX idx_role_audit_logs_occurred_at ON role_audit_logs (occurred_at DES
 | | `membership` | `target_id` = Discord ユーザー ID（`user_memberships` の会員種別の追加・削除。マニフェスト保存・admin ロールの変更の取り込み・保守用スクリプトで使う） |
 | | `paid_invitation` | `target_id` = 支払った人の Discord ユーザー ID（入会費の支払いの記録・取り消し。`member/add` で記録される場合も含む。#349） |
 | | `student_profile` | `target_id` = Discord ユーザー ID（一括反映で上げた学年だけ。`before` と `after` は `{"grade": 3}` の形） |
+| | `person` | `target_id` = `people.id`（アカウントを変えた人の統合。#429） |
 | `action` | `create` / `update` / `delete` | 作成・更新・削除 |
 | | `rename_id` | 仮 ID（`draft-…`）、または Discord で削除されたロールの古い ID を、push で作成したロールの ID に置き換え（#322） |
 | | `reorder` | 並び順の変更 |
@@ -276,6 +278,7 @@ CREATE UNIQUE INDEX uq_memberships_active ON memberships (person_id) WHERE ended
 | `year_end` | 年度末の一括反映 |
 | `sub_account` | サブアカウントの登録（参加したときの仮会員の履歴は、持ち主に移す） |
 | `expired` | 仮会員の期限切れ |
+| `merge` | アカウントを変えた人の統合（引き継がないほうの履歴を終える。#429） |
 | `migration` / `sync` / `backfill` / `dev` | マイグレーション / `sync_people` などでの補正 / `fix_membership_assignments` / 開発用の切り替え |
 
 - **サブアカウント:** 行を作りません。持ち主の種別から権限を求めます。
@@ -423,7 +426,7 @@ CREATE UNIQUE INDEX uq_discord_accounts_active_main ON discord_accounts (person_
 
 - **人を作るとき:** 会員種別（`member` / `obog` / `pre_member`）・学生情報・支払い・申請のどれかがある Discord ID に、1 人ずつ作ります（支払いは、記録するときに作ります）。ログインしただけの人・Bot・`admin` だけの人は、`person_id` が `NULL` です。
 - **サブアカウント:** `user_memberships.owner_discord_id` の人に結び付け、`account_type` を `sub` にします。参加したときに作られた人は、アカウントがなくなるため消します。サブアカウントでなくなると `main` に戻し、`person_id` を `NULL` にします（申請などの記録がある人には、新しい人を作ります）。持ち主が会員のままなら、退会にはしません。持ち主の分からない既存の `sub_user` は、`main` のまま `person_id` を `NULL` にします。
-- **`former`:** アカウントの統合（#429）で使う、前に使っていたアカウントです。今は、この値を入れる処理はありません。
+- **`former`:** 別のアカウントに統合した、前のアカウントです（#429。[person-merge.md](api/v1/person-merge.md)）。統合先と同じ人に結び付けたまま残します。サーバーに戻ってきても `former` のままで、会員種別とロールは付けません。
 - **退会と退出の違い:** 会員種別を失うと `people.withdrawn_at` に、サーバーを抜けると `discord_accounts.left_at` に日時が入ります。サーバーを抜けただけでは退会にしません。
 - **退会した後の削除:** `python -m app.scripts.purge_withdrawn` で、`withdrawn_at` から 14 日たった人の登録情報を消します（#428。[backend.md](backend.md) の「保守用スクリプト」）。この 2 つのテーブルでは名前とアイコンを空にし、保存期限を過ぎたら `discord_accounts` の行も消します。`people` の行は残します。
 - **`joined_at` と `left_at` の更新:** 参加はすぐに、退出は次の「Discord から同期」で反映します。移行のときは仮の日時が入り、最初の同期で、参加中の人の `joined_at` が Discord の参加日時に変わります。
