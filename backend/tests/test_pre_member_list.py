@@ -15,42 +15,79 @@ from app.db import membership_repository as repo
 from app.services import discord_client
 
 
-@pytest.mark.asyncio
-async def test_waits_for_bucket_reset_when_fetching_each_member(monkeypatch):
-	"""一覧の人数分、同じバケットへ続けて送るので、すべての取得で wait_for_bucket_reset=True を渡す。"""
+def _member(discord_id, username=None, display_name=None, has_left=False):
+	"""DB から取得した 1 人分（Discord の名前に関わる項目だけ）"""
+	return {
+		"discord_id": discord_id, "discord_username": username, "discord_display_name": display_name, "has_left": has_left,
+	}
+
+
+@pytest.fixture
+def fetch(monkeypatch):
+	"""全メンバーの一覧の取得を差し替える"""
+	mock = AsyncMock(return_value=[
+		{"user_id": "100", "username": "new_100", "display_name": "見本"},
+		{"user_id": "200", "username": "new_200", "display_name": "new_200"},
+	])
+	monkeypatch.setattr(members_api, "fetch_all_guild_members", mock)
 	monkeypatch.setattr(members_api, "DISCORD_TOKEN", "token")
 	monkeypatch.setattr(members_api, "DISCORD_GUILD_ID", "1")
-	monkeypatch.setattr(
-		members_api,
-		"get_pre_member_list_with_users",
-		lambda search, include_joined: [{"discord_id": "100"}, {"discord_id": "200"}, {"discord_id": "300"}],
-	)
-	fetch = AsyncMock(return_value={"username": "name", "display_name": None})
-	monkeypatch.setattr(members_api, "fetch_guild_member", fetch)
+	return mock
 
+
+async def _names(monkeypatch, *members):
+	"""一覧の応答の {Discord ID: (ユーザー名, 表示名)}"""
+	monkeypatch.setattr(members_api, "get_pre_member_list_with_users", lambda search, include_joined: list(members))
 	response = await members_api.get_pre_member_list(search=None, include_joined=False, _principal={})
-
 	assert response["ok"] is True
-	assert fetch.await_count == 3
-	assert all(call.kwargs.get("wait_for_bucket_reset") is True for call in fetch.await_args_list)
+	# DB から受け取った内部の項目は、応答に含めない
+	assert all("has_left" not in m for m in response["data"])
+	return {m["discord_id"]: (m["discord_username"], m["discord_display_name"]) for m in response["data"]}
 
 
 @pytest.mark.asyncio
-async def test_username_is_not_replaced_by_the_display_name(monkeypatch):
-	"""ニックネームがある人でも、ユーザー名をそのまま返す（検索と、同じ名前の人の見分けに使う。#425）"""
-	monkeypatch.setattr(members_api, "DISCORD_TOKEN", "token")
-	monkeypatch.setattr(members_api, "DISCORD_GUILD_ID", "1")
-	monkeypatch.setattr(
-		members_api, "get_pre_member_list_with_users", lambda search, include_joined: [{"discord_id": "100"}],
-	)
-	monkeypatch.setattr(
-		members_api, "fetch_guild_member", AsyncMock(return_value={"username": "sample_user", "display_name": "見本"}),
-	)
+async def test_discord_is_not_called_when_all_names_are_saved(monkeypatch, fetch):
+	"""ユーザー名は表示名に置き換えない（検索と、同じ名前の人の見分けに使う。#425）"""
+	names = await _names(monkeypatch, _member("100", "sample_user", "見本"), _member("200", "other", None))
+	assert names == {"100": ("sample_user", "見本"), "200": ("other", None)}
+	fetch.assert_not_awaited()
 
-	response = await members_api.get_pre_member_list(search=None, include_joined=False, _principal={})
 
-	member = response["data"][0]
-	assert (member["discord_username"], member["discord_display_name"]) == ("sample_user", "見本")
+@pytest.mark.asyncio
+async def test_missing_names_are_fetched_at_once(monkeypatch, fetch):
+	"""名前がない人が何人いても、全メンバーの一覧を 1 回だけ取得する（#453）。保存した名前は変えない"""
+	names = await _names(
+		monkeypatch, _member("100"), _member("200"), _member("300"), _member("400", "saved", "保存済み"),
+	)
+	assert names == {
+		"100": ("new_100", "見本"), "200": ("new_200", "new_200"),
+		"300": ("(ユーザー情報取得失敗)", None), "400": ("saved", "保存済み"),
+	}
+	fetch.assert_awaited_once_with("1", "token")
+
+
+@pytest.mark.asyncio
+async def test_discord_is_not_called_for_members_who_left(monkeypatch, fetch):
+	"""抜けた人は全メンバーの一覧にいないため、読み込みのたびに取得しない"""
+	names = await _names(monkeypatch, _member("300", has_left=True), _member("400", "saved", "保存済み", has_left=True))
+	assert names == {"300": ("(ユーザー情報取得失敗)", None), "400": ("saved", "保存済み")}
+	fetch.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_list_is_returned_when_discord_fails(monkeypatch, fetch, caplog):
+	fetch.side_effect = RuntimeError("secret 100")
+	names = await _names(monkeypatch, _member("100"), _member("400", "saved", "保存済み"))
+	assert names == {"100": ("(ユーザー情報取得失敗)", None), "400": ("saved", "保存済み")}
+	assert "secret" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_saved_names_are_returned_without_token(monkeypatch, fetch):
+	monkeypatch.setattr(members_api, "DISCORD_TOKEN", "")
+	names = await _names(monkeypatch, _member("100"), _member("400", "saved", "保存済み"))
+	assert names == {"100": ("(token not configured)", None), "400": ("saved", "保存済み")}
+	fetch.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -112,12 +149,12 @@ def rows(monkeypatch):
 def test_list_adds_application_and_join_status(rows):
 	day = datetime(2026, 4, 10, tzinfo=timezone.utc)
 	rows.fetchall.return_value = [
-		("1", day, True, "pre_member", "見本 一", "aa125001@aoyama.ac.jp", "aoyama-student", None),
-		("2", day, False, "pre_member", None, None, None, None),
-		("3", day, True, "pre_member", None, None, None, None),
-		("3", day, True, "member", None, None, None, None),
-		("4", day, True, "member", "見本 四", "aa125004@aoyama.ac.jp", "aoyama-student", "1A125999"),
-		("5", day, True, "member", "見本 五", "aa125005@aoyama.ac.jp", "aoyama-student", None),
+		("1", day, True, "pre_member", "見本 一", "aa125001@aoyama.ac.jp", "aoyama-student", None, None, None, False),
+		("2", day, False, "pre_member", None, None, None, None, None, None, False),
+		("3", day, True, "pre_member", None, None, None, None, None, None, False),
+		("3", day, True, "member", None, None, None, None, None, None, False),
+		("4", day, True, "member", "見本 四", "aa125004@aoyama.ac.jp", "aoyama-student", "1A125999", None, None, False),
+		("5", day, True, "member", "見本 五", "aa125005@aoyama.ac.jp", "aoyama-student", None, None, None, False),
 	]
 
 	one, two, three, four, five = repo.get_pre_member_list_with_users(include_joined=True)
@@ -157,7 +194,7 @@ def test_only_admin_can_get_the_list(client, monkeypatch, role):
 def test_personal_information_is_not_logged(client, rows, caplog):
 	main.app.dependency_overrides[get_current_principal] = lambda: {"sub": "s", "app_role": "admin"}
 	rows.fetchall.return_value = [
-		("1", None, False, "pre_member", "見本 一", "aa125001@aoyama.ac.jp", "aoyama-student", None),
+		("1", None, False, "pre_member", "見本 一", "aa125001@aoyama.ac.jp", "aoyama-student", None, None, None, False),
 	]
 	with caplog.at_level("DEBUG"):
 		ok = client.get("/api/v1/members/pre_member/list?include_joined=true")
