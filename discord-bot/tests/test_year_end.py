@@ -13,10 +13,15 @@ from app import main, year_end
 
 USER_ID = 300000000000000003
 USERNAME = "test-username"
+GUILD_ID = 100000000000000001
+OTHER_GUILD_ID = 100000000000000002
 
 
 class YearEndButtonTest(unittest.TestCase):
-	def _press(self, custom_id="year_end:2026:graduate", backend=None, type_=discord.InteractionType.component):
+	def _press(
+		self, custom_id="year_end:2026:graduate", backend=None, type_=discord.InteractionType.component,
+		guild_id=GUILD_ID, configured_guild_id=str(GUILD_ID),
+	):
 		requests: list[httpx.Request] = []
 
 		def handle(request: httpx.Request) -> httpx.Response:
@@ -27,13 +32,17 @@ class YearEndButtonTest(unittest.TestCase):
 
 		interaction = SimpleNamespace(
 			type=type_,
+			guild_id=guild_id,
 			data={"custom_id": custom_id},
 			user=SimpleNamespace(id=USER_ID, name=USERNAME),
 			response=SimpleNamespace(defer=mock.AsyncMock()),
 			followup=SimpleNamespace(send=mock.AsyncMock()),
 		)
 		client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
-		with mock.patch.object(year_end.httpx, "AsyncClient", return_value=client):
+		with (
+			mock.patch.object(year_end.httpx, "AsyncClient", return_value=client),
+			mock.patch.object(main, "DISCORD_GUILD_ID", configured_guild_id),
+		):
 			asyncio.run(main.on_interaction(interaction))
 		return interaction, requests
 
@@ -75,6 +84,19 @@ class YearEndButtonTest(unittest.TestCase):
 				interaction, requests = self._press(**args)
 				self.assertEqual(requests, [])
 				interaction.response.defer.assert_not_awaited()
+
+	def test_ignores_buttons_of_other_guilds(self) -> None:
+		"""同じ Bot を使う別のサーバーのボタンには、応答も保存もしない（#461）"""
+		for args in (
+			{"guild_id": OTHER_GUILD_ID},
+			{"guild_id": None},  # DM
+			{"configured_guild_id": ""},
+		):
+			with self.subTest(args):
+				interaction, requests = self._press(**args)
+				self.assertEqual(requests, [])
+				interaction.response.defer.assert_not_awaited()
+				interaction.followup.send.assert_not_awaited()
 
 
 if __name__ == "__main__":
