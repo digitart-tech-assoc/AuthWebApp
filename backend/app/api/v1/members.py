@@ -48,7 +48,7 @@ from app.db.repository import (
     get_member_lists,
 )
 from app.services.admin_membership import AdminRoleConfigurationError, reconcile_admins, sync_admin_membership
-from app.services.discord_client import fetch_guild_member, redact_snowflakes
+from app.services.discord_client import fetch_all_guild_members
 
 
 router = APIRouter(prefix="/api/v1/members", tags=["members"])
@@ -227,6 +227,30 @@ async def cleanup_pre_members_endpoint(
 		raise HTTPException(status_code=500, detail="Failed to clean up pre-members")
 
 
+async def _fill_discord_names(members: list[dict]) -> None:
+	"""名前が DB にない人（最後の同期の後に参加した人など）の名前を、全メンバーの一覧からまとめて補う。
+
+	何人いても、一覧の取得は 1 回だけ。サーバーを抜けたと分かっている人は、一覧にいないため取得の理由にしない。
+	取得に失敗しても、一覧は返せるようにする。
+	"""
+	nameless = [member for member in members if not member["discord_username"]]
+	missing_label = "(ユーザー情報取得失敗)"
+	names: dict[str, dict] = {}
+	if not DISCORD_TOKEN or not DISCORD_GUILD_ID:
+		missing_label = "(token not configured)"
+	elif any(not member["has_left"] for member in nameless):
+		try:
+			names = {m["user_id"]: m for m in await fetch_all_guild_members(DISCORD_GUILD_ID, DISCORD_TOKEN)}
+		except Exception as e:
+			log_exception_without_message(logger, "fetch_all_guild_members for pre-member list", e, level=logging.WARNING)
+	for member in nameless:
+		found = names.get(member["discord_id"], {})
+		member["discord_username"] = found.get("username") or missing_label
+		member["discord_display_name"] = found.get("display_name")
+	for member in members:
+		del member["has_left"]
+
+
 @router.get("/pre_member/list")
 async def get_pre_member_list(
 	search: str | None = Query(None),
@@ -239,58 +263,11 @@ async def get_pre_member_list(
 	- search: discord_id で検索
 	- include_joined: 今年度に本入会を終えた人も含める
 
-	Discord APIからユーザー名と表示名を取得して附属させる。
+	Discord の名前は DB に保存した値を使い、ない人がいるときだけ Discord から補う（#453）。
 	"""
 	try:
 		result = await asyncio.to_thread(get_pre_member_list_with_users, search, include_joined)
-		
-		# Discord API から各ユーザーの username を取得（セマフォで並列化 + リトライ付き）
-		if DISCORD_TOKEN and DISCORD_GUILD_ID:
-			concurrency = 5
-			max_retries = 2
-			sem = asyncio.Semaphore(concurrency)
-
-			async def _fetch_with_sem(member):
-				async with sem:
-					for attempt in range(max_retries + 1):
-						try:
-							# 一覧の人数分、同じバケットへ続けて送るので、残りが 0 ならリセットまで待つ
-							result_member = await fetch_guild_member(
-								DISCORD_GUILD_ID,
-								member["discord_id"],
-								DISCORD_TOKEN,
-								wait_for_bucket_reset=True,
-							)
-							if result_member is None:
-								if attempt < max_retries:
-									await asyncio.sleep(0.5 * (attempt + 1))
-									continue
-								else:
-									return None
-							return result_member
-						except Exception as e:
-							if attempt < max_retries:
-								logger.warning("[RETRY %d] Failed to fetch Discord user: %s", attempt + 1, redact_snowflakes(e))
-								await asyncio.sleep(0.5 * (attempt + 1))
-							else:
-								logger.error("[FAILED] Fetch Discord user failed after %d attempts: %s", max_retries + 1, redact_snowflakes(e))
-								return None
-					return None
-
-			tasks = [_fetch_with_sem(member) for member in result]
-			discord_members = await asyncio.gather(*tasks)
-			for member, discord_member in zip(result, discord_members):
-				if discord_member and isinstance(discord_member, dict):
-					member["discord_username"] = discord_member.get("username") or "(unknown)"
-					member["discord_display_name"] = discord_member.get("display_name")
-				else:
-					member["discord_username"] = "(ユーザー情報取得失敗)"
-					member["discord_display_name"] = None
-		else:
-			for member in result:
-				member["discord_username"] = "(token not configured)"
-				member["discord_display_name"] = None
-		
+		await _fill_discord_names(result)
 		return {"ok": True, "data": result}
 	except Exception as e:
 		log_exception_without_message(logger, "get_pre_member_list", e)

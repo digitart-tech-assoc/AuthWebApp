@@ -37,7 +37,9 @@
 
 * `discord_username`: Discord のユーザー名（`username`）。ニックネームや表示名には置き換えない
 * `discord_display_name`: サーバーでのニックネーム。なければ Discord の表示名（`global_name`）、それもなければユーザー名
-* Discord から取得できない人は、`discord_username` が `(ユーザー情報取得失敗)`、`discord_display_name` が `null` になる
+* Discord の名前は、最後の「Discord から同期」（[roles.md](roles.md) の `POST /api/v1/roles/members/sync`）で `discord_accounts` に保存した値を返す（#453）。Discord で変えた名前は、次の同期まで反映されない。サーバーを抜けた人は、抜ける前に保存した名前になる
+  * 名前が保存されていない人（同期の後に参加した人など）がいるときだけ、Discord から全メンバーの一覧をまとめて取得して補う（1000 人ごとに 1 リクエスト）。抜けたと分かっている人だけなら取得しない
+  * それでも分からない人は、`discord_username` が `(ユーザー情報取得失敗)`、`discord_display_name` が `null` になる。Discord からの取得に失敗しても、一覧は返す
 * `name`・`student_number`・`form_type`: その人に結び付いた申請の内容。「Discord で参加」（[join.md](join.md#post-apiv1joindiscord)）で結び付くほか、招待リンクから参加した人も、本入会で大学メールを確認すると、同じメールの認証済みの申請が結び付く（#366）。結び付きがない人は `null`。複数の申請に結び付いている人は、最後に結び付けた申請を使う
 * 本入会を終えた人（`join_status` が `completed`）の `name`・`student_number` は、登録済みのプロフィール（`student_profiles`）の値を優先し、なければ申請の値を使う（#422）
 * `student_number`: 在学生向けフォーム（`aoyama-student`）の大学メールから求める。ほかの区分は、プロフィールの値がなければ `null`
