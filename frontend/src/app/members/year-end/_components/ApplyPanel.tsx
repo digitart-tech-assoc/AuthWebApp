@@ -7,8 +7,9 @@ import { CircleAlert, CircleCheck } from "lucide-react"
 import { applyYearEnd, type YearEndOverview } from "@/actions/yearEnd"
 import { alertError, alertVerified, btnPrimary, btnSecondary, panel, panelTitle } from "@/components/site/siteStyles"
 import { pushRolesToDiscord } from "@/lib/api/roles"
-import ApplyConfirmModal from "./ApplyConfirmModal"
-import { applyErrorMessage, countActions, yearEndPushErrorMessage } from "./yearEndList"
+import ApplyConfirmModal from "../../_components/ApplyConfirmModal"
+import { pushErrorMessage } from "../../_components/pushMessages"
+import { applyErrorMessage, countActions } from "./yearEndList"
 
 export default function ApplyPanel({ overview, onApplied }: { overview: YearEndOverview; onApplied: () => void }) {
   const [confirming, setConfirming] = useState<"apply" | "push" | null>(null)
@@ -26,7 +27,7 @@ export default function ApplyPanel({ overview, onApplied }: { overview: YearEndO
     setSending(false)
     setConfirming(null)
     if (pushed.ok) setDone(`${applied}Discord のロールも変更しました。`)
-    else setError(`${applied}${yearEndPushErrorMessage(pushed.pending)}`)
+    else setError(`${applied}${pushErrorMessage(pushed.pending)}`)
   }
 
   const apply = async () => {
