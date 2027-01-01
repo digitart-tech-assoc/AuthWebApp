@@ -185,7 +185,7 @@ class _Cursor:
 			self._row = self.existing
 		elif re.match(r"SELECT 1 FROM user_memberships .*'pre_member'", q) or "FROM payments" in q:
 			self._row = (1,)
-		elif "FROM otp_records" in q:
+		elif "FROM email_verifications" in q:
 			self._row = (True, "a@example.com")
 
 	def executemany(self, sql, rows):

@@ -36,6 +36,8 @@ REGISTRATION = {
 	"users": "discord_id",
 	"sub_account_invites": "issuer_discord_id",
 }
+# 申請の認証コードと、人の認証コード（#367）
+VERIFICATIONS = {"request_verification", "person_verification"}
 
 
 def _uuid(discord_id):
@@ -77,6 +79,11 @@ def _add_person(url, i, *, days=None, in_server=False, membership=None):
 			INSERT INTO auth.identities VALUES ('{_uuid(i)}', 'discord', '{i}');
 		""")
 	sync_people.run(apply=True)
+	_query(url, f"""
+		INSERT INTO email_verifications (join_request_id, email, code_hash, expires_at) VALUES ('by-mail-{i}', 'by-mail-{i}', 'x', now());
+		INSERT INTO email_verifications (person_id, email, code_hash, expires_at)
+			SELECT person_id, 'mail-{i}@example.com', 'x', now() FROM discord_accounts WHERE discord_id = '{i}';
+	""")
 	left_at = "NULL" if in_server else "now() - interval '9 years'"
 	_query(url, f"""
 		UPDATE discord_accounts SET username = 'name', display_name = 'display', avatar = 'avatar',
@@ -105,12 +112,16 @@ def _registration(url, i):
 		left.add("join_requests_by_mail")
 	if _query(url, f"SELECT 1 FROM otp_codes WHERE id = 'code-{i}'"):
 		left.add("otp_codes")
+	if _query(url, f"SELECT 1 FROM email_verifications WHERE email = 'by-mail-{i}'"):
+		left.add("request_verification")
+	if _query(url, f"SELECT 1 FROM email_verifications WHERE email = 'mail-{i}@example.com'"):
+		left.add("person_verification")
 	left |= {f"survey-{row[0]}" for row in _query(url, f"SELECT id FROM member_survey_responses WHERE id IN ({i}1, {i}2)")}
 	return left
 
 
 def _all(i):
-	return {*REGISTRATION, "join_requests_by_mail", "otp_codes", f"survey-{i}1", f"survey-{i}2"}
+	return {*REGISTRATION, "join_requests_by_mail", "otp_codes", *VERIFICATIONS, f"survey-{i}1", f"survey-{i}2"}
 
 
 def _account(url, i):
@@ -238,10 +249,23 @@ def test_information_of_others_is_kept(auth, capsys):
 		INSERT INTO member_survey_responses (id, student_number, survey_version, answers) VALUES (99, '', '2026-v1', '{}');
 	""")
 	assert _main(capsys, "--apply", "--summary-saved")[0] == 0
-	assert _registration(auth, 1) == {"join_requests_by_mail", "otp_codes"}
-	assert _registration(auth, 3) == {"join_requests_by_mail", "otp_codes", "survey-32"}
+	assert _registration(auth, 1) == {"join_requests_by_mail", "otp_codes", "request_verification"}
+	assert _registration(auth, 3) == {"join_requests_by_mail", "otp_codes", "request_verification", "survey-32"}
 	assert _registration(auth, 4) == {"join_requests"}
 	assert _query(auth, "SELECT count(*) FROM member_survey_responses WHERE id = 99") == [(1,)]
+
+
+def test_request_with_verified_mail_is_deleted(auth, capsys):
+	"""プロフィールがなくても、認証コードで確認した大学メールの申請は消す（#367）。確認していないメールの申請は残す"""
+	for i in (1, 2):
+		_add_person(auth, i, days=15)
+	_query(auth, """
+		DELETE FROM student_profiles;
+		UPDATE email_verifications SET verified_at = now() WHERE person_id IS NOT NULL AND email = 'mail-1@example.com';
+	""")
+	assert _main(capsys, "--apply", "--summary-saved")[0] == 0
+	assert "join_requests_by_mail" not in _registration(auth, 1)
+	assert "join_requests_by_mail" in _registration(auth, 2)
 
 
 def test_released_sub_account_is_deleted(auth, capsys):

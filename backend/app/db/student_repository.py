@@ -5,16 +5,11 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
-from enum import Enum, auto
 from typing import Any, NamedTuple
 
 from psycopg import errors as pg_errors
 
-from app.core.config import OTP_LOCK_TIMEOUT_MS, OTP_MAX_ATTEMPTS
 from app.core.exceptions import (
-	OTPTooManyAttemptsError,
-	OTPVerificationBusyError,
 	RegistrationNotEligibleError,
 	StudentEmailNotVerifiedError,
 	StudentNumberBeforeEntranceError,
@@ -23,13 +18,18 @@ from app.core.exceptions import (
 from app.core.grade import calculate_grade, is_before_entrance
 from app.core.profile_roles import RolePlan, department_role_plan, grade_role_key, grade_role_plan
 from app.db.audit_repository import AuditContext, insert_audit_logs
-from app.db.connection import _connect, _log_db_access, limit_lock_wait, retry_on_deadlock
+from app.db.connection import _connect, _log_db_access, retry_on_deadlock
+from app.db.email_verification_repository import (
+	OTPVerificationResult,
+	fetch_latest_of_account,
+	issue_account_code,
+	verify_account_code,
+)
 from app.db.guild_repository import member_roles_audit_logs
 from app.db.membership_assignment_repository import has_joined_type, lock_memberships
 from app.db.membership_history import SOURCE_REGISTRATION
 from app.db.people_repository import has_active_payment, sync_people
 from app.db.profile_role_repository import apply_role_plans, fetch_department_roles, fetch_grade_roles, is_obog
-from app.utils.otp import verify_otp_code
 
 logger = logging.getLogger(__name__)
 
@@ -72,12 +72,6 @@ class PromotionResult(NamedTuple):
 	role_plans: tuple[RolePlan, ...] = ()
 
 
-class OTPVerificationResult(Enum):
-	VERIFIED = auto()
-	ALREADY_VERIFIED = auto()
-	INVALID = auto()
-
-
 def is_paid_invitation(discord_id: str) -> bool:
 	"""入会費を支払い済みか（取り消した支払いは数えない）"""
 	try:
@@ -117,23 +111,12 @@ def get_student_profile(discord_id: str) -> dict[str, Any] | None:
 			}
 
 
-def create_otp_record(
-	otp_id: str,
-	discord_id: str,
-	email_aoyama: str,
-	code_hash: str,
-	otp_expires_at: datetime,
-) -> None:
-	"""新しい学生OTPレコードを作成（ハッシュ化済みコードを保存）"""
+@retry_on_deadlock
+def create_otp_record(discord_id: str, email_aoyama: str, code_hash: str, expires_in_minutes: int) -> None:
+	"""大学メールの認証コード（ハッシュ化済み）を保存する"""
 	with _connect() as conn:
 		with conn.cursor() as cur:
-			cur.execute(
-				"""
-				INSERT INTO otp_records (id, discord_id, email_aoyama, code, expires_at)
-				VALUES (%s, %s, %s, %s, %s)
-				""",
-				(otp_id, discord_id, email_aoyama, code_hash, otp_expires_at),
-			)
+			issue_account_code(cur, discord_id, email_aoyama, code_hash, expires_in_minutes)
 			conn.commit()
 
 
@@ -141,25 +124,8 @@ def get_latest_verified_otp(discord_id: str) -> dict[str, Any] | None:
 	"""プロフィール保存時のOTP検証チェック用"""
 	with _connect() as conn:
 		with conn.cursor() as cur:
-			cur.execute(
-				"""
-				SELECT id, verified, verified_at, expires_at
-				FROM otp_records
-				WHERE discord_id = %s
-				ORDER BY created_at DESC
-				LIMIT 1
-				""",
-				(discord_id,),
-			)
-			row = cur.fetchone()
-			if row is None:
-				return None
-			return {
-				"id": row[0],
-				"verified": row[1],
-				"verified_at": row[2],
-				"expires_at": row[3],
-			}
+			latest = fetch_latest_of_account(cur, discord_id)
+			return None if latest is None else {"verified": latest[0]}
 
 
 def _is_member_changing_email(cur: Any, discord_id: str, email_aoyama: str) -> bool:
@@ -180,16 +146,7 @@ def _ensure_email_verified(cur: Any, discord_id: str, email_aoyama: str) -> None
 
 	学生番号の表記が違っても同じ宛先になる場合があるため、メールアドレスどうしを比べる（#360）。
 	"""
-	cur.execute(
-		"""
-		SELECT verified, email_aoyama FROM otp_records
-		WHERE discord_id = %s
-		ORDER BY created_at DESC
-		LIMIT 1
-		""",
-		(discord_id,),
-	)
-	otp = cur.fetchone()
+	otp = fetch_latest_of_account(cur, discord_id)
 	if otp is None or not otp[0]:
 		raise StudentEmailNotVerifiedError(OTP_NOT_VERIFIED)
 	if otp[1] != email_aoyama:
@@ -431,64 +388,9 @@ def upsert_student_profile_and_promote(
 
 
 def verify_otp_transactional(discord_id: str, code_plain: str) -> OTPVerificationResult:
-	"""トランザクション内でOTPを取得・ロックし、ハッシュ検証と試行回数更新を行う"""
+	"""大学メールの認証コードを検証する。一致しなければ、増やした試行回数を確定して INVALID を返す"""
 	with _connect() as conn:
 		with conn.cursor() as cur:
-			# 並行リクエストがロック待ちのままコネクションを握り続けないよう、待ち時間に上限を設ける
-			with limit_lock_wait(cur, OTP_LOCK_TIMEOUT_MS, OTPVerificationBusyError):
-				cur.execute(
-					"""
-					SELECT id, code, attempt_count, expires_at, verified
-					FROM otp_records
-					WHERE discord_id = %s
-					ORDER BY created_at DESC
-					LIMIT 1
-					FOR UPDATE
-					""",
-					(discord_id,),
-				)
-			row = cur.fetchone()
-			if row is None:
-				raise ValueError("No OTP found. Please request a new one.")
-			
-			otp_id, code_hash, attempt_count, expires_at, verified = row
-			
-			if verified:
-				return OTPVerificationResult.ALREADY_VERIFIED
-			
-			if attempt_count >= OTP_MAX_ATTEMPTS:
-				raise OTPTooManyAttemptsError("Too many attempts. Please request a new OTP.")
-				
-			# Normalize expires_at to timezone-aware UTC if needed, then check expiry
-			if getattr(expires_at, 'tzinfo', None) is None:
-				expires_at = expires_at.replace(tzinfo=timezone.utc)
-				
-			if datetime.now(timezone.utc) > expires_at:
-				raise ValueError("OTP has expired. Please request a new one.")
-				
-			# Verify code
-			if not verify_otp_code(code_plain, code_hash):
-				new_attempt_count = attempt_count + 1
-				if new_attempt_count >= OTP_MAX_ATTEMPTS:
-					cur.execute(
-						"""
-						UPDATE otp_records 
-						SET attempt_count = %s, expires_at = now()
-						WHERE id = %s
-						""",
-						(new_attempt_count, otp_id)
-					)
-				else:
-					cur.execute(
-						"UPDATE otp_records SET attempt_count = %s WHERE id = %s",
-						(new_attempt_count, otp_id)
-					)
-				conn.commit()
-				return OTPVerificationResult.INVALID
-				
-			cur.execute(
-				"UPDATE otp_records SET verified = TRUE, verified_at = now() WHERE id = %s",
-				(otp_id,)
-			)
+			result = verify_account_code(cur, discord_id, code_plain)
 			conn.commit()
-			return OTPVerificationResult.VERIFIED
+			return result

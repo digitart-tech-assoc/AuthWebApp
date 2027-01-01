@@ -191,7 +191,7 @@ interface StudentProfile {
 - `student_profiles`: 学生基本情報、大学メール認証状況、提出日時
 - `member_survey_responses`: アンケート回答データ（版・照合の方法・設問キーごとの回答 JSONB）
 - `join_requests`: 仮入会の申請（照合にだけ使う。回答内容は画面に返さない）
-- `otp_records`: 在学生メール認証用 OTP コードと検証状態
+- `email_verifications`: 大学メール認証用の OTP コードと検証状態
 - `user_memberships`: 仮入会（pre_member）およびメンバーシップ管理
 - `payments`: 入会費の支払いの記録
 

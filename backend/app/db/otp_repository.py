@@ -7,9 +7,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
-from app.core.config import JOIN_LINK_TOKEN_EXPIRY_MINUTES, OTP_EXPIRY_MINUTES, OTP_LOCK_TIMEOUT_MS, OTP_MAX_ATTEMPTS
-from app.core.exceptions import OTPTooManyAttemptsError, OTPVerificationBusyError
-from app.db.connection import _connect, _log_db_access, limit_lock_wait, retry_on_deadlock
+from app.core.config import JOIN_LINK_TOKEN_EXPIRY_MINUTES, OTP_EXPIRY_MINUTES
+from app.db.connection import _connect, _log_db_access, retry_on_deadlock
+from app.db.email_verification_repository import OTPVerificationResult, issue_request_code, verify_request_code
 from app.db.people_repository import link_verified_request, sync_people
 from app.services.join_metadata import (
 	COLUMN_KEYS,
@@ -18,7 +18,6 @@ from app.services.join_metadata import (
 	split_application,
 	to_application,
 )
-from app.utils.otp import verify_otp_code
 
 
 def _join_request_dict(row: tuple) -> dict[str, Any]:
@@ -141,128 +140,30 @@ def create_join_request(
 				raise
 
 
-def create_otp_code(
-	join_request_id: str,
-	code_hash: str,
-	expires_in_minutes: int = OTP_EXPIRY_MINUTES,
-) -> dict[str, Any]:
-	"""Create an OTP code entry
-
-	Args:
-		join_request_id: FK to join_requests.id
-		code_hash: bcrypt hash of OTP
-		expires_in_minutes: OTP validity (default 15)
-
-	Returns:
-		{"id": "...", "join_request_id": "...", "expires_at": ...}
-	"""
-	otp_id = str(uuid4())
-	# Use timezone-aware UTC datetime for expires_at
-	expires_at = datetime.now(timezone.utc) + timedelta(minutes=expires_in_minutes)
-
+def create_otp_code(join_request_id: str, code_hash: str, expires_in_minutes: int = OTP_EXPIRY_MINUTES) -> dict[str, Any]:
+	"""申請のメールアドレスに送る認証コード（ハッシュ化済み）を保存する。"""
+	_log_db_access("create_otp_code", {"join_request_id": join_request_id, "expires_in_minutes": expires_in_minutes})
 	with _connect() as conn:
 		with conn.cursor() as cur:
-			_log_db_access("create_otp_code", {"join_request_id": join_request_id, "otp_id": otp_id, "expires_in_minutes": expires_in_minutes})
-			cur.execute(
-				"""
-				INSERT INTO otp_codes (id, join_request_id, code_hash, expires_at)
-				VALUES (%s, %s, %s, %s)
-				RETURNING id, join_request_id, expires_at, created_at
-				""",
-				(otp_id, join_request_id, code_hash, expires_at),
-			)
-			row = cur.fetchone()
+			verification_id = issue_request_code(cur, join_request_id, code_hash, expires_in_minutes)
 			conn.commit()
-			return {
-				"id": row[0],
-				"join_request_id": row[1],
-				"expires_at": row[2].isoformat() if row[2] else None,
-				"created_at": row[3].isoformat() if row[3] else None,
-			}
+			return {"id": str(verification_id), "join_request_id": join_request_id}
 
 
 def verify_otp(join_request_id: str, code_plain: str, link_token_hash: str | None = None) -> bool:
-	"""Verify OTP code against stored hash
+	"""申請の認証コードを検証し、正しければ同じトランザクションで申請を認証済みにして True を返す。
 
-	Args:
-		join_request_id: join request ID
-		code_plain: plaintext 6-digit code entered by user
-		link_token_hash: Discord アカウントの結び付けに使うトークンのハッシュ。認証に成功したときだけ保存する（#347）
-
-	Returns:
-		True if valid and not expired/max attempts exceeded
-
-	Raises:
-		ValueError: if expired or max attempts exceeded
+	link_token_hash は、Discord アカウントの結び付けに使うトークンのハッシュ。認証に成功したときだけ保存する（#347）。
+	コードがない・期限切れ・不一致なら ValueError、試行回数の上限なら OTPTooManyAttemptsError を送出する。
 	"""
 	with _connect() as conn:
 		with conn.cursor() as cur:
 			# 入力されたコードは一部でもログに出さない（総当たりの手がかりになるため）
 			_log_db_access("verify_otp_attempt", {"join_request_id": join_request_id})
-			# Get latest unverified OTP for this join request with FOR UPDATE to prevent race conditions
-			# 並行リクエストがロック待ちのままコネクションを握り続けないよう、待ち時間に上限を設ける
-			with limit_lock_wait(cur, OTP_LOCK_TIMEOUT_MS, OTPVerificationBusyError):
-				cur.execute(
-					"""
-					SELECT id, code_hash, expires_at, attempt_count, verified_at
-					FROM otp_codes
-					WHERE join_request_id = %s AND verified_at IS NULL
-					ORDER BY created_at DESC
-					LIMIT 1
-					FOR UPDATE
-					""",
-					(join_request_id,),
-				)
-			row = cur.fetchone()
-			if row is None:
-				raise ValueError("No active OTP found")
-
-			otp_id, code_hash, expires_at, attempt_count, verified_at = row
-
-			# Check max attempts
-			if attempt_count >= OTP_MAX_ATTEMPTS:
-				raise OTPTooManyAttemptsError("Maximum OTP attempts exceeded")
-
-			# Normalize expires_at to timezone-aware UTC if needed, then check expiry
-			if getattr(expires_at, 'tzinfo', None) is None:
-				expires_at = expires_at.replace(tzinfo=timezone.utc)
-
-			if datetime.now(timezone.utc) > expires_at:
-				raise ValueError("OTP has expired")
-
-			# Check code
-			if not verify_otp_code(code_plain, code_hash):
-				# Increment attempt count and revoke if limit exceeded
-				new_attempt_count = attempt_count + 1
-				if new_attempt_count >= OTP_MAX_ATTEMPTS:
-					cur.execute(
-						"""
-						UPDATE otp_codes 
-						SET attempt_count = %s, expires_at = now()
-						WHERE id = %s
-						""",
-						(new_attempt_count, otp_id),
-					)
-				else:
-					cur.execute(
-						"""
-						UPDATE otp_codes SET attempt_count = %s
-						WHERE id = %s
-						""",
-						(new_attempt_count, otp_id),
-					)
+			if verify_request_code(cur, join_request_id, code_plain) is OTPVerificationResult.INVALID:
 				conn.commit()
 				raise ValueError("Invalid OTP code")
 
-			# Mark as verified
-			cur.execute(
-				"""
-				UPDATE otp_codes SET verified_at = now()
-				WHERE id = %s
-				RETURNING id
-				""",
-				(otp_id,),
-			)
 			# 同じトランザクションで申請を認証済みにする（#306）。
 			# 認証済みの申請への再申請なら、置いておいた新しい申請内容をここで反映する
 			_mark_join_request_verified(cur, join_request_id)

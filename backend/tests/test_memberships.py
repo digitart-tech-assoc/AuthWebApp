@@ -22,7 +22,7 @@ from app.db.membership_repository import (
 )
 from app.db.otp_repository import create_join_request, create_otp_code, link_discord_account, verify_otp
 from app.db.payment_repository import register_paid_invitation
-from app.db.student_repository import upsert_student_profile_and_promote
+from app.db.student_repository import create_otp_record, upsert_student_profile_and_promote, verify_otp_transactional
 from app.db.sub_account_repository import create_invite, register_sub_account
 from app.scripts import compare_app_roles, purge_withdrawn, sync_people
 from app.utils.otp import hash_otp_code
@@ -125,7 +125,8 @@ def test_migration_fills_memberships_like_script(monkeypatch):
 				("1", "admin"), ("2", "sub_user"), ("3", "obog"), ("4", "member"), *[(str(i), "pre_member") for i in range(5, 10)],
 				("10", "none"), ("11", "pre_member"), ("12", "none"), ("13", "admin"),
 			]
-			# マイグレーションの SQL と、Backend の計算が同じ結果になる
+			# マイグレーションの SQL と、Backend の計算が同じ結果になる（Backend は、最新のテーブルを使う）
+			_alembic(url, "upgrade", "head")
 			connection.dispose_pool()
 			monkeypatch.setattr(connection, "DATABASE_URL", url)
 			result = sync_people.run(apply=False)
@@ -169,10 +170,8 @@ def test_invalid_rows_are_rejected(db, sql):  # noqa: F811
 
 def _register_profile(url, discord_id):
 	register_paid_invitation(discord_id, None, "999", AUDIT)
-	_query(url, f"""
-		INSERT INTO otp_records (id, discord_id, email_aoyama, code, verified, verified_at, expires_at)
-		VALUES ('o{discord_id}', '{discord_id}', '{MAIL}', 'x', TRUE, now(), now())
-	""")
+	create_otp_record(discord_id, MAIL, hash_otp_code("123456"), 10)
+	verify_otp_transactional(discord_id, "123456")
 	upsert_student_profile_and_promote(
 		f"p{discord_id}", discord_id, "15826001", "見本", "みほん", "学科", "", "000", MAIL, [MEMBER],
 		audit=AUDIT, pre_member_role_id=PRE, sub_user_role_ids=[SUB],
@@ -368,7 +367,7 @@ def test_expiry_is_kept_after_request_is_deleted(db):  # noqa: F811
 	_query(db, "UPDATE user_memberships SET assigned_at = '2026-05-01T00:00:00Z'; UPDATE memberships SET started_at = '2026-05-01T00:00:00Z'")
 	_verified_request(MAIL, "aoyama-student", "hash")
 	link_discord_account("hash", "1")
-	_query(db, "DELETE FROM otp_codes; DELETE FROM join_requests")
+	_query(db, "DELETE FROM join_requests")
 
 	register_pre_member("1", "P")
 

@@ -36,7 +36,7 @@ code = otp_utils.generate_otp_code()
 code_hash = otp_utils.hash_otp_code(code)
 print('Generated OTP (plaintext):', code)
 created_otp = repository.create_otp_code(join_request_id=join_id, code_hash=code_hash, expires_in_minutes=15)
-print('Inserted otp_codes id:', created_otp['id'])
+print('Inserted email_verifications id:', created_otp['id'])
 
 # Call the backend API verify endpoint to exercise invite creation path
 base = os.getenv('BACKEND_URL', 'http://localhost:8000')
@@ -55,7 +55,7 @@ except Exception as e:
 # 3) Direct DB check and manual verification flow (simulate repository.verify_otp)
 conn = repository._connect()
 cur = conn.cursor()
-cur.execute('SELECT id, code_hash, attempt_count, verified_at, expires_at, created_at FROM otp_codes WHERE join_request_id=%s ORDER BY created_at DESC LIMIT 1', (join_id,))
+cur.execute('SELECT id, code_hash, attempt_count, verified_at, expires_at, created_at FROM email_verifications WHERE join_request_id=%s ORDER BY created_at DESC LIMIT 1', (join_id,))
 row = cur.fetchone()
 print('OTP row before verifies:', row)
 otp_id = row[0]
@@ -76,13 +76,13 @@ else:
     # verify wrong code
     if not otp_utils.verify_otp_code(wrong_code, code_hash_db):
         # increment attempt_count
-        cur.execute('UPDATE otp_codes SET attempt_count = attempt_count + 1 WHERE id = %s', (otp_id,))
+        cur.execute('UPDATE email_verifications SET attempt_count = attempt_count + 1 WHERE id = %s', (otp_id,))
         conn.commit()
         print('Wrong code rejected; attempt_count incremented')
     else:
         print('Unexpected: wrong code accepted')
 
-cur.execute('SELECT attempt_count FROM otp_codes WHERE id=%s', (otp_id,))
+cur.execute('SELECT attempt_count FROM email_verifications WHERE id=%s', (otp_id,))
 print('attempt_count after wrong attempt:', cur.fetchone()[0])
 
 # simulate correct attempt
@@ -90,11 +90,11 @@ if not otp_utils.verify_otp_code(code, code_hash_db):
     print('Unexpected: stored hash does not match generated code')
 else:
     # mark verified
-    cur.execute('UPDATE otp_codes SET verified_at = now() WHERE id = %s', (otp_id,))
+    cur.execute('UPDATE email_verifications SET verified_at = now() WHERE id = %s', (otp_id,))
     conn.commit()
     print('Correct code accepted; verified_at set')
 
-cur.execute('SELECT attempt_count, verified_at FROM otp_codes WHERE id=%s', (otp_id,))
+cur.execute('SELECT attempt_count, verified_at FROM email_verifications WHERE id=%s', (otp_id,))
 print('OTP row after correct verify:', cur.fetchone())
 
 cur.close()

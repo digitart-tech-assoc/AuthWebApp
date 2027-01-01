@@ -205,7 +205,7 @@ def test_successful_verification_marks_request_verified_in_same_transaction(monk
 	# OTP の更新と申請の更新を、1 回のコミットでまとめて確定する
 	assert conn.committed
 	statements = [sql for sql, _ in conn.executed]
-	assert statements.index(next(s for s in statements if s.startswith("UPDATE otp_codes"))) < statements.index(sql)
+	assert statements.index(next(s for s in statements if s.startswith("UPDATE email_verifications"))) < statements.index(sql)
 
 
 def test_successful_verification_applies_pending_application(monkeypatch):

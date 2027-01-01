@@ -6,9 +6,7 @@ import asyncio
 import logging
 import os
 import re
-import secrets
 import uuid
-from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -48,7 +46,7 @@ from app.db.audit_repository import (
 	get_audit_context,
 	record_discord_audit_safely,
 )
-from app.utils.otp import hash_otp_code
+from app.utils.otp import generate_otp_code, hash_otp_code
 from app.db.membership_repository import is_pre_member
 from app.db import student_repository
 from app.services.brevo_client import BrevoClient
@@ -167,11 +165,6 @@ def _generate_student_email(student_number: str) -> str:
 	if not normalized.startswith("a"):
 		normalized = "a" + normalized
 	return f"{normalized}@aoyama.ac.jp"
-
-
-def _generate_otp_code(length: int = 6) -> str:
-	"""ランダムなOTPコード生成"""
-	return "".join(f"{secrets.randbelow(10)}" for _ in range(length))
 
 
 def _is_pre_member(discord_id: str) -> bool:
@@ -328,14 +321,12 @@ async def send_otp(
 	logger.info("send_otp called: user=%s", principal.get("sub"))
 
 	email_aoyama = _generate_student_email(req.student_number)
-	otp_code = _generate_otp_code()
-	otp_expires_at = datetime.now(timezone.utc) + timedelta(seconds=OTP_EXPIRY_SECONDS)
+	otp_code = generate_otp_code()
 
 	# OTP レコードを DB に保存（bcrypt ハッシュ化: CPU-bound 処理を別スレッドにオフロード）
-	otp_id = f"otp_{uuid.uuid4().hex[:12]}"
 	code_hash = await asyncio.to_thread(hash_otp_code, otp_code)
 	await asyncio.to_thread(
-		student_repository.create_otp_record, otp_id, discord_id, email_aoyama, code_hash, otp_expires_at
+		student_repository.create_otp_record, discord_id, email_aoyama, code_hash, OTP_EXPIRY_MINUTES
 	)
 
 	# メール送信

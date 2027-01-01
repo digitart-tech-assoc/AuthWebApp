@@ -119,7 +119,7 @@ def link_verified_request(cur: Any, join_request_id: str) -> None:
 
 
 def _move_records(cur: Any, discord_ids: list[str], person_ids: list[Any], source: str) -> None:
-	"""アカウントがなくなった人の支払い・申請・アンケート・会員種別の履歴を、アカウントの今の人（持ち主）に移す。"""
+	"""アカウントがなくなった人の支払い・申請・アンケート・認証コード・会員種別の履歴を、アカウントの今の人（持ち主）に移す。"""
 	moved = """
 		unnest(%s::text[], %s::uuid[]) AS t(discord_id, person_id)
 		JOIN discord_accounts a ON a.discord_id = t.discord_id
@@ -138,7 +138,7 @@ def _move_records(cur: Any, discord_ids: list[str], person_ids: list[Any], sourc
 		(discord_ids, person_ids),
 	)
 	# サブアカウントにできるのは有効な支払いのない人だけなので、移る支払いは取り消したものだけ
-	for table in ("payments", "join_requests", "member_survey_responses"):
+	for table in ("payments", "join_requests", "member_survey_responses", "email_verifications"):
 		cur.execute(f"UPDATE {table} r SET person_id = a.person_id FROM {moved}", (discord_ids, person_ids))
 	# 有効な会員種別は持ち主のものだけなので、終えてから移す
 	cur.execute(
@@ -157,7 +157,7 @@ def sync_people(
 	"""呼び出し元のトランザクションで、discord_ids の人とアカウントの行を、今のテーブルに合わせる。
 
 	- 会員種別・プロフィール・申請のどれかがあり、人のいないアカウントに、人を作る（支払いは、記録するときに作る）
-	- 持ち主のいるサブアカウントを、持ち主の人に付け替える。アカウントがなくなった人は、支払い・申請・アンケート・会員種別の履歴を持ち主に移して消す
+	- 持ち主のいるサブアカウントを、持ち主の人に付け替える。アカウントがなくなった人は、支払い・申請・アンケート・認証コード・会員種別の履歴を持ち主に移して消す
 	- サブアカウントでなくなったら、持ち主の人から外す
 	- former のアカウントの種別と人は変えない
 	- プロフィール・申請・アンケートを、アカウントの人に結び付ける

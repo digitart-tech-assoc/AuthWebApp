@@ -128,7 +128,7 @@ async def request_otp(req: JoinRequestCreate, request: Request) -> JoinRequestRe
 	2. メール重複チェック
 	3. join_requests 作成
 	4. OTP コード生成・ハッシュ化
-	5. otp_codes 作成
+	5. email_verifications 作成
 	6. Brevo で OTP メール送信
 	"""
 	# 入学見込みフォームの受け付け期間チェック（毎年2月1日～4月5日）

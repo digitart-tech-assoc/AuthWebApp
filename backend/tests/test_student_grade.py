@@ -87,7 +87,7 @@ class _Cursor:
 		elif q.startswith("SELECT 1 FROM student_profiles p JOIN user_memberships m"):
 			assert "m.membership_type = 'member'" in q and "p.email_aoyama IS DISTINCT FROM %s" in q
 			self._row = (1,) if self._conn.changes_email else None
-		elif "FROM otp_records" in q:
+		elif "FROM email_verifications" in q:
 			self._row = self._conn.otp
 		elif q.startswith("UPDATE student_profiles"):
 			assert "email_aoyama = %s, grade = %s," in q
