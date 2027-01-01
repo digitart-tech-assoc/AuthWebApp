@@ -8,7 +8,7 @@ import { applyYearEnd, type YearEndOverview } from "@/actions/yearEnd"
 import { alertError, alertVerified, btnPrimary, btnSecondary, panel, panelTitle } from "@/components/site/siteStyles"
 import { pushRolesToDiscord } from "@/lib/api/roles"
 import ApplyConfirmModal from "./ApplyConfirmModal"
-import { applyErrorMessage, countActions } from "./yearEndList"
+import { applyErrorMessage, countActions, yearEndPushErrorMessage } from "./yearEndList"
 
 export default function ApplyPanel({ overview, onApplied }: { overview: YearEndOverview; onApplied: () => void }) {
   const [confirming, setConfirming] = useState<"apply" | "push" | null>(null)
@@ -23,12 +23,10 @@ export default function ApplyPanel({ overview, onApplied }: { overview: YearEndO
     setSending(true)
     setError(null)
     const pushed = await pushRolesToDiscord()
-      .then((body) => body.ok)
-      .catch(() => false)
     setSending(false)
     setConfirming(null)
-    if (pushed) setDone(`${applied}Discord のロールも変更しました。`)
-    else setError(`${applied}Discord のロールの変更に失敗しました。時間をおいて「Discord に反映し直す」を押してください。`)
+    if (pushed.ok) setDone(`${applied}Discord のロールも変更しました。`)
+    else setError(`${applied}${yearEndPushErrorMessage(pushed.pending)}`)
   }
 
   const apply = async () => {

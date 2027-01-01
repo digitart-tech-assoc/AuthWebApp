@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { actionLabel, applyErrorMessage, countActions, countYearEnd, filterYearEnd, gradeLabel, membershipLabel, postErrorMessage, startErrorMessage } from "./yearEndList.ts";
+import { actionLabel, applyErrorMessage, countActions, countYearEnd, filterYearEnd, gradeLabel, membershipLabel, postErrorMessage, startErrorMessage, yearEndPushErrorMessage } from "./yearEndList.ts";
 
 const member = (discord_id, kind, answer = null, extra = {}) => ({
   discord_id,
@@ -74,4 +74,13 @@ test("会員種別が重なっている人の名前を、反映できない理�
 test("反映できない理由ごとに文言を変える", () => {
   const codes = ["plan_changed", "still_open", "obog_role_not_configured", "unexpected", null];
   assert.equal(new Set(codes.map((code) => applyErrorMessage(code))).size, 4);
+});
+
+test("Discord への送信の失敗は、実行中・結果不明・失敗で文言を分ける（#180）", () => {
+  assert.match(yearEndPushErrorMessage("in_progress"), /別の反映を実行しているため、Discord へ送信しませんでした/);
+  assert.match(yearEndPushErrorMessage("unknown"), /変更が続いている可能性がある/);
+  assert.match(yearEndPushErrorMessage(undefined), /変更に失敗しました/);
+  for (const pending of ["in_progress", "unknown", undefined]) {
+    assert.match(yearEndPushErrorMessage(pending), /「Discord に反映し直す」を押してください/);
+  }
 });

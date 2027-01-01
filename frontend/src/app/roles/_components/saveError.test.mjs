@@ -69,3 +69,15 @@ test("sub垢 を付けられなかった理由と、対象の人を示す（#364
     assert.ok(message.includes("見本 さん") && message.includes(expected), message);
   }
 });
+
+test("別の push の実行中と、結果が分からないときは、失敗とは別の文言を出す（#180）", () => {
+  const running = pushErrorMessage({ ok: false, pending: "in_progress" });
+  assert.match(running, /別の反映を実行しているため、Discordへ送信しませんでした/);
+  const unknown = pushErrorMessage({ ok: false, pending: "unknown" });
+  assert.match(unknown, /反映が続いている可能性がある/);
+  for (const message of [running, unknown]) {
+    assert.ok(!message.includes("反映に失敗しました"));
+    assert.ok(message.includes("数分待ってから"));
+    assert.ok(message.includes("再読み込み"));
+  }
+});

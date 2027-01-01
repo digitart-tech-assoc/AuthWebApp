@@ -140,6 +140,15 @@ function missingTypesText(types: string[]): string {
  * Backend の errors の文言は表示せず、件数だけを示す（失敗の内容は Backend のログで確認する）。
  */
 export function pushErrorMessage(result: PushRolesResponse): string {
+  // push は DB と Discord の差分を送るため、反映されなかった変更は次の保存でまとめて反映される。
+  // 新しいロールは push で ID が変わるため、続けて操作する前に再読み込みを案内する（#180）
+  const nextSave = "反映されていない変更は、次にロールを変更して保存したときに、まとめて反映されます。";
+  if (result.pending === "in_progress") {
+    return `DB保存は完了しましたが、別の反映を実行しているため、Discordへ送信しませんでした。数分待ってから、ページを再読み込みしてください。${nextSave}`;
+  }
+  if (result.pending === "unknown") {
+    return `DB保存は完了しましたが、Discordへの反映の結果を確認できませんでした。反映が続いている可能性があるため、すぐに保存し直さず、数分待ってからページを再読み込みし、Discordのロールを確認してください。${nextSave}`;
+  }
   const failedCount = result.errors?.length ?? 0;
   const failed = `DB保存は完了しましたが、Discordへの反映に失敗しました${failedCount > 0 ? `（${failedCount} 件）` : ""}。`;
   const missingTypes = result.missing_membership_types ?? [];

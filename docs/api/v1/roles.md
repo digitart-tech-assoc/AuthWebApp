@@ -65,6 +65,24 @@ DB のマニフェスト（`role_manifests`）を Desired State として読み�
 * 一部の操作（ロールの作成・更新・削除・並び替え、メンバーへの割り当て）が失敗しても、処理は続けて HTTP 200 を返します。この場合 `ok` は `false` になり、`errors` に失敗内容が入ります。
 * `500 Internal Server Error`: `DISCORD_TOKEN` が設定されていない場合。
 * `502 Bad Gateway`: 処理の開始時に Discord からロール一覧を取得できなかった場合（`"Failed to fetch roles from Discord"`）。この場合、Discord には何も反映しません。
+* `409 Conflict`: 別の push を実行中の場合（#180）。`detail` は `{"code": "push_in_progress", "message": "Another push is in progress"}` です。Discord にも DB にも何も反映しません。
+
+### 処理時間と同時実行
+* 差分のあるメンバーが多いと、レート制限の待ち時間のため、処理に数分かかることがあります。
+* 呼び出し元が先に切断しても、Backend の処理は最後まで続きます。
+* 同時に実行できる push は 1 つです（#180）。並行すると 429 が増え、Discord の無効リクエスト数の上限に近づくためです。実行中かどうかは Backend のメモリ上に持つため、Backend を複数のプロセスやレプリカで動かす場合は、別の方法に変える必要があります。
+* Frontend の `POST /api/roles/push` は、Node.js の `fetch` の既定により、Backend の応答を 300 秒までしか待ちません。結果を受け取れなかったときは `502` と `detail.code` = `push_result_unknown` を返し、画面は「反映が続いている可能性がある」と案内します。
+* 実際にかかった時間は、監査ログ（`role_audit_logs`）から確認できます。変更を記録した時刻の差のため、最初の変更までの時間と、変更がなかった push は含みません。
+
+```sql
+SELECT request_id, min(occurred_at) AS started_at, max(occurred_at) - min(occurred_at) AS duration,
+       count(*) FILTER (WHERE target_type = 'member_roles') AS members
+FROM role_audit_logs
+WHERE operation = 'push'
+GROUP BY request_id
+ORDER BY duration DESC
+LIMIT 20;
+```
 
 ### 新規ロールの作成の通知
 新規ロールを作成すると、Backend が Bot として、環境変数 `DISCORD_SYSTEM_MEMBER_CHANNEL_ID` のチャンネルにメッセージを投稿します。`POST /api/v1/roles/self-create` でも同じ通知を行います。

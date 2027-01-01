@@ -116,6 +116,8 @@ BOT_ROLE_CONTROL_CACHE_SECONDS = 30.0
 PUSH_ERROR_ROLE_LIMIT_REACHED = "Discord guild role limit reached"
 # Push の errors で、Discord にない会員種別のロールを作り直さなかったことを表す文言（#322）
 PUSH_ERROR_MEMBERSHIP_ROLE_MISSING = "membership role is missing in Discord; restore it and update the role ID settings"
+# push の実行中に重ねて呼ばれたときの、409 の detail.code（#180）
+PUSH_IN_PROGRESS_CODE = "push_in_progress"
 
 
 def _is_role_limit_error(exc: BaseException) -> bool:
@@ -852,12 +854,34 @@ async def preview_push(_principal: dict = Depends(require_admin)) -> dict:
 	)
 
 
+# push を実行中か（#180）。Backend は 1 プロセスで動かすため（k8s/deployment.yaml の replicas: 1）、メモリ上に持つ
+_push_running = False
+
+
 @router.post("/push")
 async def push_roles_to_discord(
 	_principal: dict = Depends(require_admin),
 	audit: AuditContext = Depends(get_audit_context),
 ) -> dict:
-	audit = audit.with_operation(OP_PUSH)
+	"""DB のロール定義と割り当てを Discord へ反映する。実行中に重ねて呼ばれたときは、何もせず 409 を返す（#180）。
+
+	反映には数分かかることがあり、画面側で先に時間切れになっても処理は続く。そこで push がやり直されて並行すると、
+	同じバケットに送って 429 が増え、Discord の無効リクエスト数の上限に近づくため、同時には 1 つだけ実行する。
+	"""
+	global _push_running
+	if _push_running:
+		raise HTTPException(
+			status_code=409,
+			detail={"code": PUSH_IN_PROGRESS_CODE, "message": "Another push is in progress"},
+		)
+	_push_running = True
+	try:
+		return await _push_roles(audit.with_operation(OP_PUSH))
+	finally:
+		_push_running = False
+
+
+async def _push_roles(audit: AuditContext) -> dict:
 	token = _get_token()
 	if not token:
 		raise HTTPException(status_code=500, detail="DISCORD_TOKEN is not configured")
