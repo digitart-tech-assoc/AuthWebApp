@@ -99,19 +99,21 @@ export default function MemberSelfView({ categories, roles, botControlUnknown, m
   const sortedRoles = sortRoles(roles, categories);
 
   // Fetch all member assignments
-  const fetchMembers = useCallback(async () => {
-    try {
-      const data = await fetchMyRoleAssignments();
-      if (data.assignments) {
-        setMembersByRole(data.assignments);
-        initialAssignmentsRef.current = JSON.parse(JSON.stringify(data.assignments));
-      }
-    } catch {
-      // ignore
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const fetchMembers = useCallback(
+    () =>
+      fetchMyRoleAssignments()
+        .then((data) => {
+          if (data.assignments) {
+            setMembersByRole(data.assignments);
+            initialAssignmentsRef.current = JSON.parse(JSON.stringify(data.assignments));
+          }
+        })
+        .catch(() => {
+          // ignore
+        })
+        .finally(() => setLoading(false)),
+    []
+  );
 
   useEffect(() => {
     fetchMembers();

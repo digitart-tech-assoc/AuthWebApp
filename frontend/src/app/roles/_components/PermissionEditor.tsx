@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useCallback } from "react";
 import { TriangleAlert } from "lucide-react";
 import ToggleSwitch from "./ToggleSwitch";
 import { btnCompact, btnPrimary, btnSecondary, modalFooter, modalTitle, noteCaution, noteNeutral, tagNeutral } from "./roleStyles";
@@ -65,6 +65,7 @@ import type { PermissionTarget } from "@/types/roles";
 export type { PermissionTarget };
 
 type Props = {
+  /** 編集対象。権限の初期値は開いたときの値で決まるため、対象ごとに key を変えて作り直す */
   target: PermissionTarget;
   botPermissions: bigint;
   onSave: (newPermissions: number) => void;
@@ -89,10 +90,6 @@ export default function PermissionEditorPanel({ target, botPermissions, onSave, 
   const catPerms = BigInt(target.categoryPermissions ?? 0);
   const isAdminActive = hasBitExact(perms, 3n);
   const botHasAdmin = hasBitExact(botPermissions, 3n);
-
-  useEffect(() => {
-    setPerms(BigInt(target.currentPermissions));
-  }, [target]);
 
   const toggleBit = useCallback((bit: bigint) => {
     setPerms((prev) => {

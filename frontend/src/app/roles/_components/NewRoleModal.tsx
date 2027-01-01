@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { displayMessage } from "@/lib/errorMessages";
 import { DISCORD_PERMISSIONS } from "./PermissionEditor";
 import { CircleAlert, Info, TriangleAlert } from "lucide-react";
@@ -90,12 +90,13 @@ export default function NewRoleModal({
   const [saving, setSaving] = useState(false);
 
   // When category changes (新規作成時のみ), inherit its permissions
-  useEffect(() => {
+  // member が作成するロールは、カテゴリも権限（0）も固定のため、ここを通らない
+  function handleCategoryChange(nextCategoryId: string | null) {
+    setCategoryId(nextCategoryId);
     if (isEditMode) return; // 編集モードではカテゴリ変更で権限は上書きしない
-    if (isMemberMode) return; // member が作成するロールは権限なし（0）で固定
-    const cat = categories.find((c) => c.id === categoryId);
+    const cat = categories.find((c) => c.id === nextCategoryId);
     setPerms(BigInt(cat?.permissions ?? 0));
-  }, [categoryId, categories, isEditMode, isMemberMode]);
+  }
 
   function handleColorPick(c: string) {
     setColor(c);
@@ -227,7 +228,7 @@ export default function NewRoleModal({
                   id="role-category"
                   className={selectInput}
                   value={categoryId ?? ""}
-                  onChange={(e) => setCategoryId(e.target.value || null)}
+                  onChange={(e) => handleCategoryChange(e.target.value || null)}
                 >
                   <option value="">カテゴリなし</option>
                   {/* 管理者専用カテゴリも選べる（member がセルフ付与できないだけで、admin はロールを置ける） */}
