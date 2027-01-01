@@ -62,6 +62,7 @@
   - バックエンド `GET /api/v1/roles/push/preview` を呼び出し。
 - **Discord への差分 Push**: `POST /api/roles/push`
   - バックエンド `POST /api/v1/roles/push` を呼び出し。
+  - 別の push の実行中（`push_in_progress`）と、時間切れなどで結果を受け取れなかったとき（`push_result_unknown`、JSON でない応答、通信エラー）は、反映の失敗とは別の文言で、数分待ってから再読み込みするよう案内する（#180）。
 - **ロールメンバー一覧取得**: `GET /api/roles/members`
 - **メンバーリストの同期（`MembersPanel`）**: Server Action の `syncMembers`（Route Handler は経由しない）
   - バックエンド `POST /api/v1/roles/members/sync` を呼び出し。一覧と差分は、そのレスポンスで更新する（一覧は取り直さない）。

@@ -17,6 +17,11 @@ export interface PushRolesResponse {
   /** Discord にロールがないため反映できなかった会員種別（#377） */
   missing_membership_types?: string[];
   errors?: string[];
+  /**
+   * 反映の失敗とは別に扱う状態（#180）。
+   * in_progress: 別の push が実行中のため、今回は送信していない / unknown: 結果を受け取れず、反映が続いている可能性がある
+   */
+  pending?: "in_progress" | "unknown";
 }
 
 export interface SelfBatchPayload {
@@ -101,21 +106,27 @@ export async function fetchPushPreview(): Promise<RoleDrift> {
 }
 
 /**
- * DBのロール設定をDiscordへ同期（プッシュ）する
+ * DBのロール設定をDiscordへ同期（プッシュ）する。
+ * 時間切れや切断で結果を受け取れなかったときは、例外にせず pending: "unknown" を返す（#180）
  */
 export async function pushRolesToDiscord(): Promise<PushRolesResponse> {
-  const res = await fetch("/api/roles/push", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-  });
-  const data = (await res.json()) as PushRolesResponse;
-  if (!res.ok || !data.ok) {
-    return {
-      ...data,
-      ok: false,
-    };
+  let res: Response;
+  let data: PushRolesResponse & { detail?: unknown };
+  try {
+    res = await fetch("/api/roles/push", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    });
+    // 途中のプロキシが返すエラー（504 など）は JSON ではない
+    data = await res.json();
+  } catch {
+    return { ok: false, pending: "unknown" };
   }
-  return data;
+  if (res.ok && data.ok) return data;
+  const code = (data.detail as { code?: unknown } | null | undefined)?.code;
+  if (code === "push_in_progress") return { ok: false, pending: "in_progress" };
+  if (code === "push_result_unknown") return { ok: false, pending: "unknown" };
+  return { ...data, ok: false };
 }
 
 /**
