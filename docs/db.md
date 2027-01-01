@@ -102,6 +102,7 @@ CREATE INDEX idx_role_audit_logs_occurred_at ON role_audit_logs (occurred_at DES
 | | `join_otp_verify` | `POST /api/v1/student/otp/verify`（#251 以前の記録のみ。現在は OTP 検証でロールの割当を変えないため記録しない） |
 | | `student_profile` | `POST /api/v1/student/profile` |
 | | `pre_member_register` | `POST /api/v1/members/pre_member/register`（Bot からの内部呼び出し） |
+| | `pre_member_expire` | `POST /api/v1/members/pre_member/cleanup`（Bot からの内部呼び出し。仮会員の期限切れ。#426） |
 | | `member_add` | `POST /api/v1/members/member/add` |
 | | `payment_record` | `POST /api/v1/members/paid_invitation/register`（#349） |
 | | `payment_cancel` | `POST /api/v1/members/paid_invitation/cancel`（#349） |
@@ -279,7 +280,7 @@ CREATE UNIQUE INDEX uq_memberships_active ON memberships (person_id) WHERE ended
 
 - **サブアカウント:** 行を作りません。持ち主の種別から権限を求めます。
 - **仮会員の期限（`expires_at`）:** 在学生は卒業予定年の 3 月 31 日、入学見込みの人は申請した年の 4 月 30 日、計算できない人は登録した年度の翌年度の 4 月 30 日です（日本時間のその日の終わり）。申請が後から結び付いたときは計算し直します。申請を削除しても、期限は変えません。
-- **期限切れ:** 期限が過ぎても、今の期限切れの処理が `user_memberships` の行を消すまで、行は終わりません。ビューでは権限なしになります。
+- **期限切れ:** 1 日 1 回の処理（[`POST /api/v1/members/pre_member/cleanup`](api/v1/members.md#post-apiv1memberspre_membercleanup)）が、期限が過ぎた人の `user_memberships` の行と pre-member ロールの割当を外し、この行も終えます（#426）。それまでの間、ビューでは権限なしになります。
 - **退会した後の削除:** `purge_withdrawn` で、履歴を含めて消します（#428）。
 
 ### `account_app_roles`（VIEW）
@@ -613,7 +614,7 @@ CREATE INDEX idx_member_survey_version ON member_survey_responses(survey_version
 - 回答者は `person_id` で表す。回答はプロフィールの登録より前に保存されるため、`profile_id` と `student_number` は、登録済みの人が答え直したときしか入らない。2026 年度の 48 件は、本人を特定できないため `person_id` が `NULL`
 
 ### `pre_member_removal_log`
-仮入会（pre_member）ロールの有効期限切れ等に伴う自動解除・剥奪の監査ログ。
+仮会員の期限切れの記録。`expired_at` は期限、`source_flow` は登録した経路（`user_memberships.assigned_by`。分からなければ `NULL`）です。
 
 ```sql
 CREATE TABLE pre_member_removal_log (

@@ -7,7 +7,6 @@ DB依存なしで検証可能な純粋関数のみを対象とする。
 from __future__ import annotations
 
 from datetime import datetime, timezone, timedelta
-from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -229,49 +228,6 @@ class TestColorConversion:
     def test_hex_to_int_hash_only(self):
         from app.services.discord_client import _hex_color_to_int
         assert _hex_color_to_int("#") == 0
-
-
-# ============================================================================
-# expiry_from_assigned_at — 有効期限計算
-# ============================================================================
-
-class TestExpiryFromAssignedAt:
-    """repository.expiry_from_assigned_at の仕様固定テスト"""
-
-    def test_none_returns_none(self):
-        from app.db.repository import expiry_from_assigned_at
-        assert expiry_from_assigned_at(None) is None
-
-    def test_june_returns_next_april_30(self):
-        from app.db.repository import expiry_from_assigned_at
-        # 2026年6月1日 JST → 2026年度 → 2027年4月30日 JST 23:59:59
-        assigned = datetime(2026, 6, 1, 12, 0, 0, tzinfo=timezone.utc)
-        result = expiry_from_assigned_at(assigned)
-        jst = ZoneInfo("Asia/Tokyo")
-        result_jst = result.astimezone(jst)
-        assert result_jst.year == 2027
-        assert result_jst.month == 4
-        assert result_jst.day == 30
-        assert result_jst.hour == 23
-        assert result_jst.minute == 59
-
-    def test_march_returns_same_year_april_30(self):
-        from app.db.repository import expiry_from_assigned_at
-        # 2026年3月1日 JST → 2025年度 → 2026年4月30日 JST 23:59:59
-        assigned = datetime(2026, 3, 1, 0, 0, 0, tzinfo=timezone.utc)
-        result = expiry_from_assigned_at(assigned)
-        jst = ZoneInfo("Asia/Tokyo")
-        result_jst = result.astimezone(jst)
-        assert result_jst.year == 2026
-        assert result_jst.month == 4
-        assert result_jst.day == 30
-
-    def test_naive_datetime_treated_as_utc(self):
-        from app.db.repository import expiry_from_assigned_at
-        assigned = datetime(2026, 5, 1, 0, 0, 0)  # naive
-        result = expiry_from_assigned_at(assigned)
-        assert result is not None
-        assert result.tzinfo is not None
 
 
 # ============================================================================

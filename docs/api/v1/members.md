@@ -178,17 +178,29 @@
 
 ## POST `/api/v1/members/pre_member/cleanup`
 
-仮入会期間（有効期限）が経過したユーザーの仮入会ロールを自動解除し、監査ログ（`pre_member_removal_log`）に記録します。定期実行バッチまたは管理者手動トリガーで実行されます。
+期限が切れた仮会員を外します。Bot が 1 日 1 回と、起動したときに呼びます。
 
-* **認可レベル**: `Admin` または `Internal`
-* **リクエストヘッダー**: `Authorization: Bearer <SUPABASE_JWT_TOKEN>` または `Authorization: Bearer <SHARED_SECRET>`
+* **認可レベル**: `Internal`（`SHARED_SECRET`）
+* **期限**: `memberships.expires_at`（[db.md](../../db.md) の `memberships`）。登録した経路と、支払いの有無は問いません。
+
+  | 対象 | 期限（日本時間のその日の終わり） |
+  |---|---|
+  | 在学生の申請と結び付いた人 | 卒業予定年の 3 月 31 日（学部 4 年・修士 2 年・博士 3 年で計算） |
+  | 入学見込みの申請と結び付いた人 | 申請した年の 4 月 30 日 |
+  | 上の方法で計算できない人（申請と結び付いていない人、標準の年数を超えて在学している人など） | 登録した年度の翌年度の 4 月 30 日 |
+
+* **行うこと**: 共通のアドバイザリーロックを取り、1 つのトランザクションで次を行います（#426）。
+  * `user_memberships` の `pre_member` の行と、`PRE_MEMBER_ROLE_ID` のロールの割当を外す。Discord のロールは、次の push で外れます
+  * `memberships` の行を終え（`end_reason` は `expired`）、`people.withdrawn_at` を入れる。14 日後から、登録情報の削除（[backend.md](../../backend.md) の `purge_withdrawn`）の対象になります
+  * `role_audit_logs`（`operation = 'pre_member_expire'`）と `pre_member_removal_log` に記録する
+* 支払いの記録は消しません。
 
 ### レスポンス (200 OK)
+`removed` は外した人数です。
 ```json
 {
   "ok": true,
-  "removed_count": 3,
-  "removed_users": ["123456789012345678", "234567890123456789"]
+  "data": { "removed": 3 }
 }
 ```
 

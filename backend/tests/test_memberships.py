@@ -16,7 +16,7 @@ from app.db import connection, year_end_repository
 from app.db.membership_history import JST, pre_member_expiry
 from app.db.membership_repository import (
 	add_to_member_list,
-	cleanup_expired_prospective_members,
+	cleanup_expired_pre_members,
 	register_pre_member,
 	set_admin_membership,
 )
@@ -265,14 +265,96 @@ def test_expiry_and_return(db):  # noqa: F811
 	register_pre_member("1", "P")
 	_query(db, "UPDATE user_memberships SET assigned_at = '2020-04-01'; UPDATE memberships SET started_at = '2020-04-01', expires_at = NULL")
 	sync_people.run(apply=True)
-	# 新しい規則では、期限が切れた時点で権限がなくなる。今の処理がまだ外していない間の差は、意図した差とする
+	# 新しい権限は、期限が切れた時点でなくなる。1 日 1 回の処理がまだ外していない間の差は、意図した差とする
 	assert _differences() == ({}, ["1"])
 	assert compare_app_roles.main() == 0
 
-	cleanup_expired_prospective_members()
+	cleanup_expired_pre_members()
 	register_pre_member("1", "P")
 	assert _history(db) == [("1", "pre_member", "join", "expired"), ("1", "pre_member", "join", None)]
 	assert _differences() == ({}, [])
+
+
+def _pre_member(url, discord_id, *, expires_at=None, started_at=None, assigned_by="P", form_type=None, email=MAIL, requested_at=None):
+	"""仮会員を作る。form_type があれば、申請と結び付けて期限を計算し直す"""
+	register_pre_member(discord_id, assigned_by)
+	if started_at:
+		_query(url, f"""
+			UPDATE user_memberships SET assigned_at = '{started_at}' WHERE discord_id = '{discord_id}';
+			UPDATE memberships SET started_at = '{started_at}', expires_at = NULL
+				WHERE person_id = (SELECT person_id FROM discord_accounts WHERE discord_id = '{discord_id}');
+		""")
+	if form_type:
+		_query(url, f"""
+			INSERT INTO join_requests (id, email, name, form_type, status, discord_id, discord_linked_at, created_at)
+			VALUES ('j{discord_id}', '{email}', '見本', '{form_type}', 'verified', '{discord_id}', now(), '{requested_at or "2026-04-20T00:00:00Z"}')
+		""")
+	sync_people.run(apply=True)
+	if expires_at:
+		_query(url, f"""
+			UPDATE memberships SET expires_at = {expires_at}
+				WHERE person_id = (SELECT person_id FROM discord_accounts WHERE discord_id = '{discord_id}');
+		""")
+
+
+def _pre_members(url):
+	"""仮会員の行がある人と、pre-member ロールの割当がある人"""
+	return (
+		[row[0] for row in _query(url, "SELECT discord_id FROM user_memberships WHERE membership_type = 'pre_member' ORDER BY 1")],
+		[row[0] for row in _query(url, f"SELECT user_id FROM role_member_assignments WHERE role_id = '{PRE}' ORDER BY 1")],
+	)
+
+
+def test_cleanup_uses_expiry_of_each_type(db):  # noqa: F811
+	"""登録した年度の翌年度の 4 月 30 日を過ぎていても、在学生は卒業予定年まで外さない（#426）"""
+	_pre_member(db, "1", started_at="2020-05-01")
+	# 学生番号の入学年度（2099 年度）から計算する。標準の年数を過ぎた人は、登録した年度から計算する
+	_pre_member(db, "2", started_at="2020-05-01", form_type="aoyama-student", email="a5899001@aoyama.ac.jp")
+	_pre_member(db, "3", started_at="2020-05-01", form_type="aoyama-student", email="a5815001@aoyama.ac.jp")
+	# 4 月 1〜5 日の登録は、翌年ではなく、申請した年の 4 月 30 日
+	year = datetime.now(JST).year
+	_pre_member(
+		db, "4", started_at=f"{year - 1}-04-03", form_type="prospective-student", email="x@example.com", requested_at=f"{year - 1}-04-03",
+	)
+
+	assert cleanup_expired_pre_members() == {"removed": 3}
+	assert _pre_members(db) == (["2"], ["2"])
+	assert cleanup_expired_pre_members() == {"removed": 0}
+
+
+def test_cleanup_removes_only_after_expiry(db):  # noqa: F811
+	_pre_member(db, "1", expires_at="now() - interval '1 second'")
+	_pre_member(db, "2", expires_at="now() + interval '1 minute'")
+	assert cleanup_expired_pre_members() == {"removed": 1}
+	assert _pre_members(db) == (["2"], ["2"])
+
+
+def test_cleanup_ignores_source_and_payment(db):  # noqa: F811
+	"""参加した経路（assigned_by）が分からない人も、支払い済みの人も外す。支払いの記録は残す"""
+	_pre_member(db, "1", assigned_by=None, expires_at="'2021-04-30'")
+	register_paid_invitation("1", None, "999", AUDIT)
+	_query(db, "INSERT INTO role_member_assignments VALUES ('r-other', '1')")
+
+	assert cleanup_expired_pre_members(AUDIT) == {"removed": 1}
+	assert _query(db, "SELECT role_id FROM role_member_assignments WHERE user_id = '1'") == [("r-other",)]
+	assert _query(db, "SELECT count(*) FROM payments WHERE voided_at IS NULL") == [(1,)]
+	assert _history(db) == [("1", "pre_member", "join", "expired")]
+	assert _query(db, "SELECT count(withdrawn_at) FROM people") == [(1,)]
+	assert _query(db, "SELECT discord_id, source_flow, expired_at::date::text FROM pre_member_removal_log") == [("1", None, "2021-04-30")]
+	assert _query(db, f"""
+		SELECT target_type, target_id, after->'removed' FROM role_audit_logs
+		WHERE operation = '{AUDIT.operation}' AND after ? 'removed' ORDER BY target_type
+	""") == [("member_roles", "1", [PRE]), ("membership", "1", ["pre_member"])]
+	assert _differences() == ({}, [])
+
+
+def test_cleanup_keeps_others(db):  # noqa: F811
+	"""会員と、管理者の行は変えない。管理者でもある仮会員は、仮会員の行だけを外す"""
+	_save({MEMBER: _add("1")})
+	_pre_member(db, "2", expires_at="'2021-04-30'")
+	set_admin_membership("2", True)
+	assert cleanup_expired_pre_members() == {"removed": 1}
+	assert _query(db, "SELECT discord_id, membership_type FROM user_memberships ORDER BY 1") == [("1", "member"), ("2", "admin")]
 
 
 def test_sub_account_history_moves_to_owner(db):  # noqa: F811
