@@ -131,6 +131,10 @@ async def _acquire_role_change_lock() -> bool:
 
 @bot.event
 async def on_interaction(interaction: discord.Interaction) -> None:
+	# 同じ Bot を開発と本番のサーバーで使うため、ほかのサーバーの操作には応答しない。
+	# 先に応答すると、そのサーバーを担当する Bot が応答できず、回答が保存されない（#461）
+	if not DISCORD_GUILD_ID or str(interaction.guild_id) != DISCORD_GUILD_ID:
+		return
 	# custom_id だけで判断するため、Bot の再起動後も、起動前に投稿したボタンを処理できる
 	await handle_year_end_button(interaction)
 
