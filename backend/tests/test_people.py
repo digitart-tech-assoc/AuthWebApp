@@ -19,7 +19,7 @@ from app.db.guild_repository import save_guild_members
 from app.db.manifest_repository import patch_manifest_db
 from app.db.membership_repository import (
 	add_to_member_list,
-	cleanup_expired_prospective_members,
+	cleanup_expired_pre_members,
 	get_pre_member_list_with_users,
 	reconcile_admin_memberships,
 	register_pre_member,
@@ -344,9 +344,9 @@ def test_member_to_obog_is_not_withdrawal(db):
 
 def test_expired_pre_member_is_withdrawn(db):
 	register_pre_member("3", "P")
-	_query(db, "UPDATE user_memberships SET assigned_at = '2020-04-01'")
+	_query(db, "UPDATE memberships SET started_at = '2020-04-01', expires_at = '2021-04-30'")
 
-	assert cleanup_expired_prospective_members() == {"removed": 1}
+	assert cleanup_expired_pre_members() == {"removed": 1}
 	assert _accounts(db) == {"3": ("main", "3", "in")}
 	assert _people(db) == (1, 1)
 

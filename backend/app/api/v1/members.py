@@ -26,6 +26,7 @@ from app.db.audit_repository import (
 	OP_MEMBER_ADD,
 	OP_PAYMENT_CANCEL,
 	OP_PAYMENT_RECORD,
+	OP_PRE_MEMBER_EXPIRE,
 	OP_PRE_MEMBER_REGISTER,
 	SYSTEM_DISCORD,
 	TARGET_MEMBER_ROLES,
@@ -43,7 +44,7 @@ from app.db.repository import (
 	register_paid_invitation,
 	cancel_paid_invitation,
 	get_paid_invitation_history,
-    cleanup_expired_prospective_members,
+    cleanup_expired_pre_members,
     get_member_lists,
 )
 from app.services.admin_membership import AdminRoleConfigurationError, reconcile_admins, sync_admin_membership
@@ -212,17 +213,17 @@ async def internal_record_role_changes(
 async def cleanup_pre_members_endpoint(
 	authorization: str | None = Header(default=None),
 ) -> dict:
-	"""Trigger cleanup of expired prospective pre-members.
+	"""期限が切れた仮会員を外す（Discord ボット専用。1 日 1 回呼ばれる）。
 
-	Intended to be called by the discord-bot (internal), protected by SHARED_SECRET.
+	認証: SHARED_SECRET によるベアラートークン
 	"""
 	verify_internal_authorization(authorization)
 
 	try:
-		result = await asyncio.to_thread(cleanup_expired_prospective_members)
+		result = await asyncio.to_thread(cleanup_expired_pre_members, internal_audit_context(OP_PRE_MEMBER_EXPIRE))
 		return {"ok": True, "data": result}
 	except Exception as e:
-		log_exception_without_message(logger, "cleanup_expired_prospective_members", e)
+		log_exception_without_message(logger, "cleanup_expired_pre_members", e)
 		raise HTTPException(status_code=500, detail="Failed to clean up pre-members")
 
 

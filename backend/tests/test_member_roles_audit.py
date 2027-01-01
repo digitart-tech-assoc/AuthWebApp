@@ -211,3 +211,16 @@ def test_pre_member_register_endpoint_uses_internal_audit_context(monkeypatch):
 	assert calls[0].actor_sub == "internal-service"
 	assert calls[0].actor_discord_id is None
 	assert calls[0].operation == "pre_member_register"
+
+
+def test_pre_member_cleanup_endpoint_uses_internal_audit_context(monkeypatch):
+	monkeypatch.setattr(shared_secret, "SHARED_SECRET", "test-secret")
+	calls = []
+	monkeypatch.setattr(members_api, "cleanup_expired_pre_members", lambda audit: calls.append(audit) or {"removed": 2})
+
+	res = TestClient(main.app).post(
+		"/api/v1/members/pre_member/cleanup", headers={"Authorization": "Bearer test-secret"},
+	)
+
+	assert res.json() == {"ok": True, "data": {"removed": 2}}
+	assert (calls[0].operation, calls[0].actor_sub, calls[0].actor_discord_id) == ("pre_member_expire", "internal-service", None)

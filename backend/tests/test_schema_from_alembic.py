@@ -23,7 +23,7 @@ from app.db import connection, year_end_repository
 from app.db.audit_repository import OP_YEAR_END_APPLY, AuditContext
 from app.db.guild_repository import fetch_guild_members, save_guild_members
 from app.db.manifest_repository import fetch_manifest, update_role_id
-from app.db.membership_repository import cleanup_expired_prospective_members, get_pre_member_list_with_users
+from app.db.membership_repository import cleanup_expired_pre_members, get_pre_member_list_with_users
 from app.db.student_repository import upsert_student_profile_and_promote
 from app.db.year_end_repository import count_pending_leaves, get_own_answer, save_own_answer
 from app.scripts import sync_people
@@ -310,7 +310,7 @@ def test_backend_works_on_db_built_by_alembic(db_url, monkeypatch):
 		manifest = fetch_manifest()
 		save_guild_members([{"user_id": "100", "username": "sample"}])
 		members = fetch_guild_members()
-		cleanup = cleanup_expired_prospective_members()
+		cleanup = cleanup_expired_pre_members()
 	finally:
 		connection.dispose_pool()
 

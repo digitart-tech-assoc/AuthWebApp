@@ -596,62 +596,54 @@ def register_pre_member(discord_id: str, source: str | None = None, audit: Audit
 			}
 
 
-def expiry_from_assigned_at(assigned_at):
-	"""Calculate expiry (UTC) from an assigned_at datetime using fiscal-year logic (4月開始).
+@retry_on_deadlock
+def cleanup_expired_pre_members(audit: AuditContext | None = None) -> dict[str, int]:
+	"""期限が切れた仮会員を外し、外した人数を返す（#426）。Bot が 1 日 1 回呼ぶ。
 
-	Returns a timezone-aware UTC datetime corresponding to that fiscal year's April 30 23:59:59 JST.
+	期限は memberships.expires_at（区分ごとの規則は membership_history.pre_member_expiry）。登録した経路と、支払いの有無は問わない。
+	pre_member の行と pre-member ロールの割当を、同じトランザクションで外す。Discord のロールは、次の push で外れる。
 	"""
-	if assigned_at is None:
-		return None
-	jst = ZoneInfo("Asia/Tokyo")
-	# Ensure assigned_at is timezone-aware (assume UTC if naive)
-	if getattr(assigned_at, "tzinfo", None) is None:
-		assigned_at = assigned_at.replace(tzinfo=timezone.utc)
-	assigned_jst = assigned_at.astimezone(jst)
-	fiscal = assigned_jst.year if assigned_jst.month >= 4 else assigned_jst.year - 1
-	expiry_jst = datetime(fiscal + 1, 4, 30, 23, 59, 59, tzinfo=jst)
-	return expiry_jst.astimezone(timezone.utc)
-
-
-def cleanup_expired_prospective_members() -> dict[str, int]:
-	"""Remove expired prospective pre-members (assigned_by = 'P').
-
-	Returns a dict with counts: {"removed": n}
-	"""
-	removed = 0
-	now = datetime.now(timezone.utc)
+	role_ids = sorted(membership_role_ids()[MembershipType.PRE_MEMBER])
+	if not role_ids:
+		logger.warning("PRE_MEMBER_ROLE_ID is not configured; role assignments of expired pre-members are not removed")
 	with _connect() as conn:
 		with conn.cursor() as cur:
-			# Get pre_member entries from user_memberships (assigned_by = 'P')
+			lock_memberships(cur)
+			# memberships にない人や、期限が入っていない人が残り続けないよう、先に合わせる
+			cur.execute("SELECT discord_id FROM user_memberships WHERE membership_type = 'pre_member' ORDER BY discord_id")
+			sync_people(cur, [row[0] for row in cur.fetchall()])
 			cur.execute(
-				"SELECT discord_id, assigned_at FROM user_memberships WHERE membership_type = 'pre_member' AND assigned_by = %s",
-				("P",)
+				"""
+				SELECT um.discord_id, um.assigned_by, m.expires_at
+				FROM user_memberships um
+				JOIN discord_accounts a ON a.discord_id = um.discord_id AND a.account_type = 'main'
+				JOIN memberships m ON m.person_id = a.person_id AND m.status = 'pre_member' AND m.ended_at IS NULL
+				WHERE um.membership_type = 'pre_member' AND m.expires_at <= now()
+				ORDER BY um.discord_id
+				"""
 			)
-			rows = cur.fetchall()
-			to_remove = []
-			for row in rows:
-				discord_id, assigned_at = row[0], row[1]
-				expiry = expiry_from_assigned_at(assigned_at)
-				if expiry is not None and expiry < now:
-					to_remove.append((discord_id, expiry))
-
-			for discord_id, expiry in to_remove:
-				cur.execute("DELETE FROM user_memberships WHERE discord_id = %s AND membership_type = 'pre_member'", (discord_id,))
-				try:
-					cur.execute(
-						"INSERT INTO pre_member_removal_log (discord_id, source_flow, expired_at, reason) VALUES (%s, %s, %s, %s)",
-						(discord_id, "P", expiry, "Expired prospective member"),
-					)
-				except Exception:
-					# swallow logging errors
-					pass
-				removed += 1
-
-			expired_ids = [discord_id for discord_id, _ in to_remove]
+			expired = cur.fetchall()
+			for discord_id, assigned_by, expires_at in expired:
+				cur.execute(
+					"DELETE FROM user_memberships WHERE discord_id = %s AND membership_type = 'pre_member'", (discord_id,),
+				)
+				cur.execute(
+					"DELETE FROM role_member_assignments WHERE user_id = %s AND role_id = ANY(%s) RETURNING role_id",
+					(discord_id, role_ids),
+				)
+				removed_role_ids = sorted(row[0] for row in cur.fetchall())
+				insert_audit_logs(cur, audit, [
+					*membership_audit_logs(discord_id, [], [MembershipType.PRE_MEMBER]),
+					*member_roles_audit_logs(discord_id, [], removed_role_ids),
+				])
+				cur.execute(
+					"INSERT INTO pre_member_removal_log (discord_id, source_flow, expired_at, reason) VALUES (%s, %s, %s, %s)",
+					(discord_id, assigned_by, expires_at, "Expired pre-member"),
+				)
+			expired_ids = [row[0] for row in expired]
 			sync_people(cur, expired_ids, lost_ids=expired_ids, source=SOURCE_EXPIRED)
-		conn.commit()
-
-	return {"removed": removed}
+			conn.commit()
+	return {"removed": len(expired)}
 
 
 def fiscal_year_start(now: datetime) -> datetime:
