@@ -360,6 +360,37 @@ def test_concurrent_merges_run_once(moved):
 	assert sorted(results) == ["already_merged", "member"]
 
 
+# --- 検索 ---
+
+@needs_db
+@pytest.mark.parametrize("query, found", [
+	("15823001", ["1"]), ("1582300", ["1"]), ("１５８２３００１", ["1"]), ("見本1", ["1"]), ("見本　1", ["1"]),
+	("申請", ["2"]), ("old_user", ["1"]), ("新しい名前", ["2"]), ("%", []), ("_", ["1"]), ("存在しない", []),
+])
+def test_search(moved, query, found):
+	"""抜けた人も、学生番号・氏名・Discord 名・Discord ID で見つかる。記号は文字として扱う"""
+	_query(moved, """
+		UPDATE discord_accounts SET username = 'old_user', joined_at = now() - interval '1 day', left_at = now() WHERE discord_id = '1';
+		UPDATE discord_accounts SET username = 'newuser', display_name = '新しい 名前', joined_at = now(), left_at = NULL WHERE discord_id = '2';
+	""")
+	result = repo.search_accounts(query)
+	assert [a["discord_id"] for a in result["accounts"]] == found
+	assert result["truncated"] is False
+	for account in result["accounts"]:
+		old = account["discord_id"] == "1"
+		assert (account["in_server"], account["membership_types"]) == (not old, ["member" if old else "pre_member"])
+
+
+@needs_db
+def test_search_is_limited(db):  # noqa: F811
+	_query(db, "INSERT INTO discord_accounts (discord_id, username) SELECT i::text, 'same' FROM generate_series(100, 110) AS i")
+	result = repo.search_accounts("same")
+	assert (len(result["accounts"]), result["truncated"]) == (repo.SEARCH_LIMIT, True)
+	# Discord ID は、全体が一致したときだけ見つかる
+	assert [a["discord_id"] for a in repo.search_accounts(" 105 ")["accounts"]] == ["105"]
+	assert repo.search_accounts("10")["accounts"] == []
+
+
 # --- API ---
 
 URL = "/api/v1/members/merge"
@@ -386,6 +417,7 @@ def client(monkeypatch):
 def test_only_admin(client, role):
 	assert client(role).post(f"{URL}/preview", json=BODY).status_code == 403
 	assert client(role).post(URL, json=EXECUTE).status_code == 403
+	assert client(role).post(f"{URL}/search", json={"query": "見本"}).status_code == 403
 
 
 def test_api_checks_discord_and_passes_values(client, monkeypatch):
@@ -405,6 +437,19 @@ def test_api_checks_discord_and_passes_values(client, monkeypatch):
 ])
 def test_invalid_request_is_rejected(client, body):
 	assert client().post(URL, json=body).status_code == 422
+
+
+def test_search_query_is_not_logged(client, monkeypatch, caplog):
+	assert client().post(f"{URL}/search", json={"query": " 見 "}).status_code == 422
+
+	def fail(query):
+		raise RuntimeError(query)
+
+	monkeypatch.setattr(repo, "search_accounts", fail)
+	with caplog.at_level("DEBUG"):
+		response = client().post(f"{URL}/search", json={"query": "見本 太郎"})
+	assert response.status_code == 500
+	assert "見本" not in response.text + caplog.text
 
 
 def test_errors_tell_only_the_code(client, monkeypatch, caplog):

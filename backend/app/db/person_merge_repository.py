@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -35,6 +36,8 @@ from app.db.people_repository import ensure_and_lock_accounts, sync_people
 
 _VOID_REASON = "アカウントの統合（同じ人の支払いが重複していたため）"
 _JOINED_TYPES = frozenset({MembershipType.MEMBER, MembershipType.OBOG})
+# 検索の結果の上限。超えたら、検索語を足してもらう
+SEARCH_LIMIT = 10
 # 人（person_id）で持つ記録。統合で消える人の行を、残す人に移す
 _PERSON_TABLES = (
 	"payments", "join_requests", "member_survey_responses", "email_verifications", "memberships", "student_profiles",
@@ -94,7 +97,8 @@ class _Plan:
 
 
 def _rows(cur: Any, sql: str, *params: Any) -> list[tuple[Any, ...]]:
-	cur.execute(sql, params)
+	# 辞書を 1 つだけ渡したときは、名前付きの引数として使う
+	cur.execute(sql, params[0] if len(params) == 1 and isinstance(params[0], dict) else params)
 	return cur.fetchall()
 
 
@@ -219,6 +223,53 @@ def _build_plan(cur: Any, old_id: str, new_id: str, presence: Presence) -> _Plan
 	]
 	plan.token = hashlib.sha256(json.dumps(state, default=str, sort_keys=True).encode()).hexdigest()
 	return plan
+
+
+def _search_pattern(query: str) -> str:
+	"""全角と半角・空白の有無を区別しない、部分一致のパターンにする。% などの記号は、文字として扱う。"""
+	text = "".join(unicodedata.normalize("NFKC", query).split())
+	for char in "\\%_":
+		text = text.replace(char, f"\\{char}")
+	return f"%{text}%"
+
+
+def search_accounts(query: str) -> dict[str, Any]:
+	"""学生番号・氏名・Discord 名・Discord ID から、アカウントを探す。サーバーを抜けた人も含む。
+
+	学生番号と氏名は、プロフィールの値を優先し、氏名はなければ申請の値を使う。truncated は、上限を超えたか。
+	"""
+	# 検索語は個人情報を含むためログに出さない
+	_log_db_access("search_accounts", {})
+	with _connect() as conn:
+		with conn.cursor() as cur:
+			rows = _rows(
+				cur,
+				"""
+				SELECT * FROM (
+					SELECT a.discord_id, a.username, a.display_name, COALESCE(p.name, j.name) AS name, p.student_number,
+						a.account_type, a.joined_at IS NOT NULL AND a.left_at IS NULL AS in_server,
+						ARRAY(
+							SELECT membership_type FROM user_memberships m
+							WHERE m.discord_id = a.discord_id AND m.membership_type <> 'admin' ORDER BY 1
+						) AS types
+					FROM discord_accounts a
+					LEFT JOIN student_profiles p ON p.discord_id = a.discord_id
+					LEFT JOIN LATERAL (
+						SELECT name FROM join_requests WHERE person_id = a.person_id AND a.account_type = 'main'
+						ORDER BY discord_linked_at DESC NULLS LAST, updated_at DESC, id LIMIT 1
+					) j ON true
+				) s
+				WHERE s.discord_id = %(exact)s OR s.student_number ILIKE %(pattern)s
+					OR regexp_replace(s.name, '[[:space:]　]', '', 'g') ILIKE %(pattern)s
+					OR regexp_replace(s.username, '[[:space:]　]', '', 'g') ILIKE %(pattern)s
+					OR regexp_replace(s.display_name, '[[:space:]　]', '', 'g') ILIKE %(pattern)s
+				ORDER BY s.discord_id
+				LIMIT %(limit)s
+				""",
+				{"exact": query.strip(), "pattern": _search_pattern(query), "limit": SEARCH_LIMIT + 1},
+			)
+	keys = ("discord_id", "username", "display_name", "name", "student_number", "account_type", "in_server", "membership_types")
+	return {"accounts": [dict(zip(keys, row)) for row in rows[:SEARCH_LIMIT]], "truncated": len(rows) > SEARCH_LIMIT}
 
 
 def _payment_dict(payment: tuple[Any, ...] | None) -> dict[str, Any] | None:
