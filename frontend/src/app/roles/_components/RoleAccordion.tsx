@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useEffect, useMemo, useState, useRef, useCallback } from "react";
+import { useEffect, useId, useMemo, useState, useRef, useCallback } from "react";
 import { ChevronRight, FolderPlus, Plus, Search } from "lucide-react";
 import { DndContext } from "@dnd-kit/core";
 import {
@@ -75,8 +75,21 @@ function formatPushResultMessage({ updated, created, deleted, reordered, skipped
   return summary;
 }
 
+function pushResultStatus(pushResult: PushResult): Status {
+  return {
+    kind: pushResult.skippedMembers > 0 ? "info" : "success",
+    msg: formatPushResultMessage(pushResult),
+  };
+}
+
+const withPermissions = (categories: Category[]): Category[] =>
+  categories.map((c) => ({ ...c, permissions: c.permissions ?? 0 }));
+
 /** 「未分類」の開閉の状態に使う ID（カテゴリの ID と重ならない値） */
 const UNCATEGORIZED_ID = "__uncategorized__";
+
+/** エラー以外の操作結果を表示しておく時間 */
+const STATUS_DURATION_MS = 5000;
 
 // ===== Component =====
 
@@ -92,8 +105,8 @@ export default function RoleAccordion({ accessRole, ...props }: Props) {
 
 function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botPermissions: botPermissionsValue, pushResult = null }: AdminRoleAccordionProps) {
   const [query, setQuery] = useState("");
-  const [allRoles, setAllRoles] = useState<Role[]>([]);
-  const [localCategories, setLocalCategories] = useState<Category[]>([]);
+  const [allRoles, setAllRoles] = useState<Role[]>(initRoles);
+  const [localCategories, setLocalCategories] = useState<Category[]>(() => withPermissions(initCategories));
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set());
   const [hasUnsaved, setHasUnsaved] = useState(false);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -104,8 +117,8 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
   const [newCategoryName, setNewCategoryName] = useState("");
   const [newCategoryRestricted, setNewCategoryRestricted] = useState(false);
 
-  // Status banner
-  const [status, setStatus] = useState<Status | null>(null);
+  // Status banner（Discord 送信後のリロードで渡された結果があれば、最初に表示する）
+  const [status, setStatus] = useState<Status | null>(() => (pushResult ? pushResultStatus(pushResult) : null));
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // ===== Modals state (via useRoleModals) =====
@@ -149,7 +162,7 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
   const [baseCategories, setBaseCategories] = useState<Category[]>(initCategories);
 
   // エラーは、原因や対処法を読み切れるよう自動では消さない（閉じるボタンか、次の表示で消える。#271）
-  const showStatus = useCallback((s: Status, durationMs = s.kind === "error" ? 0 : 5000) => {
+  const showStatus = useCallback((s: Status, durationMs = s.kind === "error" ? 0 : STATUS_DURATION_MS) => {
     setStatus(s);
     if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
     if (durationMs > 0) {
@@ -157,21 +170,21 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
     }
   }, []);
 
-  // Discord 送信後のリロードで渡された結果を表示し、再読み込みで再表示されないよう URL からクエリパラメータを消す
+  // Discord 送信の結果を一定時間で消し、再読み込みで再表示されないよう URL からクエリパラメータを消す
   useEffect(() => {
     if (!pushResult) return;
-    showStatus({
-      kind: pushResult.skippedMembers > 0 ? "info" : "success",
-      msg: formatPushResultMessage(pushResult),
-    });
+    if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
+    statusTimerRef.current = setTimeout(() => setStatus(null), STATUS_DURATION_MS);
     window.history.replaceState(null, "", "/roles");
-  }, [pushResult, showStatus]);
+  }, [pushResult]);
 
-  useEffect(() => {
-    const categoriesWithPerms = initCategories.map(c => ({ ...c, permissions: c.permissions ?? 0 }));
-    
+  // 一覧を読み直したとき（router.refresh）は、手元の変更を捨てて新しい内容に合わせる。
+  // 古い内容を一度描画しないよう、effect ではなく描画中に更新する
+  const [appliedProps, setAppliedProps] = useState({ initRoles, initCategories });
+  if (appliedProps.initRoles !== initRoles || appliedProps.initCategories !== initCategories) {
+    setAppliedProps({ initRoles, initCategories });
     setAllRoles(initRoles);
-    setLocalCategories(categoriesWithPerms);
+    setLocalCategories(withPermissions(initCategories));
     setBaseRoles(initRoles);
     setBaseCategories(initCategories);
     setHasUnsaved(false);
@@ -180,25 +193,20 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
     setIsSelectMode(false);
     setNewCategoryName("");
     setPermTarget(null);
-  }, [initRoles, initCategories, setPermTarget]);
-
-  const fetchMembers = useCallback(async () => {
-    try {
-      const data = await fetchRoleMembers();
-      if (data.members) setAllMembers(data.members);
-      if (data.assignments) {
-        setMembersByRole(data.assignments);
-        setBaseMembersByRole(JSON.parse(JSON.stringify(data.assignments))); // Deep copy for diff calculation
-        initialAssignmentsRef.current = JSON.parse(JSON.stringify(data.assignments)); // Deep copy for payload creation
-      }
-    } catch (e) {
-      console.error("Failed to fetch members", e);
-    }
-  }, []);
+  }
 
   useEffect(() => {
-    fetchMembers();
-  }, [fetchMembers]);
+    fetchRoleMembers()
+      .then((data) => {
+        if (data.members) setAllMembers(data.members);
+        if (data.assignments) {
+          setMembersByRole(data.assignments);
+          setBaseMembersByRole(JSON.parse(JSON.stringify(data.assignments))); // Deep copy for diff calculation
+          initialAssignmentsRef.current = JSON.parse(JSON.stringify(data.assignments)); // Deep copy for payload creation
+        }
+      })
+      .catch((e) => console.error("Failed to fetch members", e));
+  }, []);
 
   // メンバーの名前・アイコンと付与候補を取り直す。割当は、同期で Discord に合わせたロール（Bot が操作できないロール）だけを
   // 置き換える（#239）。すべて置き換えると、保存していない割当の変更が消える
@@ -240,6 +248,8 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
   const uncategorizedRoles = filteredRoles.filter((r) => r.category_id === null);
 
   // Category DnD
+  // サーバーとブラウザで同じ ID になるよう、dnd-kit の連番ではなく useId の値を渡す
+  const categoryDndId = useId();
   const {
     sensors: useCatDndSensors,
     collisionDetection: catCollisionDetection,
@@ -605,6 +615,7 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
 
         {/* ===== Categorized groups with DnD reordering ===== */}
         <DndContext
+          id={categoryDndId}
           sensors={useCatDndSensors}
           collisionDetection={catCollisionDetection}
           onDragEnd={handleCategoryDragEnd}
@@ -712,6 +723,7 @@ function AdminRoleAccordion({ categories: initCategories, roles: initRoles, botP
       {/* Permission editor panel */}
       {permTarget && (
         <PermissionEditorPanel
+          key={`${permTarget.kind}:${permTarget.id}`}
           target={permTarget}
           botPermissions={botPermissions}
           onSave={handlePermissionSave}

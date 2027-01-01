@@ -2,6 +2,7 @@
 
 "use client";
 
+import { useId } from "react";
 import {
   DndContext,
   PointerSensor,
@@ -200,6 +201,7 @@ export default function RoleList({
   membersReadOnly = false,
   onEdit,
 }: RoleListProps) {
+  const dndId = useId(); // サーバーとブラウザで同じ ID にする（dnd-kit の連番はずれる）
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } })
   );
@@ -233,6 +235,7 @@ export default function RoleList({
         </div>
       )}
       <DndContext
+        id={dndId}
         sensors={sensors}
         collisionDetection={closestCenter}
         onDragEnd={handleDragEnd}

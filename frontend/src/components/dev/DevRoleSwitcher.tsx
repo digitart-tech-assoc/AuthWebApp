@@ -11,7 +11,7 @@
  * NODE_ENV === "development" の場合のみマウントされる（layout.tsx で制御）。
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 /* ─── 型定義 ─── */
 type DevState = {
@@ -147,20 +147,19 @@ const roleClasses = (role: string | undefined): RoleClasses => (role && ROLE_CLA
 
 const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2";
 
+const subscribeNothing = () => () => {};
+
 export default function DevRoleSwitcher() {
-	const [mounted, setMounted] = useState(false);
+	// サーバーとハイドレーション時は false、その後は true（ブラウザでだけ表示する）
+	const mounted = useSyncExternalStore(subscribeNothing, () => true, () => false);
 	const [isOpen, setIsOpen] = useState(false);
 	const [state, setState] = useState<DevState | null>(null);
 	const [loading, setLoading] = useState(false);
 	const [switching, setSwitching] = useState<string | null>(null);
 	const [message, setMessage] = useState<string | null>(null);
 
-	useEffect(() => {
-		setMounted(true);
-	}, []);
-
 	/* 現在の状態を取得 */
-	const fetchState = useCallback(async () => {
+	const fetchState = async () => {
 		try {
 			setLoading(true);
 			const res = await fetch("/api/dev/state");
@@ -173,14 +172,13 @@ export default function DevRoleSwitcher() {
 		} finally {
 			setLoading(false);
 		}
-	}, []);
+	};
 
 	/* モーダルを開いたときに状態を取得 */
-	useEffect(() => {
-		if (isOpen) {
-			fetchState();
-		}
-	}, [isOpen, fetchState]);
+	const handleToggle = () => {
+		if (!isOpen) fetchState();
+		setIsOpen(!isOpen);
+	};
 
 	/* ロール切替 */
 	const handleSwitch = async (preset: Preset) => {
@@ -227,7 +225,7 @@ export default function DevRoleSwitcher() {
 			{/* フローティングボタン */}
 			<button
 				id="dev-role-switcher-trigger"
-				onClick={() => setIsOpen(!isOpen)}
+				onClick={handleToggle}
 				className={`fixed right-5 bottom-5 z-99999 flex size-12 cursor-pointer items-center justify-center rounded-full border-3 bg-slate-900/90 text-lg backdrop-blur-md text-white shadow-lg transition-colors ${focusRing} ${currentClasses.trigger}`}
 				title="Dev Role Switcher"
 			>

@@ -94,25 +94,31 @@ export default function MembersPage() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
 
   // Fetch pre-member list
-  const loadMembers = useCallback(async () => {
+  const fetchMembers = useCallback(
+    () =>
+      getPreMemberList()
+        .then((result) => {
+          setMembers(sortByNewest(result))
+          setLoaded(true)
+        })
+        .catch(() => {
+          // Backend のエラー文言は表示せず、固定文言を使う
+          setError("仮入会者一覧の取得に失敗しました。時間をおいて再度お試しください。")
+        })
+        .finally(() => setLoading(false)),
+    [],
+  )
+
+  // Load members on mount（読み込み中の表示は state の初期値で出す）
+  useEffect(() => {
+    fetchMembers()
+  }, [fetchMembers])
+
+  const reloadMembers = () => {
     setLoading(true)
     setError(null)
-    try {
-      const result = await getPreMemberList()
-      setMembers(sortByNewest(result))
-      setLoaded(true)
-    } catch {
-      // Backend のエラー文言は表示せず、固定文言を使う
-      setError("仮入会者一覧の取得に失敗しました。時間をおいて再度お試しください。")
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  // Load members on mount
-  useEffect(() => {
-    loadMembers()
-  }, [loadMembers])
+    return fetchMembers()
+  }
 
   const changeFilter = (changed: Partial<MemberFilters>) => {
     setFilters({ ...filters, ...changed })
@@ -141,7 +147,7 @@ export default function MembersPage() {
         }, 1000)
       },
       // 検索・絞り込み・ページ番号は残す。失敗したときは、清算の成功とは別に一覧の取得エラーを出す
-      reload: loadMembers,
+      reload: reloadMembers,
     })
   }
 
@@ -406,7 +412,7 @@ export default function MembersPage() {
 
         {/* Modal for member actions */}
         {selectedMember && paymentStatus(selectedMember) !== "unpaid" && (
-          <PaidMemberModal member={selectedMember} payment={payment} onClose={() => setSelectedMember(null)} onCanceled={loadMembers} />
+          <PaidMemberModal member={selectedMember} payment={payment} onClose={() => setSelectedMember(null)} onCanceled={reloadMembers} />
         )}
         {selectedMember && paymentStatus(selectedMember) === "unpaid" && (
           <ModalFrame labelledBy="settle-title">
