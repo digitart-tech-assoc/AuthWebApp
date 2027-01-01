@@ -89,6 +89,15 @@ jobs:
         if: ${{ !cancelled() && steps.pip-audit.outcome == 'success' }}
         run: pip-audit -r discord-bot/requirements.txt
 
+      # 本番では使わないが、版を固定しているため、脆弱性が見つかっても更新するまで気付けない（#448）
+      - name: Run pip-audit (Backend tests)
+        if: ${{ !cancelled() && steps.pip-audit.outcome == 'success' }}
+        run: pip-audit -r backend/test-requirements.txt
+
+      - name: Run pip-audit (CI tools)
+        if: ${{ !cancelled() && steps.pip-audit.outcome == 'success' }}
+        run: pip-audit -r .github/ci-tools/requirements.txt
+
       # Frontend / Maintenance Worker (Node.js) Audit
       - name: Set up Node.js
         id: node
