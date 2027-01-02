@@ -10,7 +10,7 @@ export type SaveErrorCause = {
   discordId?: string;
   /** membership_assignment_invalid: 原因の会員種別 */
   membershipTypes?: string[];
-  /** membership_assignment_invalid: partial（一部だけ付け外し）/ exclusive（同時に持てない組）/ SUB_ACCOUNT_REASONS のキー */
+  /** membership_assignment_invalid: partial（一部だけ付け外し）/ exclusive（同時に持てない組）/ FIXED_REASONS のキー */
   reason?: string;
   /** protected_role_assignment / assignment_change_conflict: 原因のロール ID */
   roleId?: string;
@@ -24,12 +24,13 @@ const MEMBERSHIP_TYPE_LABELS: Record<string, string> = {
   obog: "OB/OG",
 };
 
-// sub垢 を付けられなかった理由（#364）
-const SUB_ACCOUNT_REASONS: ReadonlyMap<string, string> = new Map([
+// 種別のロールを付けられなかった理由（sub垢 は #364、統合した前のアカウントは #429）
+const FIXED_REASONS: ReadonlyMap<string, string> = new Map([
   ["owner_required", "sub垢 を付けるには、持ち主を選んでください。"],
   ["owner_not_eligible", "選んだ持ち主が member でも OB/OG でもないため、sub垢 を付けられません。"],
   ["owner_limit_reached", "選んだ持ち主には、すでにサブアカウントがあります（1 人 1 つまで）。"],
   ["has_member_records", "支払いの記録か学生情報があるため、sub垢 を付けられません。"],
+  ["former_account", "別のアカウントに統合した前のアカウントのため、会員種別のロールを付けられません。"],
 ]);
 
 const SNOWFLAKE_PATTERN = /^\d+$/;
@@ -78,8 +79,8 @@ function roleLabel(roleId: string | undefined, roles: Role[]): string | undefine
 /** 原因のメンバーと種別を示す文言。必要な情報がそろわなければ undefined */
 function membershipCauseMessage(cause: SaveErrorCause, members: Member[]): string | undefined {
   const who = memberLabel(cause.discordId, members);
-  const subAccountReason = SUB_ACCOUNT_REASONS.get(cause.reason ?? "");
-  if (who && subAccountReason) return `${who}: ${subAccountReason}`;
+  const fixedReason = FIXED_REASONS.get(cause.reason ?? "");
+  if (who && fixedReason) return `${who}: ${fixedReason}`;
   const types = cause.membershipTypes?.map((t) => MEMBERSHIP_TYPE_LABELS[t]);
   if (!who || !types || types.length === 0 || types.some((t) => t === undefined)) return undefined;
   if (cause.reason === "exclusive" && types.length === 2) {

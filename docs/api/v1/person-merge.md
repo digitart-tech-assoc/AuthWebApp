@@ -8,6 +8,39 @@ Discord のアカウントを変えた人の情報を、今のアカウントに
 
 ---
 
+## POST `/api/v1/members/merge/search`
+
+統合するアカウントを探します。サーバーを抜けた人も見つかります。検索語に氏名や学生番号が入るため、アクセスログに残る URL ではなく、本文で受け取ります。
+
+* **認可レベル**: `Admin`
+* **リクエストボディ**: `{ "query": "1A125001" }`（2〜100 文字）
+* 学生番号・氏名・Discord のユーザー名と表示名は部分一致、Discord ID は全体の一致で探します。全角と半角、大文字と小文字、空白の有無は区別しません。
+
+### レスポンス (200 OK)
+```json
+{
+  "ok": true,
+  "accounts": [
+    {
+      "discord_id": "123456789012345678",
+      "username": "old_user",
+      "display_name": "見本",
+      "name": "見本 太郎",
+      "student_number": "1A125001",
+      "account_type": "main",
+      "in_server": false,
+      "membership_types": ["member"]
+    }
+  ],
+  "truncated": false
+}
+```
+
+* `in_server`: サーバーにいるか（最後の「Discord から同期」の時点）。統合できるかは、確認のときに Discord で調べ直す
+* `truncated`: 10 件を超えたため、一部だけを返したか
+
+---
+
 ## POST `/api/v1/members/merge/preview`
 
 統合で行うことと、中止になる理由を返します。何も変更しません。

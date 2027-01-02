@@ -219,7 +219,10 @@ export default function MembersPage() {
               入会費の受付と、仮入会者・今年度の入会者の一覧
             </p>
           </div>
-          <div className="flex shrink-0 flex-col gap-3 sm:flex-row">
+          <div className="flex shrink-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:justify-end">
+            <Link href="/members/merge" className={btnSecondary}>
+              アカウントの統合
+            </Link>
             <Link href="/members/year-end" className={btnSecondary}>
               進級・卒業の確認
             </Link>

@@ -63,6 +63,7 @@ test("sub垢 を付けられなかった理由と、対象の人を示す（#364
     ["owner_not_eligible", "member でも OB/OG でもない"],
     ["owner_limit_reached", "すでにサブアカウントがあります"],
     ["has_member_records", "支払いの記録か学生情報"],
+    ["former_account", "統合した前のアカウント"],
   ]) {
     const cause = { code: "membership_assignment_invalid", discordId: "100", membershipTypes: ["sub_user"], reason };
     const message = saveErrorMessage(cause, [], members);

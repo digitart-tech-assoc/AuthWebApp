@@ -26,6 +26,11 @@ router = APIRouter(prefix="/api/v1/members/merge", tags=["members"])
 DiscordId = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9]{1,20}$")]
 
 
+class SearchRequest(BaseModel):
+	# 1 文字では、関係のない人の氏名・学生番号が多く出るため、2 文字以上にする
+	query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100)]
+
+
 class MergeTarget(BaseModel):
 	old_discord_id: DiscordId
 	new_discord_id: DiscordId
@@ -57,6 +62,20 @@ async def _fetch_presence(target: MergeTarget) -> Presence:
 		log_exception_without_message(logger, "fetch guild members for merge", e)
 		raise HTTPException(status_code=502, detail="Failed to check the accounts on Discord")
 	return Presence(old_in_guild=old is not None, new_in_guild=new is not None)
+
+
+@router.post("/search")
+async def search(payload: SearchRequest, _principal: dict = Depends(require_admin)) -> dict:
+	"""統合するアカウントを探す（admin のみ）。サーバーを抜けた人も含む。
+
+	検索語に氏名や学生番号が入るため、アクセスログに残る GET のクエリではなく、本文で受け取る。
+	"""
+	try:
+		result = await asyncio.to_thread(person_merge_repository.search_accounts, payload.query)
+	except Exception as e:
+		log_exception_without_message(logger, "search_accounts", e)
+		raise HTTPException(status_code=500, detail="Failed to search accounts")
+	return {"ok": True, **result}
 
 
 @router.post("/preview")

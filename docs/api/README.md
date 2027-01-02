@@ -103,6 +103,7 @@ API リクエスト時は、`Authorization` ヘッダーに以下のいずれか
 - `GET /api/v1/members/paid_invitation/{discord_id}/history` (Admin): 入会費の支払いの履歴 → [詳細](./v1/members.md#get-apiv1memberspaid_invitationdiscord_idhistory)
 - `POST /api/v1/members/member/add` (Admin): 正式メンバー登録・ロール付与 → [詳細](./v1/members.md#post-apiv1membersmemberadd)
 - `POST /api/v1/members/pre_member/register` (Internal): Botからの仮入会登録 → [詳細](./v1/members.md#post-apiv1memberspre_memberregister)
+- `POST /api/v1/members/merge/search` (Admin): 統合するアカウントの検索 → [詳細](./v1/person-merge.md)
 - `POST /api/v1/members/merge/preview` (Admin): アカウントを変えた人の統合の確認（何も変更しない） → [詳細](./v1/person-merge.md)
 - `POST /api/v1/members/merge` (Admin): アカウントを変えた人の統合 → [詳細](./v1/person-merge.md)
 - `POST /api/v1/members/pre_member/cleanup` (Internal): 期限が切れた仮会員を外す → [詳細](./v1/members.md#post-apiv1memberspre_membercleanup)

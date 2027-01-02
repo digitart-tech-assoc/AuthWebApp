@@ -1,6 +1,6 @@
 "use client"
 
-// 役割: 回答の反映と、Discord への反映し直しの確認。Discord へ送信すると失われるロールの変更があれば知らせる
+// 役割: 年度末の回答の反映・アカウントの統合と、Discord への反映し直しの確認。Discord へ送信すると失われるロールの変更があれば知らせる
 
 import { useEffect, useState } from "react"
 import { fetchManifest } from "@/actions/manifest"

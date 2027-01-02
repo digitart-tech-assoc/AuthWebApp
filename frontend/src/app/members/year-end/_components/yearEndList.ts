@@ -1,7 +1,6 @@
 // 役割: 進級・卒業の確認の一覧の表示と絞り込み
 
 import type { YearEndAction, YearEndAnswer, YearEndKind, YearEndMember } from "@/actions/yearEnd";
-import type { PushRolesResponse } from "@/lib/api/roles";
 
 export const KIND_LABELS: Record<YearEndKind, string> = {
   graduating: "卒業の対象",
@@ -42,18 +41,6 @@ export function applyErrorMessage(code: string | null, who?: string): string {
     return `${who ? `${who} さん` : "一部の人"}に、ほかの会員種別（sub垢 など）のロールも付いているため、反映できませんでした。だれの内容も変更していません。ロール管理のページで余分なロールを外してから、もう一度反映してください。`;
   }
   return (code && APPLY_ERRORS[code]) || "反映できませんでした。何も変更していません。時間をおいて再度お試しください。";
-}
-
-/** Discord への送信（push）が成功と分からなかったときの文言（#180） */
-export function yearEndPushErrorMessage(pending: PushRolesResponse["pending"]): string {
-  switch (pending) {
-    case "in_progress":
-      return "別の反映を実行しているため、Discord へ送信しませんでした。数分待ってから「Discord に反映し直す」を押してください。";
-    case "unknown":
-      return "Discord のロールの変更が終わったか確認できませんでした。変更が続いている可能性があるため、数分待ってから「Discord に反映し直す」を押してください。";
-    default:
-      return "Discord のロールの変更に失敗しました。時間をおいて「Discord に反映し直す」を押してください。";
-  }
 }
 
 export type YearEndFilters = {
