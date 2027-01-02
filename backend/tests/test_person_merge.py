@@ -188,6 +188,15 @@ def test_new_account_without_person(moved):
 
 
 @needs_db
+def test_new_account_with_only_roles(moved):
+	"""discord_accounts に行がなく、ロールの割当だけがある人も、確認した内容のまま統合できる"""
+	_query(moved, "INSERT INTO role_member_assignments VALUES ('r-early', '3')")
+	assert _blockers(new="3") == []
+	assert _merge(new="3")["membership_type"] == "member"
+	assert _roles(moved, "3") == ["r-early", "r-hobby", MEMBER]
+
+
+@needs_db
 def test_sub_account_follows_new_account(moved):
 	create_invite("1", "hash")
 	register_sub_account("hash", "5", AUDIT)

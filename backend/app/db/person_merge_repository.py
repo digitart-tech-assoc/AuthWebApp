@@ -102,23 +102,27 @@ def _rows(cur: Any, sql: str, *params: Any) -> list[tuple[Any, ...]]:
 	return cur.fetchall()
 
 
-def _fetch_account(cur: Any, discord_id: str) -> _Account | None:
+def _fetch_account(cur: Any, discord_id: str) -> _Account:
+	"""アカウントの今の内容。
+
+	discord_accounts に行がない（参加の通知を受け取れず、同期もまだの）人の、ロールの割当なども読む。
+	実行のときは先に行を作るため、確認のときに読まないと、内容が変わったと判断して統合できない。
+	"""
 	rows = _rows(
 		cur,
 		"""
-		SELECT a.person_id, a.account_type, a.username, a.display_name, COALESCE(p.name, j.name), p.student_number, p.id IS NOT NULL
-		FROM discord_accounts a
-		LEFT JOIN student_profiles p ON p.discord_id = a.discord_id
+		SELECT a.person_id, COALESCE(a.account_type, 'main'), a.username, a.display_name, COALESCE(p.name, j.name), p.student_number,
+			p.id IS NOT NULL
+		FROM (SELECT %s::text AS discord_id) t
+		LEFT JOIN discord_accounts a ON a.discord_id = t.discord_id
+		LEFT JOIN student_profiles p ON p.discord_id = t.discord_id
 		LEFT JOIN LATERAL (
 			SELECT name FROM join_requests WHERE person_id = a.person_id
 			ORDER BY discord_linked_at DESC NULLS LAST, updated_at DESC, id LIMIT 1
 		) j ON true
-		WHERE a.discord_id = %s
 		""",
 		discord_id,
 	)
-	if not rows:
-		return None
 	account = _Account(discord_id, *rows[0])
 	account.types = dict(_rows(
 		cur,
@@ -141,8 +145,7 @@ def _fetch_account(cur: Any, discord_id: str) -> _Account | None:
 
 def _build_plan(cur: Any, old_id: str, new_id: str, presence: Presence) -> _Plan:
 	"""今の DB の内容から、統合で行うことと、中止する理由を求める。何も変更しない。"""
-	old, new = _fetch_account(cur, old_id), _fetch_account(cur, new_id)
-	plan = _Plan(old or _Account(old_id), new or _Account(new_id))
+	plan = _Plan(_fetch_account(cur, old_id), _fetch_account(cur, new_id))
 	old, new, block = plan.old, plan.new, plan.blockers.append
 	if old.person_id is None:
 		block("old_not_found")
