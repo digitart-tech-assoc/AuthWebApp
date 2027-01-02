@@ -31,8 +31,8 @@ export async function GET() {
 
 		const body = await res.json();
 		return NextResponse.json(body, { status: res.status });
-	} catch (error) {
-		console.error("[api/dev/state] Proxy error:", error);
+	} catch {
+		console.error("[api/dev/state] Proxy failed");
 		return NextResponse.json({ detail: "Proxy failed" }, { status: 502 });
 	}
 }

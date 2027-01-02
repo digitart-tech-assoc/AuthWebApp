@@ -177,8 +177,8 @@ export default function DevRoleSwitcher() {
 				const data: DevState = await res.json();
 				setState(data);
 			}
-		} catch (err) {
-			console.error("[DevRoleSwitcher] Failed to fetch state:", err);
+		} catch {
+			console.error("[DevRoleSwitcher] Failed to fetch state");
 		} finally {
 			setLoading(false);
 		}
@@ -282,7 +282,8 @@ export default function DevRoleSwitcher() {
 						<div className="mb-3.5 flex items-start justify-between border-b border-slate-200 pb-3">
 							<div>
 								<h3 className="text-base font-bold">🛠️ Dev Role Switcher</h3>
-								<p className="mt-0.5 text-xs text-slate-500">開発環境専用 — 見かけの権限を切替（DB は変わりません）</p>
+								<p className="mt-0.5 text-xs text-slate-500">開発環境専用 — 見かけの権限を切り替えます（切り替えでは DB は変わりません）</p>
+								<p className="mt-0.5 text-xs text-amber-800">切り替えた後の保存・同期などの操作は、接続中の DB と Discord に実際に反映されます</p>
 							</div>
 							<button onClick={() => setIsOpen(false)} className={`flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-sm text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 ${focusRing}`}>
 								✕

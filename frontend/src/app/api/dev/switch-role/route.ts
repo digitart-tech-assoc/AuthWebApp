@@ -30,8 +30,8 @@ export async function POST(request: Request) {
 
 		const resBody = await res.json();
 		return NextResponse.json(resBody, { status: res.status });
-	} catch (error) {
-		console.error("[api/dev/switch-role] Proxy error:", error);
+	} catch {
+		console.error("[api/dev/switch-role] Proxy failed");
 		return NextResponse.json({ detail: "Proxy failed" }, { status: 502 });
 	}
 }

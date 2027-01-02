@@ -22,8 +22,8 @@ async function proxy(method: "POST" | "DELETE", body?: string) {
 			cache: "no-store",
 		});
 		return NextResponse.json(await res.json(), { status: res.status });
-	} catch (error) {
-		console.error("[api/dev/trial] Proxy error:", error);
+	} catch {
+		console.error("[api/dev/trial] Proxy failed");
 		return NextResponse.json({ detail: "Proxy failed" }, { status: 502 });
 	}
 }
