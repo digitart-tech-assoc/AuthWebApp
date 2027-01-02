@@ -76,6 +76,7 @@ def api(monkeypatch):
     real = SimpleNamespace(role="member", is_paid=True)
     monkeypatch.setattr(auth, "upsert_user", lambda user_id, discord_id: {"app_role": real.role, "discord_id": discord_id})
     monkeypatch.setattr(dev, "is_paid_invitation", lambda discord_id: real.is_paid)
+    monkeypatch.setattr(dev, "get_snapshot", lambda discord_id: None)
     monkeypatch.setattr(users, "is_paid_invitation", lambda discord_id: real.is_paid)
     monkeypatch.setattr(users, "get_guild_member_info", lambda discord_id: None)
     monkeypatch.setattr(student, "_is_pre_member", lambda discord_id: real.role == "pre_member")
