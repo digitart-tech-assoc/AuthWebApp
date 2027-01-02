@@ -22,6 +22,7 @@ from app.db.membership_assignment_repository import (
 	membership_audit_logs,
 )
 from app.db.membership_history import SOURCE_EXPIRED, SOURCE_JOIN, SOURCE_MEMBER_ADD
+from app.db.membership_source import account_types_table
 from app.db.payment_repository import insert_payment
 from app.db.people_repository import mark_account_joined, sync_people
 
@@ -203,8 +204,9 @@ def _existing_membership_ids(cur: Any, m_type: str) -> set[str]:
 
 
 def _membership_diff(cur: Any, m_type: str, discord_ids: set[str]) -> dict[str, list[str]]:
-	"""1 種別分の、Discord でロールを持つメンバーと user_memberships の行の差分を返す（書き込まない）。"""
-	existing_ids = _existing_membership_ids(cur, m_type)
+	"""1 種別分の、Discord でロールを持つメンバーと、DB の会員種別の差分を返す（書き込まない）。"""
+	cur.execute(f"SELECT discord_id FROM {account_types_table()} WHERE membership_type = %s", (m_type,))
+	existing_ids = {row[0] for row in cur.fetchall()}
 	discord_only = sorted(discord_ids - existing_ids)
 	db_only = sorted(existing_ids - discord_ids)
 	logger.info(
@@ -303,13 +305,13 @@ def reconcile_admin_memberships(
 
 
 def _fetch_membership_rows(cur: Any, m_type: str) -> list[dict[str, Any]]:
-	"""1 種別分の user_memberships の全行を、タイムスタンプを ISO 形式にした辞書で返す。"""
+	"""1 種別分の全員の会員種別を、タイムスタンプを ISO 形式にした辞書で返す。"""
 	cur.execute(
-		"""
+		f"""
 		SELECT discord_id, membership_type, assigned_by, assigned_at, created_at
-		FROM user_memberships
+		FROM {account_types_table()}
 		WHERE membership_type = %s
-		ORDER BY assigned_at DESC
+		ORDER BY assigned_at DESC NULLS LAST, discord_id
 		""",
 		(m_type,),
 	)
@@ -326,7 +328,7 @@ def _fetch_membership_rows(cur: Any, m_type: str) -> list[dict[str, Any]]:
 
 
 def get_member_lists() -> dict[str, list[dict[str, Any]]]:
-	"""user_memberships から membership_type 別にリストを取得."""
+	"""会員種別ごとのリストを取得する（Bot と、ロール管理の画面で使う）。"""
 	with _connect() as conn:
 		with conn.cursor() as cur:
 			result = {}
@@ -334,11 +336,11 @@ def get_member_lists() -> dict[str, list[dict[str, Any]]]:
 			# membership_type ごとにクエリ
 			for mem_type in ['member','sub_user','admin','pre_member','obog']:
 				cur.execute(
-					"""
+					f"""
 					SELECT discord_id, assigned_by, assigned_at
-					FROM user_memberships
+					FROM {account_types_table()}
 					WHERE membership_type = %s
-					ORDER BY assigned_at DESC
+					ORDER BY assigned_at DESC NULLS LAST, discord_id
 					""",
 					(mem_type,)
 				)
@@ -367,7 +369,7 @@ def get_user_membership_type(discord_id: str) -> str:
 		with conn.cursor() as cur:
 			cur.execute(
 				f"""
-				SELECT membership_type FROM user_memberships 
+				SELECT membership_type FROM {account_types_table()}
 				WHERE discord_id = %s 
 				{MEMBERSHIP_PRIORITY_SQL}
 				LIMIT 1
@@ -384,7 +386,7 @@ def has_membership(discord_id: str, membership_type: str | tuple[str, ...] | lis
 	with _connect() as conn:
 		with conn.cursor() as cur:
 			cur.execute(
-				"SELECT 1 FROM user_memberships WHERE discord_id = %s AND membership_type = ANY(%s) LIMIT 1",
+				f"SELECT 1 FROM {account_types_table()} WHERE discord_id = %s AND membership_type = ANY(%s) LIMIT 1",
 				(discord_id, types)
 			)
 			return cur.fetchone() is not None
@@ -446,7 +448,7 @@ def get_pre_member_list_v2() -> list[str]:
 	with _connect() as conn:
 		with conn.cursor() as cur:
 			cur.execute(
-				"SELECT discord_id FROM user_memberships WHERE membership_type = 'pre_member' ORDER BY assigned_at DESC"
+				f"SELECT discord_id FROM {account_types_table()} WHERE membership_type = 'pre_member' ORDER BY assigned_at DESC"
 			)
 			return [row[0] for row in cur.fetchall()]
 
@@ -457,7 +459,7 @@ def get_membership_count(membership_type: str | tuple[str, ...] | list[str]) -> 
 	with _connect() as conn:
 		with conn.cursor() as cur:
 			cur.execute(
-				"SELECT COUNT(*) FROM user_memberships WHERE membership_type = ANY(%s)",
+				f"SELECT COUNT(*) FROM {account_types_table()} WHERE membership_type = ANY(%s)",
 				(types,)
 			)
 			row = cur.fetchone()
@@ -689,7 +691,7 @@ def get_pre_member_list_with_users(search: str | None = None, include_joined: bo
 	with _connect() as conn:
 		with conn.cursor() as cur:
 			cur.execute(
-				"""
+				f"""
 				SELECT um.discord_id, um.assigned_at,
 				       EXISTS (
 				           SELECT 1 FROM payments p JOIN discord_accounts a ON a.person_id = p.person_id
@@ -698,7 +700,7 @@ def get_pre_member_list_with_users(search: str | None = None, include_joined: bo
 				       um.membership_type,
 				       COALESCE(sp.name, jr.name), jr.email, jr.form_type, sp.student_number,
 				       da.username, da.display_name, da.left_at IS NOT NULL
-				FROM user_memberships um
+				FROM {account_types_table("um")}
 				LEFT JOIN discord_accounts da ON da.discord_id = um.discord_id
 				LEFT JOIN student_profiles sp ON sp.discord_id = um.discord_id AND um.membership_type = 'member'
 				LEFT JOIN LATERAL (

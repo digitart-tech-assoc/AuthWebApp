@@ -56,6 +56,7 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
 | `PRE_MEMBER_ROLE_ID` | ○ | pre-member ロールの Discord ロール ID |
 | `OBOG_ROLE_IDS` | - | OBOG ロールの Discord ロール ID（カンマ区切りで複数指定可）。未設定の場合、`/members/sync` で obog の差分を計算せず、退会した人のサブアカウントも自動で外さない（[manifest.md](./api/v1/manifest.md)） |
 | `SUB_USER_ROLE_IDS` | - | sub垢 ロールの Discord ロール ID（カンマ区切りで複数指定可）。未設定の場合、`/members/sync` で sub_user の差分を計算せず、退会した人のサブアカウントも自動で外さない（[manifest.md](./api/v1/manifest.md)）。サブアカウントの招待の発行・確認・登録も断る（[sub-accounts.md](./api/v1/sub-accounts.md)。#419） |
+| `MEMBERSHIP_SOURCE` | - | 会員種別とロールの割当の読み取り元。`legacy`（既定。今のテーブル）または `memberships`（新しいテーブル）。ほかの値では起動しない（「会員種別の読み取り元の切り替え」を参照。#369） |
 | `BOT_INTERNAL_URL` | - | Discord Bot サーバーの内部 URL（`http://host:8000` でも、`/internal/sync` までを含む URL でもよい。デフォルト: `http://discord-bot:8000`）。旧名の `DISCORD_BOT_URL` は、`BOT_INTERNAL_URL` が未設定のときだけ読む |
 | `BREVO_API_KEY` | ○ | Brevo メール送信 API キー。`MAIL_BACKEND=smtp` のときは不要 |
 | `BREVO_SENDER_EMAIL` | ○ | 送信元メールアドレス |
@@ -107,7 +108,7 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
 
 ```bash
 docker run -d --rm --name migration-test -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:15-alpine
-MIGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres pytest tests/test_schema_from_alembic.py tests/test_people.py tests/test_purge_withdrawn.py tests/test_person_links.py tests/test_request_columns.py tests/test_memberships.py tests/test_email_verifications.py tests/test_person_merge.py tests/test_role_assignments.py
+MIGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres pytest tests/test_schema_from_alembic.py tests/test_people.py tests/test_purge_withdrawn.py tests/test_person_links.py tests/test_request_columns.py tests/test_memberships.py tests/test_email_verifications.py tests/test_person_merge.py tests/test_role_assignments.py tests/test_membership_source.py
 docker stop migration-test
 ```
 
@@ -158,7 +159,7 @@ python -m app.scripts.compare_app_roles
 - `expected_expired_pre_members` は、期限が過ぎていて、1 日 1 回の処理でまだ外れていない仮会員です。その処理が動くまでの意図した差で、終了コードには含めません。1 日たっても残っていれば、Bot のログで処理が失敗していないかを確認します。
 - 差があれば、先に `python -m app.scripts.sync_people` で食い違いの件数を確認します。
 
-**権限の判定を切り替える（#369）条件:** 3 月の年度末の一括反映の後も含めて、週 1 回の確認で 4 週続けて `differences` が空であること。
+**権限の判定を切り替える（#369）条件:** 下の「会員種別の読み取り元の切り替え」を参照。
 
 ### 新旧のロールの割当の比較（`app.scripts.compare_role_assignments`、#369）
 push で Discord に送る割当を、今のテーブル（`role_member_assignments`）と、新しい求め方（`role_assignments` と、会員種別・admin から計算したロール）で、全員分比べます。何も書き込みません。会員種別のロール ID の環境変数が必要です。
@@ -172,6 +173,35 @@ python -m app.scripts.compare_role_assignments
 - 差があれば、先に `python -m app.scripts.sync_people` で食い違いの件数を確認します。会員の記録がないのに member などのロールだけが割り当てられている人は、`/roles` で外すか、正しい種別を付けます。
 
 読み取りを切り替える（#369）前に、上の権限の比較と合わせて、差がないことを確認します。
+
+### 会員種別の読み取り元の切り替え（`MEMBERSHIP_SOURCE`、#369）
+
+権限の判定・Discord への反映・画面の表示に使う会員種別と割当を、今のテーブルと新しいテーブルのどちらから読むかを、環境変数で切り替えます。**書き込みは、どちらの設定でも両方に行うため、いつでも切り替えて、いつでも戻せます。**
+
+| `MEMBERSHIP_SOURCE` | 読む表 |
+|---|---|
+| `legacy`（既定） | `user_memberships`、`role_member_assignments` |
+| `memberships` | `memberships`、`discord_accounts`、`role_assignments` |
+
+**切り替える条件**
+- 5 月以降（2 月は入学予定者の受付、3 月は年度の切り替えがあるため）
+- 3 月の年度末の一括反映の後も含めて、週 1 回の確認で 4 週続けて、`compare_app_roles` と `compare_role_assignments` の差が 0 件
+
+**切り替える手順**
+1. `sync_people`・`compare_app_roles`・`compare_role_assignments` を実行し、食い違いと差が 0 件であることを確認する。
+2. Secret の `MEMBERSHIP_SOURCE` を `memberships` にし、Backend を再起動する。
+3. 管理者・会員・サブアカウント・仮会員のそれぞれでログインし、画面を開けることを確認する。
+4. `/roles` で「Discord から同期」を実行し、会員種別の差分と、push で失われる変更が増えていないことを確認する。
+
+**戻す手順:** `MEMBERSHIP_SOURCE` を `legacy` にし（または消し）、Backend を再起動する。データの移し替えは要りません。
+
+**切り替えると変わること**
+- 仮会員は、期限が切れるとすぐに権限がなくなります（`legacy` では、1 日 1 回の処理のとき）。
+- サーバーを抜けた管理者は、退出が記録された時点で管理者でなくなります。
+- サブアカウントの権限は、持ち主の会員種別で決まります。
+- ロール管理のメンバーリストで、サブアカウントと管理者の付けた日時は空になります。
+
+会員種別を変える処理の途中の確認（同時に持てない種別など）は、どちらの設定でも今のテーブルで行います。今のテーブルを変えた後、新しいテーブルに写す前に読むものがあるためです。#370 で、書き込みも新しいテーブルに一本化します。
 
 ### 退会した人の情報の削除（`app.scripts.purge_withdrawn`、#428）
 

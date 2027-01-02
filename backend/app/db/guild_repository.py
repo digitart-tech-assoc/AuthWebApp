@@ -17,8 +17,9 @@ from app.db.audit_repository import (
 )
 from app.core.exceptions import RoleAssignmentChangeConflictError
 from app.db.connection import _connect, retry_on_deadlock
+from app.db.membership_source import uses_memberships
 from app.db.people_repository import save_guild_accounts
-from app.db.role_assignment_repository import mirror_assignments
+from app.db.role_assignment_repository import fetch_computed_assignments, mirror_assignments
 
 logger = logging.getLogger(__name__)
 
@@ -281,9 +282,11 @@ def fetch_guild_members() -> list[dict[str, Any]]:
 
 
 def fetch_role_assignments() -> dict[str, list[str]]:
-	"""全ロール割り当てを {role_id: [user_id, ...]} 形式で取得。"""
+	"""全ロール割り当てを {role_id: [user_id, ...]} 形式で取得。push で Discord に送る内容になる（#369）。"""
 	with _connect() as conn:
 		with conn.cursor() as cur:
+			if uses_memberships():
+				return {role_id: sorted(users) for role_id, users in fetch_computed_assignments(cur).items()}
 			cur.execute("SELECT role_id, user_id FROM role_member_assignments")
 			result: dict[str, list[str]] = {}
 			for role_id, user_id in cur.fetchall():
@@ -295,6 +298,8 @@ def fetch_role_assignments_for_user(user_id: str) -> dict[str, list[str]]:
 	"""指定ユーザー自身のロール割り当てだけを取得。"""
 	with _connect() as conn:
 		with conn.cursor() as cur:
+			if uses_memberships():
+				return {role_id: sorted(users) for role_id, users in fetch_computed_assignments(cur, user_id).items()}
 			cur.execute(
 				"SELECT role_id, user_id FROM role_member_assignments WHERE user_id = %s",
 				(user_id,),

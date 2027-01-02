@@ -27,6 +27,7 @@ from app.db.connection import dispose_pool, ping_database
 
 from app.core.constants import DEV_ENVS
 from app.core.membership_roles import validate_membership_role_ids
+from app.db.membership_source import validate_membership_source
 from app.core.shared_secret import validate_shared_secret
 from app.services.mail_backend import validate_mail_backend
 
@@ -53,6 +54,7 @@ async def lifespan(app: FastAPI):
 	validate_shared_secret(_fastapi_env)
 	# 会員種別のロール ID が未設定なら、本番では起動を止める（#234）
 	validate_membership_role_ids(_fastapi_env)
+	validate_membership_source()
 	# 開発環境以外で、メールの送信先がローカルの受信ツールになっていたら起動を止める（#423）
 	validate_mail_backend(_fastapi_env)
 	yield

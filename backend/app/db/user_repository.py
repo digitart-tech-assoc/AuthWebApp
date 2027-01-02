@@ -6,6 +6,7 @@ import logging
 from typing import Any
 
 from app.core.config import MEMBERSHIP_PRIORITY_SQL
+from app.db.membership_source import account_types_table
 from app.db.connection import _connect
 from app.db.people_repository import has_active_payment, sync_people
 
@@ -40,7 +41,7 @@ def find_user_by_sub(user_id: str) -> dict[str, Any] | None:
 
 
 def _resolve_role_from_memberships(discord_id: str | None) -> str:
-	"""user_memberships から app_role を解決する。
+	"""会員種別から app_role を解決する（読む表は MEMBERSHIP_SOURCE で決まる。#369）。
 	優先順位: admin > member > sub_user > obog > pre_member > none
 	"""
 	if not discord_id:
@@ -51,7 +52,7 @@ def _resolve_role_from_memberships(discord_id: str | None) -> str:
 			try:
 				cur.execute(
 					f"""
-					SELECT membership_type FROM user_memberships 
+					SELECT membership_type FROM {account_types_table()}
 					WHERE discord_id = %s 
 					{MEMBERSHIP_PRIORITY_SQL}
 					LIMIT 1
@@ -202,7 +203,7 @@ def get_user_role(user_id: str) -> str:
 			# user_memberships から membership_type を取得
 			cur.execute(
 				f"""
-				SELECT membership_type FROM user_memberships 
+				SELECT membership_type FROM {account_types_table()}
 				WHERE discord_id = %s 
 				{MEMBERSHIP_PRIORITY_SQL}
 				LIMIT 1
