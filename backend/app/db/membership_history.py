@@ -16,7 +16,7 @@ from app.core.grade import academic_year, graduation_year, student_number_from_e
 JST = ZoneInfo("Asia/Tokyo")
 
 # 種別を変えた経路。memberships の source（始まった経路）と end_reason（終わった経路）に入れる。
-# 開発用の切り替えが DB を書き換えていたころ（#471 より前）の行には "dev" が入っている
+# "dev" は、本入会を試している間（dev_trial_repository）と、開発用の切り替えが DB を書き換えていたころ（#471 より前）の行
 SOURCE_JOIN = "join"  # サーバーへの参加
 SOURCE_REGISTRATION = "registration"  # 本入会の登録
 SOURCE_MEMBER_ADD = "member_add"  # 会員管理の画面

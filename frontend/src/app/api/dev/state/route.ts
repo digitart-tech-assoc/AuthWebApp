@@ -19,6 +19,7 @@ export async function GET() {
 				real_role: "none",
 				real_is_paid: false,
 				overridden: false,
+				trial_active: false,
 				available_roles: ["admin", "member", "none", "obog", "pre_member", "sub_user"],
 			});
 		}

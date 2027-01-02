@@ -6,6 +6,7 @@
  * 画面右下のフローティングボタンをクリックするとモーダルが開き、
  * 7つの権限（admin / member / pre_member / pre_member+paid / none / obog / sub_user）
  * をワンクリックで切り替えることができる。切り替わるのは見かけの権限だけで、DB は変わらない（#471）。
+ * 「本入会を試す」だけは、自分の記録と Discord のロールを保存してから実際に変え、終わったら元に戻す。
  *
  * 既存のWebページに合わせた、白基調でシンプルなデザイン。
  * NODE_ENV === "development" の場合のみマウントされる（layout.tsx で制御）。
@@ -24,6 +25,8 @@ type DevState = {
 	real_is_paid: boolean;
 	/** 見かけの権限に切り替えているか */
 	overridden: boolean;
+	/** 記録を保存して、本入会を試している間か */
+	trial_active: boolean;
 	available_roles: string[];
 };
 
@@ -216,6 +219,34 @@ export default function DevRoleSwitcher() {
 		}
 	};
 
+	/* 本入会を試し始める・元に戻す */
+	const handleTrial = async (isPaid: boolean | null) => {
+		const starting = isPaid !== null;
+		if (starting && !window.confirm(
+			"接続中の DB と Discord で、自分の会員種別・支払い・学生情報・ロールを実際に変えます。\n元の記録は保存し、「試すのを終えて元に戻す」で戻せます。始めますか？",
+		)) return;
+		setSwitching("trial");
+		setMessage(null);
+		try {
+			const res = await fetch("/api/dev/trial", starting
+				? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ is_paid: isPaid }) }
+				: { method: "DELETE" });
+			const data = (await res.json()) as { message?: string; detail?: unknown };
+			if (res.ok) {
+				setMessage(data.message ?? "完了しました");
+				await fetchState();
+				setTimeout(() => window.location.reload(), 1500);
+			} else {
+				// 開発者だけが見る画面で、次にすることを書いた固定の文言が返るため、そのまま出す
+				setMessage(`エラー（HTTP ${res.status}）: ${typeof data.detail === "string" ? data.detail : "失敗しました"}`);
+			}
+		} catch {
+			setMessage("通信エラーが発生しました");
+		} finally {
+			setSwitching(null);
+		}
+	};
+
 	/* 現在のプリセットと一致するかチェック */
 	const isCurrentPreset = (preset: Preset): boolean => {
 		if (!state) return false;
@@ -334,6 +365,34 @@ export default function DevRoleSwitcher() {
 								);
 							})}
 						</div>
+
+						{/* 本入会を試す */}
+						{state?.discord_id && (
+							<div className={`mt-3.5 rounded-lg border px-3 py-2.5 text-xs ${state.trial_active ? "border-amber-600 bg-amber-50" : "border-slate-200"}`}>
+								<p className="text-sm font-semibold">本入会を試す{state.trial_active && "（試しています）"}</p>
+								<p className="mt-0.5 text-slate-500">
+									{state.trial_active
+										? "元の記録は保存済みです。終わったら必ず元に戻してください"
+										: "自分の記録を保存して仮会員になり、登録とロールの付与を実際に試します。DB と Discord が変わります"}
+								</p>
+								<div className="mt-2 flex gap-2">
+									{(state.trial_active
+										? [{ id: "finish", label: "試すのを終えて元に戻す", value: null }]
+										: [{ id: "paid", label: "支払い済みで始める", value: true }, { id: "unpaid", label: "未払いで始める", value: false }]
+									).map(({ id, label, value }) => (
+										<button
+											key={id}
+											id={`dev-trial-${id}`}
+											onClick={() => handleTrial(value)}
+											disabled={switching !== null}
+											className={`flex-1 cursor-pointer rounded-lg border border-slate-300 bg-white px-2 py-2 font-semibold text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-60 ${focusRing}`}
+										>
+											{switching === "trial" ? "処理中..." : label}
+										</button>
+									))}
+								</div>
+							</div>
+						)}
 
 						{/* 通知メッセージ */}
 						{message && (

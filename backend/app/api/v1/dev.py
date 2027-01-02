@@ -2,7 +2,8 @@
 
 本番環境（FASTAPI_ENV=production など DEV_ENVS に含まれない環境）では自動的に無効化される。
 ブラウザ上のDevRoleSwitcherモーダルから呼び出される。
-切り替えるのは見かけの権限だけで、DB には書かない（app/core/dev_role_override.py。#471）。
+ロールの切り替えは見かけの権限だけで、DB には書かない（app/core/dev_role_override.py）。
+本入会を試すとき（/trial）だけ、記録を保存してから DB と Discord を変え、終わったら戻す（app/services/dev_trial.py。#471）。
 """
 
 from __future__ import annotations
@@ -16,7 +17,9 @@ from pydantic import BaseModel
 from app.core.auth import get_current_principal
 from app.core.config import MembershipType
 from app.core.dev_role_override import RoleOverride, get_role_override, is_dev_env, set_role_override
+from app.db.dev_trial_repository import get_snapshot
 from app.db.user_repository import is_paid_invitation
+from app.services import dev_trial
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +55,16 @@ class SwitchRoleResponse(BaseModel):
 	message: str
 
 
+class StartTrialRequest(BaseModel):
+	"""本入会を試し始めるリクエスト"""
+	is_paid: bool = True
+
+
+class TrialResponse(BaseModel):
+	"""本入会を試す操作のレスポンス"""
+	message: str
+
+
 class CurrentDevState(BaseModel):
 	"""現在のdev状態。current_role / is_paid は見かけ、real_role / real_is_paid は DB にある本来の値"""
 	discord_id: str | None
@@ -60,6 +73,7 @@ class CurrentDevState(BaseModel):
 	real_role: str
 	real_is_paid: bool
 	overridden: bool
+	trial_active: bool
 	available_roles: list[str]
 
 
@@ -81,6 +95,7 @@ async def get_dev_state(
 		real_role=real_role,
 		real_is_paid=real_is_paid,
 		overridden=override is not None,
+		trial_active=bool(discord_id) and await asyncio.to_thread(get_snapshot, discord_id) is not None,
 		available_roles=sorted(ALLOWED_ROLES),
 	)
 
@@ -127,3 +142,36 @@ async def switch_role(
 			else f"見かけの権限を {target_role} に切り替えました{'（入会費支払済）' if body.is_paid else ''}"
 		),
 	)
+
+
+def _require_discord_id(principal: dict) -> str:
+	discord_id = principal.get("discord_id")
+	if not discord_id:
+		raise HTTPException(status_code=400, detail="Discord でログインしてください。")
+	return discord_id
+
+
+@router.post("/trial", response_model=TrialResponse)
+async def start_trial(
+	body: StartTrialRequest,
+	principal: dict = Depends(get_current_principal),
+) -> TrialResponse:
+	"""自分の記録と Discord のロールを保存し、本入会の前の仮会員にする（DB と Discord を実際に変える）。"""
+	discord_id = _require_discord_id(principal)
+	logger.info("[Dev] Trial start: user=%s, is_paid=%s", principal.get("sub"), body.is_paid)
+	roles_changed = await dev_trial.start(discord_id, body.is_paid)
+	set_role_override(principal["sub"], None)
+	return TrialResponse(message=(
+		"記録を保存し、仮会員にしました" if roles_changed
+		else "記録を保存して仮会員にしましたが、Discord のロールは変えられませんでした"
+	))
+
+
+@router.delete("/trial", response_model=TrialResponse)
+async def finish_trial(principal: dict = Depends(get_current_principal)) -> TrialResponse:
+	"""記録と Discord のロールを、試し始める前に戻す。"""
+	discord_id = _require_discord_id(principal)
+	logger.info("[Dev] Trial finish: user=%s", principal.get("sub"))
+	await dev_trial.finish(discord_id)
+	set_role_override(principal["sub"], None)
+	return TrialResponse(message="記録と Discord のロールを、試す前に戻しました")

@@ -27,8 +27,8 @@ Usage:
 .env から DATABASE_URL を自動で読み込みます。
 
 注意: このスクリプトは DB を書き換えます。admin 以外への切り替え（member → none → member など）では、支払いが取り消され、
-会員種別を付けた日時が変わり、元に戻りません（#471）。画面や権限を確かめるだけなら、DB を変えない
-画面右下の DevRoleSwitcher を使ってください。
+会員種別を付けた日時が変わり、元に戻りません（#471）。画面や本入会を試すときは、
+元に戻せる画面右下の DevRoleSwitcher を使ってください。
 
 このスクリプトは、会員種別の変更を people / discord_accounts に反映しません（#364）。使った後に、Backend のコンテナ内で
 python -m app.scripts.sync_people --apply を実行して合わせてください（docs/backend.md の「保守用スクリプト」）。
