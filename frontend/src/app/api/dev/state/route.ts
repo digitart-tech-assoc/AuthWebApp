@@ -16,6 +16,10 @@ export async function GET() {
 				discord_id: null,
 				current_role: "none",
 				is_paid: false,
+				real_role: "none",
+				real_is_paid: false,
+				overridden: false,
+				trial_active: false,
 				available_roles: ["admin", "member", "none", "obog", "pre_member", "sub_user"],
 			});
 		}
@@ -27,8 +31,8 @@ export async function GET() {
 
 		const body = await res.json();
 		return NextResponse.json(body, { status: res.status });
-	} catch (error) {
-		console.error("[api/dev/state] Proxy error:", error);
+	} catch {
+		console.error("[api/dev/state] Proxy failed");
 		return NextResponse.json({ detail: "Proxy failed" }, { status: 502 });
 	}
 }

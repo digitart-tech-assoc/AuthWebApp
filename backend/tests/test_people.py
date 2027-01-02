@@ -4,14 +4,16 @@ MIGRATION_TEST_DATABASE_URL があるときだけ実行する（test_schema_from
 """
 
 import os
+import subprocess
+import sys
 import threading
 import time
+from pathlib import Path
 
 import httpx
 import psycopg
 import pytest
 
-from app.api.v1.dev import _switch_role_tx
 from app.core.exceptions import PaymentRecordError
 from app.db import connection
 from app.db.audit_repository import AuditContext
@@ -58,6 +60,18 @@ INSERT INTO users (user_id, discord_id) VALUES ('a', '7'), ('b', NULL);
 INSERT INTO join_requests (id, email, name, form_type, discord_id) VALUES ('j', 'x@example.com', '見本', 'aoyama-student', '8');
 INSERT INTO role_member_assignments VALUES ('r-member', '1'), ('gone', '1');
 """
+
+
+def _switch_with_cli(url, discord_id, role, *, sync=True):
+	"""コマンド版の切り替え（dev_switch_role.py）を実行し、案内のとおり sync_people で people などを合わせる"""
+	cli = Path(__file__).resolve().parents[2] / "dev_switch_role.py"
+	result = subprocess.run(
+		[sys.executable, str(cli), role, "--discord-id", discord_id], capture_output=True, text=True,
+		env={**os.environ, "DATABASE_URL": url, "PYTHONIOENCODING": "utf-8"},
+	)
+	assert result.returncode == 0, result.stderr
+	if sync:
+		script.run(apply=True)
 
 
 @pytest.fixture(scope="module")
@@ -379,7 +393,7 @@ def test_former_account_is_kept_on_return(db):
 
 def test_dev_role_switcher_does_not_break_accounts(db):
 	for role in ("member", "sub_user", "none", "pre_member"):
-		_switch_role_tx("1", role, False)
+		_switch_with_cli(db, "1", role)
 		assert _accounts(db) == {"1": ("main", "1", "none")}
 	assert _people(db) == (1, 0)
 
@@ -549,13 +563,13 @@ def test_canceled_payment_moves_to_owner(db):
 
 def test_dev_role_switcher_switches_payment(db):
 	for is_paid in (True, True, False):
-		_switch_role_tx("1", "pre_member", is_paid)
+		_switch_with_cli(db, "1", "pre_member+paid" if is_paid else "pre_member")
 		assert is_paid_invitation("1") is is_paid
-	assert _query(db, "SELECT count(*), count(voided_at) FROM payments") == [(2, 2)]
+	assert _query(db, "SELECT count(*), count(voided_at) FROM payments") == [(1, 1)]  # 2 回目の支払い済みでは変えない（#471）
 
 
 def test_dev_role_switcher_keeps_payment_of_owner(db):
 	_save({MEMBER: _add("1"), SUB: _add("2")}, {"2": "1"})
 	register_paid_invitation("1", None, "999", AUDIT)
-	_switch_role_tx("2", "pre_member", False)
+	_switch_with_cli(db, "2", "pre_member")
 	assert (is_paid_invitation("1"), is_paid_invitation("2")) == (True, False)

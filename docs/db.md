@@ -70,6 +70,23 @@ CREATE INDEX idx_role_assignments_discord_id ON role_assignments (discord_id);
 - **ロールの ID の変更と削除:** 連動して変わります。ロールを削除すると、`role_member_assignments` の割当も消し、だれの割当が消えたかを監査ログ（`role_assignment`）に残します。
 - **以前の同名のテーブル:** 本番に、使っていない空のテーブルが残っていました。マイグレーションで、空であることを確かめてから消します。行があれば中止します。
 
+### `dev_trial_snapshots`
+開発環境で、自分のアカウントを使って本入会を試す間の、元の記録の保存先（Alembic `0027_dev_trial_snapshots`、#471。[api/v1/dev.md](api/v1/dev.md)）。元に戻すと行は消えます。本番の Backend は使いません。
+
+```sql
+CREATE TABLE dev_trial_snapshots (
+  discord_id TEXT PRIMARY KEY,
+  guild_id TEXT NOT NULL,
+  discord_role_ids TEXT[] NOT NULL,
+  records JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+```
+
+- `records` は、テーブル名ごとの本人の行です。氏名などの個人情報を含みます。
+- **退会した後の削除:** 元に戻さないまま退会した人の行は、`purge_withdrawn` で消します（#428）。
+- 人や Discord ID の列を持つテーブルを足すときは、`backend/app/db/dev_trial_repository.py` の `_TABLES` に加えるかを決めます（`tests/test_dev_trial.py` が漏れを検出します）。
+
 ### `role_push_baselines`
 最後に push で Discord に反映できたロールの値（基準値）。更新に失敗したロールの行は変えません。Discord の現在の値と比べ、Discord で直接変更されたロールを検出するために使います（Alembic `0014_role_push_baselines`、#323）。行は push のときに Backend だけが書き換えます。
 

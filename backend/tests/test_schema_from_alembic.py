@@ -53,6 +53,7 @@ EXPECTED_COLUMNS = {
 	"otp_codes": "id join_request_id code_hash expires_at verified_at attempt_count created_at",
 	"otp_records": "id discord_id email_aoyama code attempt_count verified verified_at expires_at created_at",
 	"role_assignments": "role_id discord_id",
+	"dev_trial_snapshots": "discord_id guild_id discord_role_ids records created_at",
 	"email_verifications": "id join_request_id person_id email code_hash attempt_count expires_at verified_at created_at",
 	"member_survey_responses": (
 		"id profile_id student_number join_request_id digitart_channels digitart_channels_other circle_search_channels "

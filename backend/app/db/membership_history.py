@@ -15,7 +15,8 @@ from app.core.grade import academic_year, graduation_year, student_number_from_e
 
 JST = ZoneInfo("Asia/Tokyo")
 
-# 種別を変えた経路。memberships の source（始まった経路）と end_reason（終わった経路）に入れる
+# 種別を変えた経路。memberships の source（始まった経路）と end_reason（終わった経路）に入れる。
+# "dev" は、本入会を試している間（dev_trial_repository）と、開発用の切り替えが DB を書き換えていたころ（#471 より前）の行
 SOURCE_JOIN = "join"  # サーバーへの参加
 SOURCE_REGISTRATION = "registration"  # 本入会の登録
 SOURCE_MEMBER_ADD = "member_add"  # 会員管理の画面
@@ -25,7 +26,6 @@ SOURCE_SUB_ACCOUNT = "sub_account"  # サブアカウントの登録
 SOURCE_MERGE = "merge"  # アカウントを変えた人の統合
 SOURCE_EXPIRED = "expired"  # 仮会員の期限切れ
 SOURCE_BACKFILL = "backfill"  # fix_membership_assignments
-SOURCE_DEV = "dev"  # 開発用の切り替え
 SOURCE_SYNC = "sync"  # 上のどれでもない（食い違いの補正）
 
 # 人ごとの、今の会員種別。サブアカウントと former のアカウントの種別は使わない。種別がない人は、status が NULL の行になる

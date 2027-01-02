@@ -31,7 +31,7 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
    - Discord API 直接呼び出し（ギルドメンバー情報・ロール一覧の取得、チャンネルへの Embed 通知）。
    - 期限が切れた仮会員を外す処理（`pre_member_removal_log`）。Bot が 1 日 1 回呼ぶ。
 5. **開発環境用サポート**:
-   - ローカル検証用ロール切替 API（`FASTAPI_ENV` ホワイトリスト判定により、本番環境では自動遮断）。
+   - ローカル検証用ロール切替 API。見かけの権限だけを切り替える。本入会を試すときだけ、記録を保存して DB と Discord を変え、終わったら戻す（`FASTAPI_ENV` ホワイトリスト判定により、本番環境では自動遮断）。
 
 ---
 
@@ -108,7 +108,7 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
 
 ```bash
 docker run -d --rm --name migration-test -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:15-alpine
-MIGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres pytest tests/test_schema_from_alembic.py tests/test_people.py tests/test_purge_withdrawn.py tests/test_person_links.py tests/test_request_columns.py tests/test_memberships.py tests/test_email_verifications.py tests/test_person_merge.py tests/test_role_assignments.py tests/test_membership_source.py
+MIGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres pytest tests/test_schema_from_alembic.py tests/test_people.py tests/test_purge_withdrawn.py tests/test_person_links.py tests/test_request_columns.py tests/test_memberships.py tests/test_email_verifications.py tests/test_person_merge.py tests/test_role_assignments.py tests/test_membership_source.py tests/test_dev_trial.py tests/test_dev_api.py
 docker stop migration-test
 ```
 
@@ -231,7 +231,7 @@ python -m app.scripts.purge_withdrawn --discord-id <Discord ID> --apply --summar
 
 | 時期 | 消すもの |
 | :--- | :--- |
-| 退会・失効から 14 日後 | プロフィール、仮入会の申請、アンケート、メールの確認の記録、3 月の確認の回答、サブアカウントの招待、支払いのメモと取り消しの理由、ログイン用のアカウント（`users` と Supabase の `auth.users`）、Discord の名前とロールの割当 |
+| 退会・失効から 14 日後 | プロフィール、仮入会の申請、アンケート、メールの確認の記録、3 月の確認の回答、サブアカウントの招待、開発用に保存した記録（`dev_trial_snapshots`）、支払いのメモと取り消しの理由、ログイン用のアカウント（`users` と Supabase の `auth.users`）、Discord の名前とロールの割当 |
 | サーバーを抜けて 14 日後（どの人にも結び付いていないアカウント） | 上と同じものと、Discord ID。退会で本アカウントとの対応が消えたサブアカウントが当たる |
 | 退会・失効した年度の 4 年後の年度末の後 | Discord ID。支払いの記録（`payments`）は、誰のものか分からない形で残る |
 | 本人から削除の申し出があったとき（`--discord-id`） | 上のすべて。期限を待たない |

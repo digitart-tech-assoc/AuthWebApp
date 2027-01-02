@@ -2,34 +2,31 @@
 
 本番環境（FASTAPI_ENV=production など DEV_ENVS に含まれない環境）では自動的に無効化される。
 ブラウザ上のDevRoleSwitcherモーダルから呼び出される。
-内部サービス間通信（SHARED_SECRET 経由）の principal でも開発環境であればアクセス可能
-（テストや自動化対応を許容。ただし switch_role 実行時は対象の Discord ID の解決が必要）。
+ロールの切り替えは見かけの権限だけで、DB には書かない（app/core/dev_role_override.py）。
+本入会を試すとき（/trial）だけ、記録を保存してから DB と Discord を変え、終わったら戻す（app/services/dev_trial.py。#471）。
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-import os
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.core.auth import get_current_principal
-from app.core.config import MEMBERSHIP_PRIORITY_SQL
-from app.core.constants import DEV_ENVS
-from app.db.connection import _connect
-from app.db.payment_repository import insert_payment
-from app.db.membership_history import SOURCE_DEV
-from app.db.people_repository import has_active_payment, sync_people
+from app.core.config import MembershipType
+from app.core.dev_role_override import RoleOverride, get_role_override, is_dev_env, set_role_override
+from app.db.dev_trial_repository import get_snapshot
+from app.db.user_repository import is_paid_invitation
+from app.services import dev_trial
 
 logger = logging.getLogger(__name__)
 
 
 def _verify_dev_env() -> None:
 	"""本番環境や未設定環境では 404 を返し、APIを完全に遮断する（多層防御・ホワイトリスト方式）。"""
-	env = os.getenv("FASTAPI_ENV", "").strip().lower()
-	if env not in DEV_ENVS:
+	if not is_dev_env():
 		raise HTTPException(status_code=404, detail="Not Found")
 
 
@@ -58,85 +55,26 @@ class SwitchRoleResponse(BaseModel):
 	message: str
 
 
+class StartTrialRequest(BaseModel):
+	"""本入会を試し始めるリクエスト"""
+	is_paid: bool = True
+
+
+class TrialResponse(BaseModel):
+	"""本入会を試す操作のレスポンス"""
+	message: str
+
+
 class CurrentDevState(BaseModel):
-	"""現在のdev状態"""
+	"""現在のdev状態。current_role / is_paid は見かけ、real_role / real_is_paid は DB にある本来の値"""
 	discord_id: str | None
 	current_role: str
 	is_paid: bool
+	real_role: str
+	real_is_paid: bool
+	overridden: bool
+	trial_active: bool
 	available_roles: list[str]
-
-
-def _switch_role_tx(discord_id: str, target_role: str, is_paid: bool) -> None:
-	"""指定 discord_id のロールと支払い状態を単一トランザクションでアトミックに切り替える。"""
-	conn = _connect()
-	try:
-		with conn.cursor() as cur:
-			# 1. 既存の全メンバーシップを削除し、支払いを取り消し済みにする（サブアカウントなら、持ち主の支払いなので変えない）
-			cur.execute(
-				"DELETE FROM user_memberships WHERE discord_id = %s",
-				(discord_id,),
-			)
-			cur.execute(
-				"""
-				UPDATE payments SET voided_at = now(), voided_by = 'dev-switcher', void_reason = 'dev-switcher'
-				WHERE voided_at IS NULL AND person_id = (
-					SELECT person_id FROM discord_accounts WHERE discord_id = %s AND account_type <> 'sub'
-				)
-				""",
-				(discord_id,),
-			)
-
-			# 2. 新ロールを追加（'none' の場合はメンバーシップなし）
-			if target_role != "none":
-				cur.execute(
-					"""
-					INSERT INTO user_memberships (discord_id, membership_type, assigned_by, assigned_at, created_at)
-					VALUES (%s, %s, 'dev-switcher', now(), now())
-					ON CONFLICT (discord_id, membership_type) DO NOTHING
-					""",
-					(discord_id, target_role),
-				)
-
-			# 3. people / discord_accounts を合わせる（持ち主のない sub_user は、本アカウントのまま扱う）
-			sync_people(cur, [discord_id], lost_ids=[discord_id], source=SOURCE_DEV)
-
-			# 4. 支払いフラグが有効な場合は支払いを記録
-			if is_paid:
-				insert_payment(cur, discord_id, "dev-switcher", "dev-switcher", None)
-
-		conn.commit()
-	except Exception:
-		conn.rollback()
-		raise
-	finally:
-		conn.close()
-
-
-def _get_current_state(discord_id: str) -> tuple[str, bool]:
-	"""現在のロールと支払い状態を単一接続・単一トランザクションで取得する。
-
-	優先度順位は app_role の解決と同じ（admin > member > sub_user > obog > pre_member）。
-	"""
-	conn = _connect()
-	try:
-		with conn.cursor() as cur:
-			cur.execute(
-				f"""
-				SELECT membership_type FROM user_memberships
-				WHERE discord_id = %s
-				{MEMBERSHIP_PRIORITY_SQL}
-				LIMIT 1
-				""",
-				(discord_id,),
-			)
-			row = cur.fetchone()
-			current_role = row[0] if row else "none"
-
-			is_paid = has_active_payment(cur, discord_id)
-
-		return current_role, is_paid
-	finally:
-		conn.close()
 
 
 @router.get("/state", response_model=CurrentDevState)
@@ -145,20 +83,19 @@ async def get_dev_state(
 ) -> CurrentDevState:
 	"""現在のユーザーのdev状態を取得する。"""
 	discord_id = principal.get("discord_id")
-	if not discord_id:
-		return CurrentDevState(
-			discord_id=None,
-			current_role="none",
-			is_paid=False,
-			available_roles=sorted(ALLOWED_ROLES),
-		)
-
-	current_role, is_paid = await asyncio.to_thread(_get_current_state, discord_id)
+	real_role = principal.get("real_app_role", "none") if discord_id else "none"
+	real_is_paid = bool(discord_id) and await asyncio.to_thread(is_paid_invitation, discord_id)
+	override = get_role_override(principal.get("sub", "")) if discord_id else None
+	current = override or RoleOverride(real_role, real_is_paid)
 
 	return CurrentDevState(
 		discord_id=discord_id,
-		current_role=current_role,
-		is_paid=is_paid,
+		current_role=current.role,
+		is_paid=current.is_paid,
+		real_role=real_role,
+		real_is_paid=real_is_paid,
+		overridden=override is not None,
+		trial_active=bool(discord_id) and await asyncio.to_thread(get_snapshot, discord_id) is not None,
 		available_roles=sorted(ALLOWED_ROLES),
 	)
 
@@ -168,7 +105,7 @@ async def switch_role(
 	body: SwitchRoleRequest,
 	principal: dict = Depends(get_current_principal),
 ) -> SwitchRoleResponse:
-	"""ロールを切り替える（user_memberships + payments を操作）。"""
+	"""見かけの権限を切り替える。本来の権限と同じものを選ぶと、切り替えをやめて元に戻す。"""
 	discord_id = principal.get("discord_id")
 	if not discord_id:
 		raise HTTPException(
@@ -188,16 +125,59 @@ async def switch_role(
 		principal.get("sub"), target_role, body.is_paid,
 	)
 
-	# 単一トランザクションでアトミックにロールと支払いフラグを切り替え
-	await asyncio.to_thread(_switch_role_tx, discord_id, target_role, body.is_paid)
-
-	# 結果を単一接続で取得
-	final_role, final_paid = await asyncio.to_thread(_get_current_state, discord_id)
+	real_is_paid = await asyncio.to_thread(is_paid_invitation, discord_id)
+	# 支払い状態を選べるのは pre_member だけなので、ほかの権限では比べない
+	is_real = target_role == principal.get("real_app_role") and (
+		target_role != MembershipType.PRE_MEMBER or body.is_paid == real_is_paid
+	)
+	set_role_override(principal["sub"], None if is_real else RoleOverride(target_role, body.is_paid))
 
 	return SwitchRoleResponse(
 		success=True,
 		discord_id=discord_id,
-		new_role=final_role,
-		is_paid=final_paid,
-		message=f"ロールを {final_role} に切り替えました{'（入会費支払済）' if final_paid else ''}",
+		new_role=target_role,
+		is_paid=real_is_paid if is_real else body.is_paid,
+		message=(
+			f"本来の権限（{target_role}）に戻しました" if is_real
+			else f"見かけの権限を {target_role} に切り替えました{'（入会費支払済）' if body.is_paid else ''}"
+		),
 	)
+
+
+def _require_discord_id(principal: dict) -> str:
+	discord_id = principal.get("discord_id")
+	if not discord_id:
+		raise HTTPException(status_code=400, detail="Discord でログインしてください。")
+	return discord_id
+
+
+@router.post("/trial", response_model=TrialResponse)
+async def start_trial(
+	body: StartTrialRequest,
+	principal: dict = Depends(get_current_principal),
+) -> TrialResponse:
+	"""自分の記録と Discord のロールを保存し、本入会の前の仮会員にする（DB と Discord を実際に変える）。"""
+	discord_id = _require_discord_id(principal)
+	logger.info("[Dev] Trial start: user=%s, is_paid=%s", principal.get("sub"), body.is_paid)
+	result = await dev_trial.start(discord_id, body.is_paid)
+	# admin のままだと登録済みの会員として扱われ、本入会の手順にならないため、見かけを仮会員にする
+	set_role_override(
+		principal["sub"], RoleOverride(MembershipType.PRE_MEMBER, body.is_paid) if result.keeps_admin else None,
+	)
+	message = (
+		"記録を保存し、仮会員にしました" if result.roles_changed
+		else "記録を保存して仮会員にしましたが、Discord のロールは変えられませんでした"
+	)
+	if result.keeps_admin:
+		message += "。Discord に admin ロールが残っているため、見かけの権限も仮会員にしています"
+	return TrialResponse(message=message)
+
+
+@router.delete("/trial", response_model=TrialResponse)
+async def finish_trial(principal: dict = Depends(get_current_principal)) -> TrialResponse:
+	"""記録と Discord のロールを、試し始める前に戻す。"""
+	discord_id = _require_discord_id(principal)
+	logger.info("[Dev] Trial finish: user=%s", principal.get("sub"))
+	await dev_trial.finish(discord_id)
+	set_role_override(principal["sub"], None)
+	return TrialResponse(message="記録と Discord のロールを、試す前に戻しました")
