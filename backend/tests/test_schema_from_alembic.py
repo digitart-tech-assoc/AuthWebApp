@@ -526,6 +526,7 @@ def test_year_end_apply_changes_only_confirmed_members(db_url, monkeypatch, unma
 	connection.dispose_pool()
 	monkeypatch.setattr(connection, "DATABASE_URL", db_url)
 	try:
+		sync_people.run(apply=True)
 		year_end_repository.start_round(2026, date(2999, 1, 1), "100")
 		for discord_id, (_, answer) in people.items():
 			if answer:
@@ -682,6 +683,7 @@ def year_end_db(db_url, monkeypatch):
 	)
 	connection.dispose_pool()
 	monkeypatch.setattr(connection, "DATABASE_URL", db_url)
+	sync_people.run(apply=True)
 	yield db_url
 	connection.dispose_pool()
 

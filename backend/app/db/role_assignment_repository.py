@@ -1,6 +1,6 @@
 """役割: 会員種別と admin 以外のロールの割当（role_assignments）と、そこから求める全員分の割当（#369）
 
-読み取りを切り替えるまで、role_member_assignments を正とする。割当を変える処理は、同じトランザクションの最後に
+読み取りは、環境変数 MEMBERSHIP_SOURCE で切り替える（membership_source.py）。書き込みは role_member_assignments を正とする。割当を変える処理は、同じトランザクションの最後に
 mirror_assignments を呼び、変えた分を role_assignments に写す。会員種別と admin のロールは写さず、memberships などから計算する。
 行は、変えた内容ではなく今の状態から決める。同じ範囲に何度呼んでも、結果は変わらない。
 """
@@ -12,17 +12,7 @@ from typing import Any
 
 from app.core.config import MembershipType
 from app.core.membership_roles import membership_role_ids
-
-# アカウントごとの、今の会員種別（admin を除く）。ビュー account_app_roles と同じ規則だが、admin の人の種別も返す
-_ACCOUNT_TYPES = """
-	SELECT a.discord_id, CASE WHEN a.account_type = 'sub' THEN 'sub_user' ELSE m.status END
-	FROM discord_accounts a
-	JOIN memberships m ON m.person_id = a.person_id AND m.ended_at IS NULL AND (m.expires_at IS NULL OR m.expires_at > now())
-	WHERE a.account_type = 'main' OR (a.account_type = 'sub' AND m.status IN ('member', 'obog'))
-	UNION ALL
-	SELECT discord_id, 'admin' FROM discord_accounts
-	WHERE is_admin AND account_type <> 'former' AND joined_at IS NOT NULL AND left_at IS NULL
-"""
+from app.db.membership_source import COMPUTED_TYPES_SQL
 
 
 def _computed_role_ids() -> list[str]:
@@ -88,7 +78,7 @@ def fetch_computed_assignments(cur: Any, discord_id: str | None = None) -> dict[
 		result.setdefault(role_id, set()).add(user_id)
 	configured = membership_role_ids()
 	cur.execute(
-		f"SELECT * FROM ({_ACCOUNT_TYPES}) AS t(discord_id, type) WHERE %s::text IS NULL OR discord_id = %s", (discord_id, discord_id),
+		f"SELECT discord_id, membership_type FROM ({COMPUTED_TYPES_SQL}) t WHERE %s::text IS NULL OR discord_id = %s", (discord_id, discord_id),
 	)
 	for user_id, m_type in cur.fetchall():
 		for role_id in configured[m_type]:

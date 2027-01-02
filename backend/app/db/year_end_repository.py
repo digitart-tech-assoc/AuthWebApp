@@ -34,6 +34,7 @@ from app.db.connection import _connect, _log_db_access, retry_on_deadlock
 from app.db.guild_repository import member_roles_audit_logs
 from app.db.membership_assignment_repository import apply_membership_changes, lock_memberships
 from app.db.membership_history import SOURCE_YEAR_END
+from app.db.membership_source import account_types_table
 from app.db.profile_role_repository import apply_role_plans, fetch_grade_roles
 
 
@@ -68,9 +69,9 @@ def start_round(fiscal_year: int, closes_on: date, started_by: str | None) -> in
 			if cur.rowcount == 0:
 				raise YearEndError("already_started")
 			cur.execute(
-				"""
+				f"""
 				SELECT m.discord_id, p.student_number, p.grade
-				FROM user_memberships m
+				FROM {account_types_table("m")}
 				LEFT JOIN student_profiles p ON p.discord_id = m.discord_id
 				WHERE m.membership_type = 'member'
 				ORDER BY m.discord_id
@@ -100,9 +101,9 @@ def _plan_token(actions: list[tuple[str, str | None, int | None]]) -> str:
 def _fetch_untargeted(cur: Any, fiscal_year: int) -> list[dict[str, Any]]:
 	"""確認を始めた後に会員になり、対象者にも届け出をした人にも入っていない、今の会員を返す。会員になった順。"""
 	cur.execute(
-		"""
+		f"""
 		SELECT m.discord_id, p.name, COALESCE(g.display_name, g.username), p.student_number, p.grade, m.assigned_at
-		FROM user_memberships m
+		FROM {account_types_table("m")}
 		LEFT JOIN student_profiles p ON p.discord_id = m.discord_id
 		LEFT JOIN guild_members g ON g.user_id = m.discord_id
 		WHERE m.membership_type = 'member' AND NOT EXISTS (
@@ -148,10 +149,10 @@ def get_overview(fiscal_year: int) -> dict[str, Any]:
 			)
 			years = [row[0] for row in cur.fetchall()]
 			cur.execute(
-				"""
+				f"""
 				SELECT r.discord_id, p.name, COALESCE(g.display_name, g.username), p.student_number, p.grade,
 				       r.kind, r.grade_before, r.answer, r.after_leaving, r.answered_at, r.applied_at IS NOT NULL,
-				       ARRAY(SELECT m.membership_type FROM user_memberships m
+				       ARRAY(SELECT m.membership_type FROM {account_types_table("m")}
 				             WHERE m.discord_id = r.discord_id ORDER BY m.membership_type)
 				FROM year_end_responses r
 				LEFT JOIN student_profiles p ON p.discord_id = r.discord_id
@@ -259,10 +260,10 @@ def save_button_answer(fiscal_year: int, discord_id: str, answer: str) -> None:
 			if row is None or not is_open(row[0]):
 				raise YearEndError("closed")
 			cur.execute(
-				"""
+				f"""
 				UPDATE year_end_responses r SET answer = %s, after_leaving = NULL, answered_at = now()
 				WHERE r.fiscal_year = %s AND r.discord_id = %s AND r.kind = %s
-				  AND EXISTS (SELECT 1 FROM user_memberships m
+				  AND EXISTS (SELECT 1 FROM {account_types_table("m")}
 				              WHERE m.discord_id = r.discord_id AND m.membership_type = 'member')
 				""",
 				(answer, fiscal_year, discord_id, KIND_GRADUATING),
@@ -274,7 +275,7 @@ def save_button_answer(fiscal_year: int, discord_id: str, answer: str) -> None:
 
 def _is_member(cur: Any, discord_id: str) -> bool:
 	cur.execute(
-		"SELECT 1 FROM user_memberships WHERE discord_id = %s AND membership_type = 'member'", (discord_id,),
+		f"SELECT 1 FROM {account_types_table()} WHERE discord_id = %s AND membership_type = 'member'", (discord_id,),
 	)
 	return cur.fetchone() is not None
 
@@ -381,10 +382,10 @@ def count_pending_leaves() -> list[dict[str, int]]:
 	with _connect() as conn:
 		with conn.cursor() as cur:
 			cur.execute(
-				"""
+				f"""
 				SELECT r.fiscal_year, count(*) FROM year_end_responses r
 				WHERE r.answer = 'leave' AND EXISTS (
-					SELECT 1 FROM user_memberships m
+					SELECT 1 FROM {account_types_table("m")}
 					WHERE m.discord_id = r.discord_id AND m.membership_type = 'member'
 				)
 				GROUP BY r.fiscal_year ORDER BY r.fiscal_year DESC

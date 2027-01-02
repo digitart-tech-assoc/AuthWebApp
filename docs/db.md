@@ -55,7 +55,7 @@ CREATE TABLE role_member_assignments (
 ### `role_assignments`
 会員種別と admin 以外のロールの割当（Alembic `0026_role_assignments`、#369）。会員種別と admin のロールは保存せず、`memberships` と `discord_accounts` から計算します。
 
-**移行の途中のため、読み取りにはまだ使いません。** `role_member_assignments` を正とし、Backend は割当を変えるのと同じトランザクションで、このテーブルにも写します（`backend/app/db/role_assignment_repository.py`）。
+**移行の途中です。** 環境変数 `MEMBERSHIP_SOURCE` を `memberships` にしたときだけ、読み取りに使います（[backend.md](backend.md) の「会員種別の読み取り元の切り替え」）。書き込みは `role_member_assignments` を正とし、Backend は割当を変えるのと同じトランザクションで、このテーブルにも写します（`backend/app/db/role_assignment_repository.py`）。
 
 ```sql
 CREATE TABLE role_assignments (
@@ -264,7 +264,7 @@ CREATE INDEX idx_user_memberships_owner_discord_id ON user_memberships (owner_di
 ### `memberships`
 会員種別の履歴（Alembic `0024_memberships`、#368）。`people` の人ごとに持ち、種別が変わっても行を残します。
 
-**移行の途中のため、権限の判定にはまだ使いません**（#369 で切り替えます）。`user_memberships` を正とし、Backend は種別を変えるのと同じトランザクションで、このテーブルも合わせます（`sync_people` から `backend/app/db/membership_history.py` を呼びます）。
+**移行の途中です。** 環境変数 `MEMBERSHIP_SOURCE` を `memberships` にしたときだけ、権限の判定に使います（#369。[backend.md](backend.md) の「会員種別の読み取り元の切り替え」）。書き込みは `user_memberships` を正とし、Backend は種別を変えるのと同じトランザクションで、このテーブルも合わせます（`sync_people` から `backend/app/db/membership_history.py` を呼びます）。
 
 ```sql
 CREATE TABLE memberships (
@@ -305,7 +305,7 @@ CREATE UNIQUE INDEX uq_memberships_active ON memberships (person_id) WHERE ended
 - **退会した後の削除:** `purge_withdrawn` で、履歴を含めて消します（#428）。
 
 ### `account_app_roles`（VIEW）
-`discord_accounts` と `memberships` から、アカウントごとの新しい権限を求めるビュー（#368）。今は `python -m app.scripts.compare_app_roles` で、今の権限との差を確認するためだけに使います。上から順に判定します。
+`discord_accounts` と `memberships` から、アカウントごとの新しい権限を求めるビュー（#368）。`python -m app.scripts.compare_app_roles` で、今の権限との差を確認するために使います。Backend が権限を求めるときは、同じ規則の SQL（`backend/app/db/membership_source.py`）を使います。上から順に判定します。
 
 | 条件 | `app_role` |
 |---|---|
