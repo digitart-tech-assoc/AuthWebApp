@@ -677,6 +677,7 @@ def get_pre_member_list_with_users(search: str | None = None, include_joined: bo
 	人に結び付いた申請（#347、#366）があれば、最後に結び付けた申請の氏名・学生番号・区分を付ける。
 	結び付きがない人は、この 3 つが None になる。
 	本入会を終えた人の氏名・学生番号は、登録済みのプロフィール（student_profiles）を優先し、なければ申請の値を使う（#422）。
+	Discord の名前は、最後の「Discord から同期」で保存した値（discord_accounts）。保存した値がなければ None になる（#453）。
 
 	Args:
 		search: discord_id で検索（部分一致）
@@ -685,6 +686,7 @@ def get_pre_member_list_with_users(search: str | None = None, include_joined: bo
 	Returns:
 		[{"discord_id": "...", "assigned_at": "...", "is_paid": bool, "join_status": "completed", ...}, ...]
 		assigned_at は仮入会日、joined_at は本入会日。本入会で pre_member の行は消えるため、片方は None になる
+		has_left は、サーバーを抜けたことが分かっているか
 	"""
 	with _connect() as conn:
 		with conn.cursor() as cur:
@@ -696,12 +698,14 @@ def get_pre_member_list_with_users(search: str | None = None, include_joined: bo
 				           WHERE a.discord_id = um.discord_id AND p.voided_at IS NULL
 				       ),
 				       um.membership_type,
-				       COALESCE(sp.name, jr.name), jr.email, jr.form_type, sp.student_number
+				       COALESCE(sp.name, jr.name), jr.email, jr.form_type, sp.student_number,
+				       da.username, da.display_name, da.left_at IS NOT NULL
 				FROM {account_types_table("um")}
+				LEFT JOIN discord_accounts da ON da.discord_id = um.discord_id
 				LEFT JOIN student_profiles sp ON sp.discord_id = um.discord_id AND um.membership_type = 'member'
 				LEFT JOIN LATERAL (
 					SELECT name, email, form_type FROM join_requests
-					WHERE person_id = (SELECT person_id FROM discord_accounts WHERE discord_id = um.discord_id)
+					WHERE person_id = da.person_id
 					ORDER BY discord_linked_at DESC NULLS LAST, updated_at DESC, id
 					LIMIT 1
 				) jr ON true
@@ -719,7 +723,10 @@ def get_pre_member_list_with_users(search: str | None = None, include_joined: bo
 			rows = cur.fetchall()
 
 	results: dict[str, dict[str, Any]] = {}
-	for discord_id, assigned_at, is_paid, membership_type, name, email, form_type, profile_number in rows:
+	for (
+		discord_id, assigned_at, is_paid, membership_type, name, email, form_type, profile_number,
+		username, display_name, has_left,
+	) in rows:
 		joined = membership_type == MembershipType.MEMBER
 		# 両方の行が残っている人は、本入会を終えた人として 1 行にする
 		if discord_id in results and not joined:
@@ -734,7 +741,9 @@ def get_pre_member_list_with_users(search: str | None = None, include_joined: bo
 			"name": name,
 			"student_number": profile_number or student_number_from_email(email, form_type),
 			"form_type": form_type,
-			"discord_username": None,  # Will be populated by API with Discord API call
+			"discord_username": username,
+			"discord_display_name": display_name,
+			"has_left": has_left,
 		}
 	return list(results.values())
 

@@ -322,6 +322,31 @@ def test_backend_works_on_db_built_by_alembic(db_url, monkeypatch):
 	assert _query(db_url, "SELECT discord_id, source_flow FROM pre_member_removal_log") == [("100", "P")]
 
 
+def test_member_list_uses_saved_discord_names(db_url, monkeypatch):
+	"""Discord の名前は、最後の同期で保存した値を使う。抜けた人の名前も残る（#453）"""
+	_alembic(db_url, "upgrade", "head")
+	_query(db_url, "INSERT INTO user_memberships (discord_id, membership_type) SELECT i, 'pre_member' FROM unnest(ARRAY['1', '2', '3']) AS i")
+	connection.dispose_pool()
+	monkeypatch.setattr(connection, "DATABASE_URL", db_url)
+	first = {"user_id": "1", "username": "user_1", "display_name": "見本 一"}
+	try:
+		sync_people.run(apply=True)
+		save_guild_members([
+			{**first, "joined_at": "2026-04-01T00:00:00+00:00"},
+			{"user_id": "2", "username": "user_2", "display_name": "見本 二", "joined_at": "2026-04-01T00:00:00+00:00"},
+		])
+		save_guild_members([{**first, "display_name": "変更後", "joined_at": "2026-04-01T00:00:00+00:00"}])
+		members = get_pre_member_list_with_users()
+	finally:
+		connection.dispose_pool()
+
+	assert {m["discord_id"]: (m["discord_username"], m["discord_display_name"], m["has_left"]) for m in members} == {
+		"1": ("user_1", "変更後", False),
+		"2": ("user_2", "見本 二", True),
+		"3": (None, None, False),
+	}
+
+
 def test_member_list_prefers_profile_only_for_joined_members(db_url, monkeypatch):
 	"""本入会を終えた人だけ、氏名と学生番号をプロフィールから取る（#422）"""
 	_alembic(db_url, "upgrade", "head")
