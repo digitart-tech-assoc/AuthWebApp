@@ -10,7 +10,6 @@ from datetime import datetime
 import psycopg
 import pytest
 
-from app.api.v1.dev import _switch_role_tx
 from app.core.exceptions import MembershipAssignmentError
 from app.db import connection, year_end_repository
 from app.db.membership_history import JST, pre_member_expiry
@@ -27,7 +26,7 @@ from app.db.sub_account_repository import create_invite, register_sub_account
 from app.scripts import compare_app_roles, purge_withdrawn, sync_people
 from app.utils.otp import hash_otp_code
 from tests.test_people import (  # noqa: F401  （フィクスチャを含む）
-	AUDIT, MEMBER, OBOG, PRE, SUB, _accounts, _add, _people, _remove, _save, db, head_url,
+	AUDIT, MEMBER, OBOG, PRE, SUB, _accounts, _add, _people, _remove, _save, _switch_with_cli, db, head_url,
 )
 from tests.test_schema_from_alembic import _alembic, _query, _temporary_db
 
@@ -375,13 +374,65 @@ def test_sub_account_history_moves_to_owner(db):  # noqa: F811
 def test_dev_switcher_and_admin(db):  # noqa: F811
 	register_pre_member("1", "P")
 	for role in ("member", "member", "none", "obog"):
-		_switch_role_tx("1", role, False)
+		_switch_with_cli(db, "1", role)
 		assert _differences() == ({}, [])
 	set_admin_membership("1", True)
 	assert _query(db, "SELECT app_role FROM account_app_roles") == [("admin",)]
-	assert _history(db) == [
-		("1", "pre_member", "join", "dev"), ("1", "member", "dev", "dev"), ("1", "obog", "dev", None),
-	]
+	assert [row[:2] for row in _history(db)] == [("1", "pre_member"), ("1", "member"), ("1", "obog")]
+
+
+SWITCHED_ROWS = """
+SELECT (SELECT json_agg(m ORDER BY m.discord_id, m.membership_type) FROM user_memberships m WHERE m.membership_type <> 'admin')::text,
+	(SELECT json_agg(m ORDER BY m.id) FROM memberships m)::text, (SELECT json_agg(p ORDER BY p.id) FROM payments p)::text,
+	(SELECT json_agg(p ORDER BY p.id) FROM people p)::text
+"""
+
+
+@pytest.mark.parametrize("role", ["member", "obog", "pre_member", "pre_member+paid"])
+def test_dev_cli_to_admin_keeps_other_records(db, role):  # noqa: F811
+	"""コマンドで admin にして戻すと、種別・支払い・履歴が元のまま残る（#471）"""
+	_switch_with_cli(db, "1", role)
+	if role in ("member", "obog"):
+		register_paid_invitation("1", None, "999", AUDIT)
+	before = _query(db, SWITCHED_ROWS)
+	_switch_with_cli(db, "1", "admin", sync=False)
+	assert _query(db, SWITCHED_ROWS) == before
+	assert _query(db, "SELECT count(*) FROM user_memberships WHERE membership_type = 'admin'") == [(1,)]
+	_switch_with_cli(db, "1", role, sync=False)
+	assert _query(db, SWITCHED_ROWS) == before
+	assert _query(db, "SELECT count(*) FROM user_memberships") == [(1,)]
+	sync_people.run(apply=True)
+	assert _query(db, SWITCHED_ROWS) == before
+
+
+def test_dev_cli_admin_removed_by_bot_leaves_member(db):  # noqa: F811
+	"""admin の間に Bot の照合で admin が外れても、会員・支払い・サブアカウントが残り、member を選び直しても変わらない（#471）"""
+	_save({MEMBER: _add("1"), SUB: _add("2")}, {"2": "1"})
+	register_paid_invitation("1", None, "999", AUDIT)
+	before = _query(db, SWITCHED_ROWS)
+	_switch_with_cli(db, "1", "admin")
+	set_admin_membership("1", False)
+	assert _query(db, SWITCHED_ROWS) == before
+	_switch_with_cli(db, "1", "member")
+	assert _query(db, SWITCHED_ROWS) == before
+	assert _differences() == ({}, [])
+
+
+def test_dev_cli_from_admin_to_other_role(db):  # noqa: F811
+	"""admin から、元の種別とは別の種別にするときは、今までどおり置き換える"""
+	_switch_with_cli(db, "1", "member")
+	register_paid_invitation("1", None, "999", AUDIT)
+	_switch_with_cli(db, "1", "admin")
+	_switch_with_cli(db, "1", "obog")
+	assert _query(db, "SELECT membership_type FROM user_memberships") == [("obog",)]
+	assert _query(db, "SELECT count(*) FROM payments WHERE voided_at IS NULL") == [(0,)]
+
+
+def test_dev_cli_pre_member_from_admin_follows_paid_choice(db):  # noqa: F811
+	_switch_with_cli(db, "1", "pre_member+paid")
+	_switch_with_cli(db, "1", "admin")
+	_switch_with_cli(db, "1", "pre_member")
+	assert _query(db, "SELECT count(*) FROM payments WHERE voided_at IS NULL") == [(0,)]
 
 
 def test_membership_started_while_waiting_can_be_ended(db):  # noqa: F811

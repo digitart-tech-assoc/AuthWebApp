@@ -26,7 +26,11 @@ Usage:
 
 .env から DATABASE_URL を自動で読み込みます。
 
-注意: このスクリプトは、会員種別の変更を people / discord_accounts に反映しません（#364）。使った後に、Backend のコンテナ内で
+注意: このスクリプトは DB を書き換えます。admin 以外への切り替え（member → none → member など）では、支払いが取り消され、
+会員種別を付けた日時が変わり、元に戻りません（#471）。画面や権限を確かめるだけなら、DB を変えない
+画面右下の DevRoleSwitcher を使ってください。
+
+このスクリプトは、会員種別の変更を people / discord_accounts に反映しません（#364）。使った後に、Backend のコンテナ内で
 python -m app.scripts.sync_people --apply を実行して合わせてください（docs/backend.md の「保守用スクリプト」）。
 """
 
@@ -227,19 +231,31 @@ def switch_role(discord_id: str, target_role: str, is_paid: bool) -> None:
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            # 1. 全メンバーシップをクリア
-            cur.execute("DELETE FROM user_memberships WHERE discord_id = %s", (discord_id,))
+            # admin を経由しても元の状態に戻るよう、admin への切り替えと、すでに持っている種別への切り替えでは記録を残す
+            # （それ以外の切り替えは元に戻らない。#471）
+            cur.execute("SELECT membership_type FROM user_memberships WHERE discord_id = %s", (discord_id,))
+            held = target_role in {row[0] for row in cur.fetchall()}
+            to_admin = target_role == "admin"
+
+            # 1. ほかのメンバーシップを削除する
+            if not to_admin:
+                cur.execute(
+                    "DELETE FROM user_memberships WHERE discord_id = %s AND membership_type <> %s",
+                    (discord_id, target_role)
+                )
 
             # 2. 支払いを取り消し済みにする（サブアカウントなら、持ち主の支払いなので変えない）
-            cur.execute(
-                """
-                UPDATE payments SET voided_at = now(), voided_by = 'dev-cli', void_reason = 'dev-cli'
-                WHERE voided_at IS NULL AND person_id = (
-                    SELECT person_id FROM discord_accounts WHERE discord_id = %s AND account_type <> 'sub'
+            keep_payment = to_admin or (held and (is_paid or target_role != "pre_member"))
+            if not keep_payment:
+                cur.execute(
+                    """
+                    UPDATE payments SET voided_at = now(), voided_by = 'dev-cli', void_reason = 'dev-cli'
+                    WHERE voided_at IS NULL AND person_id = (
+                        SELECT person_id FROM discord_accounts WHERE discord_id = %s AND account_type <> 'sub'
+                    )
+                    """,
+                    (discord_id,)
                 )
-                """,
-                (discord_id,)
-            )
 
             # 3. 新しいメンバーシップを追加
             if target_role != "none":
