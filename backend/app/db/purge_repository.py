@@ -265,6 +265,7 @@ def _purge_names(cur: Any, ids: list[str], counts: Counter[str]) -> None:
 	_run(
 		cur, counts, "role_member_assignments", "DELETE FROM role_member_assignments WHERE user_id = ANY(%s)", (ids,),
 	)
+	_run(cur, counts, "role_assignments", "DELETE FROM role_assignments WHERE discord_id = ANY(%s)", (ids,))
 
 
 def _purge_discord_ids(cur: Any, ids: list[str], counts: Counter[str]) -> None:

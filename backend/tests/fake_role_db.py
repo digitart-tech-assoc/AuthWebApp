@@ -26,7 +26,9 @@ AUDIT_COLUMNS = (
 
 
 def is_people_sql(sql: str) -> bool:
-	"""people / discord_accounts を合わせる SQL か（app/db/people_repository.py。#364）。"""
+	"""people / discord_accounts / role_assignments を合わせる SQL か（app/db/people_repository.py。#364・#369）。"""
+	if "role_assignments" in sql:
+		return True  # 新しい割当のテーブルに写す SQL（app/db/role_assignment_repository.py。#369）
 	if any(s in sql for s in ("FROM payments", "FROM email_verifications")) or sql.startswith("SELECT person_id FROM discord_accounts"):
 		return False  # 支払いの確認と、支払う人の取得（#365）、認証コードの確認（#367）
 	return "discord_accounts" in sql or "SELECT owner_discord_id FROM user_memberships WHERE discord_id = ANY(%s)" in sql
@@ -197,12 +199,17 @@ class FakeCursor:
 			if key not in db.assignments:
 				db.assignments.add(key)
 				self.rowcount = 1
+		elif q.startswith("DELETE FROM role_member_assignments WHERE role_id = ANY(%s) RETURNING role_id, user_id"):
+			self._rows = [(r, u) for r, u in sorted(db.assignments) if r in params[0]]
+			db.assignments -= set(self._rows)
+			self.rowcount = len(self._rows)
 		elif q.startswith("DELETE FROM role_manifests WHERE role_id = ANY(%s)"):
 			targets = [rid for rid in db.roles if rid in params[0]]
 			self._delete_roles(targets)
 		elif q.startswith("DELETE FROM role_manifests WHERE role_id <> ALL(%s)"):
 			targets = [rid for rid in db.roles if rid not in params[0]]
 			self._delete_roles(targets)
+			self._rows = [(rid,) for rid in targets]
 		elif q.startswith("DELETE FROM role_categories WHERE id = ANY(%s)"):
 			self._delete_categories([cid for cid in db.categories if cid in params[0]])
 		elif q.startswith("DELETE FROM role_categories WHERE id <> ALL(%s)"):

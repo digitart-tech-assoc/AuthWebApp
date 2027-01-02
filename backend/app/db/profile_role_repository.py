@@ -18,6 +18,7 @@ from app.core.profile_roles import (
 )
 from app.db.audit_repository import AuditContext, insert_audit_logs
 from app.db.guild_repository import member_roles_audit_logs
+from app.db.role_assignment_repository import mirror_assignments
 
 
 def _fetch_category_roles(cur: Any, category: str) -> list[tuple[str, str]]:
@@ -67,6 +68,7 @@ def apply_role_plans(
 			)
 			if cur.rowcount > 0:
 				added.append(role_id)
+	mirror_assignments(cur, role_ids=[*added, *removed], discord_ids=[discord_id])
 	insert_audit_logs(cur, audit, member_roles_audit_logs(discord_id, added, removed))
 	return added, removed
 
