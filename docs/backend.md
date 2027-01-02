@@ -31,7 +31,7 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
    - Discord API 直接呼び出し（ギルドメンバー情報・ロール一覧の取得、チャンネルへの Embed 通知）。
    - 期限が切れた仮会員を外す処理（`pre_member_removal_log`）。Bot が 1 日 1 回呼ぶ。
 5. **開発環境用サポート**:
-   - ローカル検証用ロール切替 API（`FASTAPI_ENV` ホワイトリスト判定により、本番環境では自動遮断）。
+   - ローカル検証用ロール切替 API。見かけの権限だけを切り替える。DB は変えない（`FASTAPI_ENV` ホワイトリスト判定により、本番環境では自動遮断）。
 
 ---
 
@@ -108,7 +108,7 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
 
 ```bash
 docker run -d --rm --name migration-test -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:15-alpine
-MIGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres pytest tests/test_schema_from_alembic.py tests/test_people.py tests/test_purge_withdrawn.py tests/test_person_links.py tests/test_request_columns.py tests/test_memberships.py tests/test_email_verifications.py tests/test_person_merge.py tests/test_role_assignments.py tests/test_membership_source.py
+MIGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres pytest tests/test_schema_from_alembic.py tests/test_people.py tests/test_purge_withdrawn.py tests/test_person_links.py tests/test_request_columns.py tests/test_memberships.py tests/test_email_verifications.py tests/test_person_merge.py tests/test_role_assignments.py tests/test_membership_source.py tests/test_dev_api.py
 docker stop migration-test
 ```
 

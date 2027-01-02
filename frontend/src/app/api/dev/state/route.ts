@@ -16,6 +16,9 @@ export async function GET() {
 				discord_id: null,
 				current_role: "none",
 				is_paid: false,
+				real_role: "none",
+				real_is_paid: false,
+				overridden: false,
 				available_roles: ["admin", "member", "none", "obog", "pre_member", "sub_user"],
 			});
 		}

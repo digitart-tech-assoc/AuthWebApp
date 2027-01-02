@@ -12,6 +12,7 @@ from jwt import PyJWKClient
 from fastapi import Depends, Header, HTTPException
 
 from app.core.config import MembershipType
+from app.core.dev_role_override import get_role_override
 from app.core.shared_secret import is_internal_token
 from app.db.user_repository import get_user_role, upsert_user
 
@@ -213,12 +214,16 @@ def get_current_principal(authorization: str | None = Header(default=None)) -> d
 		db_app_role = "none"
 		discord_id_effective = discord_id_raw
 
+	# 開発環境でだけ、開発用のロール切り替えで選んだ見かけの権限を使う（DB は変えない。#471）
+	override = get_role_override(sub)
+
 	return {
 		**claims,
 		"auth_type": "user",
 		"sub": sub,
 		"discord_id": discord_id_effective,
-		"app_role": db_app_role,
+		"app_role": override.role if override else db_app_role,
+		"real_app_role": db_app_role,
 	}
 
 

@@ -72,7 +72,7 @@ API リクエスト時は、`Authorization` ヘッダーに以下のいずれか
 | **入会アンケート** | `/api/v1/survey` | 本入会フォームで入力されたアンケート回答データの保存と、仮入会の申請との照合 | [v1/survey.md](./v1/survey.md) |
 | **サブアカウント** | `/api/v1/sub-accounts` | 招待リンクの発行、サブアカウントの登録、紐づくサブアカウントの取得 | [v1/sub-accounts.md](./v1/sub-accounts.md) |
 | **お問い合わせ** | `/api/v1/contact` | 問い合わせ受付、Discord チャンネルへの通知 | [v1/contact.md](./v1/contact.md) |
-| **開発用ツール** | `/api/v1/dev` | 開発環境での一時的ロール切替（本番環境では自動無効化） | [v1/dev.md](./v1/dev.md) |
+| **開発用ツール** | `/api/v1/dev` | 開発環境での見かけの権限の切替（DB は変えない。本番環境では自動無効化） | [v1/dev.md](./v1/dev.md) |
 
 ---
 
@@ -147,7 +147,7 @@ API リクエスト時は、`Authorization` ヘッダーに以下のいずれか
 
 ### 3.9. 開発用ツール (`/api/v1/dev` ※開発環境限定)
 - `GET /api/v1/dev/state` (Authenticated): 開発用ロール状態取得 → [詳細](./v1/dev.md#get-apiv1devstate)
-- `POST /api/v1/dev/switch-role` (Authenticated): 開発用ロール切替 → [詳細](./v1/dev.md#post-apiv1devswitch-role)
+- `POST /api/v1/dev/switch-role` (Authenticated): 見かけの権限の切替 → [詳細](./v1/dev.md#post-apiv1devswitch-role)
 
 ### 3.10. システムヘルスチェック
 - `GET /health` (Public): 稼働確認 (`{"status": "ok"}`)。DB には接続しない（Liveness 用）。

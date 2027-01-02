@@ -24,6 +24,7 @@ from app.core.config import (
 	OTP_VERIFY_RATE_LIMIT,
 	MembershipType,
 )
+from app.core.dev_role_override import get_role_override
 from app.core.errors import log_exception_without_message
 from app.core.exceptions import (
 	OTPTooManyAttemptsError,
@@ -283,8 +284,14 @@ async def validate_eligibility(
 			reason="Discord アカウントがリンクされていません",
 		)
 
-	is_pre_member = await asyncio.to_thread(_is_pre_member, discord_id)
-	is_paid = await asyncio.to_thread(_is_paid_invitation, discord_id)
+	# 開発用の見かけの権限は、この画面の表示にだけ使う。認証コードの送信と登録は、DB の本来の値で確かめる（#471）
+	override = get_role_override(principal.get("sub", ""))
+	if override:
+		is_pre_member = override.role == MembershipType.PRE_MEMBER
+		is_paid = override.is_paid
+	else:
+		is_pre_member = await asyncio.to_thread(_is_pre_member, discord_id)
+		is_paid = await asyncio.to_thread(_is_paid_invitation, discord_id)
 
 	can_register = is_pre_member and is_paid
 
