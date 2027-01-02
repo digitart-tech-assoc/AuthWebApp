@@ -105,8 +105,9 @@ def _state(env):
 
 
 def _setup(env, kind):
-	if kind == "member":
-		_save({MEMBER: _add("1"), SUB: _add("2"), LAW: _add("1"), B1: _add("1"), TOPIC: _add("1")}, {"2": "1"})
+	if kind in ("member", "owner"):  # owner は、サブアカウント（2）を持つ会員
+		subs = {SUB: _add("2")} if kind == "owner" else {}
+		_save({MEMBER: _add("1"), **subs, LAW: _add("1"), B1: _add("1"), TOPIC: _add("1")}, {"2": "1"} if subs else None)
 		register_paid_invitation("1", None, "999", AUDIT)
 		_query(env.url, RECORDS)
 		env.discord.roles["1"] |= {MEMBER, LAW, B1}
@@ -126,7 +127,7 @@ def _setup(env, kind):
 	_save({MEMBER: _add("3")})
 	register_paid_invitation("3", None, "999", AUDIT)
 	sync_people.run(apply=True)
-	assert _role(env.call) == kind.removesuffix("+paid")
+	assert _role(env.call) == ("member" if kind == "owner" else kind.removesuffix("+paid"))
 
 
 def _start(env, is_paid=True, status=200):
@@ -209,10 +210,10 @@ def test_second_start_does_not_overwrite_snapshot(env):
 	before = _state(env)
 	_start(env)
 	_register(env)
-	assert "すでに試しています" in _start(env, status=409)["detail"]
+	assert _start(env, status=409)["detail"]["code"] == "already_started"
 	_finish(env)
 	assert _state(env) == before
-	assert _finish(env, status=409)["detail"] == "試していません"
+	assert _finish(env, status=409)["detail"]["code"] == "not_started"
 
 
 def test_discord_failures_keep_snapshot(env, monkeypatch):
@@ -223,7 +224,7 @@ def test_discord_failures_keep_snapshot(env, monkeypatch):
 		m.setattr(dev_trial, "fetch_bot_role_control", AsyncMock(return_value=None))
 		_start(env, status=502)
 	roles = env.discord.roles.pop("1")
-	assert "参加していません" in _start(env, status=409)["detail"]
+	assert _start(env, status=409)["detail"]["code"] == "not_in_server"
 	env.discord.roles["1"] = roles
 	assert _state(env) == before
 
@@ -238,7 +239,7 @@ def test_discord_failures_keep_snapshot(env, monkeypatch):
 	assert _dump(env.url) == during
 	with monkeypatch.context() as m:
 		m.setenv("DISCORD_GUILD_ID", "other")
-		assert "DISCORD_GUILD_ID" in _finish(env, status=409)["detail"]
+		assert _finish(env, status=409)["detail"]["code"] == "guild_changed"
 	env.discord.fail = False
 	_finish(env)
 	assert _state(env) == before
@@ -252,7 +253,7 @@ def test_restore_is_all_or_nothing(env):
 	# 書き戻しても同じにならない行（表にない項目）を、保存に混ぜる
 	_query(env.url, """UPDATE dev_trial_snapshots SET records = jsonb_set(records, '{role_member_assignments,1,unknown}', '"x"')""")
 	during = _state(env)[0]
-	assert "一致しなかった" in _finish(env, status=409)["detail"]
+	assert _finish(env, status=409)["detail"]["code"] == "restore_mismatch"
 	assert _state(env)[0] == during
 	_query(env.url, "UPDATE dev_trial_snapshots SET records = records #- '{role_member_assignments,1,unknown}'")
 	_finish(env)
@@ -276,21 +277,46 @@ def test_changes_by_others_are_kept(env):
 	_finish(env)
 
 	assert _query(env.url, "SELECT id, person_id IS NULL FROM join_requests ORDER BY id") == [("j1", False), ("j2", True)]
-	assert _query(env.url, "SELECT discord_id FROM user_memberships ORDER BY 1") == [("1",), ("2",)]
+	assert _query(env.url, "SELECT discord_id FROM user_memberships ORDER BY 1") == [("1",)]
 	assert _query(env.url, "SELECT to_jsonb(p) FROM payments p ORDER BY id") == payments
 	assert _query(env.url, "SELECT role_id FROM role_member_assignments WHERE user_id = '1' ORDER BY 1") == [(B1,), (LAW,), (MEMBER,)]
 	assert env.discord.roles["1"] == {MEMBER, LAW, B1, BOT_ONLY}
 
 
-def test_sub_account_cannot_start(env):
-	_setup(env, "member")
+@pytest.mark.parametrize("user, code", [("1", "has_sub_accounts"), ("2", "sub_account")])
+def test_owner_and_sub_account_cannot_start(env, user, code):
+	"""サブアカウントとその持ち主は、もう片方の権限やロールが変わり、元に戻せなくなるため断る"""
+	_setup(env, "owner")
 	env.discord.roles["2"] = {SUB}
 	before = _state(env)
-	assert env.call("POST", "/api/v1/dev/trial", "2", json={}).status_code == 409
+	res = env.call("POST", "/api/v1/dev/trial", user, json={})
+	assert (res.status_code, res.json()["detail"]["code"]) == (409, code)
 	assert _state(env) == before
 
 
-@pytest.mark.parametrize("kind, user", [("none", "1"), ("pre_member", "1"), ("member", "2")])
+@pytest.mark.parametrize("is_paid", [True, False])
+def test_admin_role_that_bot_cannot_remove(env, is_paid):
+	"""Bot が外せない admin ロールを持つ人も、照合で admin に戻った後に、本来の手順で登録できる"""
+	_setup(env, "admin")
+	env.discord.unmanageable = frozenset({BOT_ONLY, ADMIN})
+	before = _state(env)
+	assert "見かけの権限も仮会員" in _start(env, is_paid)["message"]
+	set_admin_membership("1", ADMIN in env.discord.roles["1"])  # 定期的な照合と同じ結果
+	state = env.call("GET", "/api/v1/dev/state").json()
+	assert (state["current_role"], state["is_paid"], state["real_role"]) == ("pre_member", is_paid, "admin")
+	assert env.call("POST", "/api/v1/student/profile", json=PROFILE).status_code == (400 if is_paid else 403)
+	if not is_paid:
+		_switch(env.call, "admin")
+		register_paid_invitation("1", None, "999", AUDIT)
+		_switch(env.call, "pre_member", True)
+	_register(env)
+	assert _query(env.url, "SELECT membership_type FROM user_memberships WHERE discord_id = '1' ORDER BY 1") == [("admin",), ("member",)]
+	_finish(env)
+	assert _role(env.call) == "admin"
+	assert _state(env) == before
+
+
+@pytest.mark.parametrize("kind, user", [("none", "1"), ("pre_member", "1"), ("owner", "2")])
 @pytest.mark.parametrize("apparent", ["member", "obog", "admin"])
 def test_apparent_role_does_not_skip_registration_checks(env, kind, user, apparent):
 	"""見かけだけが会員の人は、入会資格を満たさなければ、認証コードの送信も登録もできず、何も変わらない"""
@@ -306,11 +332,28 @@ def test_apparent_role_does_not_skip_registration_checks(env, kind, user, appare
 	assert _state(env) == before
 
 
+@pytest.mark.parametrize("definition", ["TEXT", "TEXT NOT NULL DEFAULT 'x'"])
+def test_columns_added_while_trying(env, definition):
+	"""試している間に、マイグレーションで列が増えても元に戻せる"""
+	_setup(env, "member")
+	before = {t: _query(env.url, f"SELECT to_jsonb(t) FROM {t} t ORDER BY 1") for t, _, _ in dev_trial_repository._TABLES}
+	_start(env)
+	_register(env)
+	try:
+		for table in before:
+			_query(env.url, f"ALTER TABLE {table} ADD COLUMN added_later {definition}")
+		_finish(env)
+		assert {t: _query(env.url, f"SELECT to_jsonb(t) - 'added_later' FROM {t} t ORDER BY 1") for t in before} == before
+	finally:  # DB はほかのテストと共有する
+		for table in before:
+			_query(env.url, f"ALTER TABLE {table} DROP COLUMN IF EXISTS added_later")
+
+
 def test_trial_is_not_available_outside_dev_or_before_migration(env, monkeypatch):
 	_setup(env, "member")
 	_query(env.url, "ALTER TABLE dev_trial_snapshots RENAME TO t_hidden")
 	try:
-		assert "0027_dev_trial_snapshots" in _start(env, status=409)["detail"]
+		assert _start(env, status=409)["detail"]["code"] == "not_migrated"
 		assert env.call("GET", "/api/v1/dev/state").json()["trial_active"] is False
 	finally:
 		_query(env.url, "ALTER TABLE t_hidden RENAME TO dev_trial_snapshots")
@@ -326,10 +369,12 @@ def test_every_table_with_personal_rows_is_covered(env):
 	found = {row[0] for row in _query(env.url, """
 		SELECT DISTINCT c.table_name FROM information_schema.columns c
 		JOIN information_schema.tables t USING (table_schema, table_name)
-		WHERE c.table_schema = 'public' AND t.table_type = 'BASE TABLE' AND c.column_name IN ('person_id', 'discord_id', 'user_id')
+		WHERE c.table_schema = 'public' AND t.table_type = 'BASE TABLE' AND c.column_name ~ '(person|discord|user)_id$'
 	""")}
-	# 試しても変わらないもの: ログイン・サーバーの名簿・使わなくなった表・保存そのもの・削除の記録
+	# 試しても変わらないもの: ログイン・サーバーの名簿・使わなくなった表・保存そのもの・削除の記録。
+	# 監査ログは残す。招待は、サブアカウントの持ち主が試せないため対象にしない
 	sync_people.run(apply=True)
 	excluded = {"users", "guild_members", "paid_invitations", "otp_records", "dev_trial_snapshots", "pre_member_removal_log"}
+	excluded |= {"role_audit_logs", "sub_account_invites"}
 	covered = {table for table, _, _ in dev_trial_repository._TABLES}
 	assert found - excluded == covered - {"people"}

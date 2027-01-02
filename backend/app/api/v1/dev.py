@@ -159,12 +159,18 @@ async def start_trial(
 	"""自分の記録と Discord のロールを保存し、本入会の前の仮会員にする（DB と Discord を実際に変える）。"""
 	discord_id = _require_discord_id(principal)
 	logger.info("[Dev] Trial start: user=%s, is_paid=%s", principal.get("sub"), body.is_paid)
-	roles_changed = await dev_trial.start(discord_id, body.is_paid)
-	set_role_override(principal["sub"], None)
-	return TrialResponse(message=(
-		"記録を保存し、仮会員にしました" if roles_changed
+	result = await dev_trial.start(discord_id, body.is_paid)
+	# admin のままだと登録済みの会員として扱われ、本入会の手順にならないため、見かけを仮会員にする
+	set_role_override(
+		principal["sub"], RoleOverride(MembershipType.PRE_MEMBER, body.is_paid) if result.keeps_admin else None,
+	)
+	message = (
+		"記録を保存し、仮会員にしました" if result.roles_changed
 		else "記録を保存して仮会員にしましたが、Discord のロールは変えられませんでした"
-	))
+	)
+	if result.keeps_admin:
+		message += "。Discord に admin ロールが残っているため、見かけの権限も仮会員にしています"
+	return TrialResponse(message=message)
 
 
 @router.delete("/trial", response_model=TrialResponse)

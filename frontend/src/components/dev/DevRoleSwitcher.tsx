@@ -13,6 +13,7 @@
  */
 
 import { useState, useSyncExternalStore } from "react";
+import { trialErrorMessage } from "./trialMessages";
 
 /* ─── 型定義 ─── */
 type DevState = {
@@ -231,14 +232,13 @@ export default function DevRoleSwitcher() {
 			const res = await fetch("/api/dev/trial", starting
 				? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ is_paid: isPaid }) }
 				: { method: "DELETE" });
-			const data = (await res.json()) as { message?: string; detail?: unknown };
+			const data = (await res.json()) as { message?: string };
 			if (res.ok) {
 				setMessage(data.message ?? "完了しました");
 				await fetchState();
 				setTimeout(() => window.location.reload(), 1500);
 			} else {
-				// 開発者だけが見る画面で、次にすることを書いた固定の文言が返るため、そのまま出す
-				setMessage(`エラー（HTTP ${res.status}）: ${typeof data.detail === "string" ? data.detail : "失敗しました"}`);
+				setMessage(trialErrorMessage(res.status, data));
 			}
 		} catch {
 			setMessage("通信エラーが発生しました");

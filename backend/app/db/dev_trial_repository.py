@@ -13,7 +13,7 @@ from typing import Any, NamedTuple
 from app.core.config import MembershipType
 from app.core.membership_roles import membership_role_ids
 from app.db.connection import _connect
-from app.db.membership_assignment_repository import lock_memberships
+from app.db.membership_assignment_repository import fetch_sub_account_ids, lock_memberships
 from app.db.people_repository import sync_people
 from app.db.payment_repository import insert_payment
 from app.db.profile_role_repository import fetch_department_roles, fetch_grade_roles
@@ -40,7 +40,11 @@ _ROLE_TABLES = ("role_member_assignments", "role_assignments")
 
 
 class DevTrialError(Exception):
-	"""試し始める・元に戻すことができない。文言は固定で、そのまま画面に出せる"""
+	"""試し始める・元に戻すことができない。画面の文言は code から決める（frontend の trialMessages.ts）"""
+
+	def __init__(self, code: str, message: str) -> None:
+		super().__init__(message)
+		self.code = code
 
 
 class Snapshot(NamedTuple):
@@ -94,11 +98,11 @@ def start_trial(
 	"""本人の記録を保存し、本入会の前の仮会員にする。Discord で持つべきロールの ID を返す。"""
 	with _connect() as conn, conn.cursor() as cur:
 		if not _table_exists(cur):
-			raise DevTrialError("接続先の DB にマイグレーション 0027_dev_trial_snapshots が適用されていません")
+			raise DevTrialError("not_migrated", "接続先の DB にマイグレーション 0027_dev_trial_snapshots が適用されていません")
 		lock_memberships(cur)
 		cur.execute("SELECT 1 FROM dev_trial_snapshots WHERE discord_id = %s", (discord_id,))
 		if cur.fetchone():
-			raise DevTrialError("すでに試しています。元に戻してから始めてください")
+			raise DevTrialError("already_started", "すでに試しています。元に戻してから始めてください")
 		cur.execute("SELECT account_type FROM discord_accounts WHERE discord_id = %s FOR UPDATE", (discord_id,))
 		row = cur.fetchone()
 		cur.execute(
@@ -106,7 +110,11 @@ def start_trial(
 		)
 		# 人の記録を持ち主と共有しているため、書き戻すと持ち主の変更まで戻してしまう
 		if cur.fetchone() or (row and row[0] != "main"):
-			raise DevTrialError("サブアカウントと、使わなくなったアカウントでは試せません")
+			raise DevTrialError("sub_account", "サブアカウントと、使わなくなったアカウントでは試せません")
+
+		# 本人が仮会員になると、サブアカウントの権限とロールも外れうるが、本人以外は戻せない
+		if fetch_sub_account_ids(cur, discord_id):
+			raise DevTrialError("has_sub_accounts", "サブアカウントを持つアカウントでは試せません")
 
 		people = _person_ids(cur, discord_id)
 		records = _read(cur, discord_id, people)
@@ -158,7 +166,7 @@ def finish_trial(discord_id: str) -> None:
 		cur.execute("SELECT records FROM dev_trial_snapshots WHERE discord_id = %s FOR UPDATE", (discord_id,))
 		row = cur.fetchone()
 		if row is None:
-			raise DevTrialError("試していません")
+			raise DevTrialError("not_started", "試していません")
 		records: dict[str, list[dict]] = row[0]
 		cur.execute("SELECT 1 FROM discord_accounts WHERE discord_id = %s FOR UPDATE", (discord_id,))
 
@@ -205,10 +213,19 @@ def finish_trial(discord_id: str) -> None:
 			(params["people"], original),
 		)
 
-		if _read(cur, discord_id, params["people"]) != records:
-			raise DevTrialError("保存した記録と一致しなかったため、何も変えずに中止しました")
+		if not _matches(records, _read(cur, discord_id, params["people"])):
+			raise DevTrialError("restore_mismatch", "保存した記録と一致しなかったため、何も変えずに中止しました")
 		cur.execute("DELETE FROM dev_trial_snapshots WHERE discord_id = %s", (discord_id,))
 		conn.commit()
+
+
+def _matches(saved: dict[str, list[dict]], current: dict[str, list[dict]]) -> bool:
+	"""書き戻した行が保存と同じか。保存した後に増えた列は、保存に値がないため比べない。"""
+	return all(
+		len(rows) == len(current[table])
+		and all(row == {key: now[key] for key in row if key in now} for row, now in zip(rows, current[table]))
+		for table, rows in saved.items()
+	)
 
 
 def _upsert(cur: Any, table: str, keys: tuple[str, ...], rows: list[dict]) -> None:
