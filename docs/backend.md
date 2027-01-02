@@ -183,23 +183,30 @@ python -m app.scripts.compare_role_assignments
 | `legacy`（既定） | `user_memberships`、`role_member_assignments` |
 | `memberships` | `memberships`、`discord_accounts`、`role_assignments` |
 
-**切り替える条件**
-- 5 月以降（2 月は入学予定者の受付、3 月は年度の切り替えがあるため）
-- 3 月の年度末の一括反映の後も含めて、週 1 回の確認で 4 週続けて、`compare_app_roles` と `compare_role_assignments` の差が 0 件
+**切り替える時期と条件**
+- 開発環境で、切り替えと切り戻しを確認している（2027-01-02 に確認済み）
+- 本番で、週 1 回の確認で 2 回続けて、`compare_app_roles` と `compare_role_assignments` の差が 0 件
+- 2027 年 1 月 18 日までに切り替える。2 月 1 日に入学予定者の受付が始まるため、2 週間は様子を見る。間に合わなければ、年度の切り替えが終わる 5 月以降にする
 
 **切り替える手順**
-1. `sync_people`・`compare_app_roles`・`compare_role_assignments` を実行し、食い違いと差が 0 件であることを確認する。
-2. Secret の `MEMBERSHIP_SOURCE` を `memberships` にし、Backend を再起動する。
-3. 管理者・会員・サブアカウント・仮会員のそれぞれでログインし、画面を開けることを確認する。
-4. `/roles` で「Discord から同期」を実行し、会員種別の差分と、push で失われる変更が増えていないことを確認する。
+1. `main` をデプロイする（`MEMBERSHIP_SOURCE` を読まない古い版では、設定しても切り替わらない）。
+2. Backend のコンテナ内で `sync_people`・`compare_app_roles`・`compare_role_assignments` を実行し、食い違いと差が 0 件であることを確認する。
+3. サーバーの `.env` に `MEMBERSHIP_SOURCE=memberships` を書き、`deploy.sh` を実行する（Secret は `.env` から作り直される）。次のコマンドで、`memberships` と表示されることを確認する。
+   ```bash
+   microk8s kubectl exec deployment/authwebapp-backend-deployment -- printenv MEMBERSHIP_SOURCE
+   ```
+4. 管理者・会員・サブアカウント・仮会員のそれぞれでログインし、画面を開けることを確認する。
+5. `/roles` で「Discord から同期」を実行し、会員種別の差分と、push で失われる変更が増えていないことを確認する。
 
-**戻す手順:** `MEMBERSHIP_SOURCE` を `legacy` にし（または消し）、Backend を再起動する。データの移し替えは要りません。
+**切り替えた後:** 3 月の年度末の一括反映が終わるまで、手順 2 の 2 つの比較を週 1 回続けます。差が出たら `legacy` に戻し、原因を調べます。旧テーブルの削除（#370）は 5 月以降に行い、それまではいつでも戻せるようにします。
+
+**戻す手順:** サーバーの `.env` の `MEMBERSHIP_SOURCE` を `legacy` にし（または消し）、`deploy.sh` を実行する。データの移し替えは要りません。
 
 **切り替えると変わること**
 - 仮会員は、期限が切れるとすぐに権限がなくなります（`legacy` では、1 日 1 回の処理のとき）。
 - サーバーを抜けた管理者は、退出が記録された時点で管理者でなくなります。
 - サブアカウントの権限は、持ち主の会員種別で決まります。
-- ロール管理のメンバーリストで、サブアカウントと管理者の付けた日時は空になります。
+- ロール管理のメンバーリストで、サブアカウントと管理者の付けた日時は空になります（API の `assigned_by` も空）。
 
 会員種別を変える処理の途中の確認（同時に持てない種別など）は、どちらの設定でも今のテーブルで行います。今のテーブルを変えた後、新しいテーブルに写す前に読むものがあるためです。#370 で、書き込みも新しいテーブルに一本化します。
 
