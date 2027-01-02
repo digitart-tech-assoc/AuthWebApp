@@ -34,6 +34,7 @@ discord.py (Python 3.11+) をベースに、FastAPI による内部受信用 HTT
      | `sub_user`（登録済みのサブアカウント。手作業で sub垢 を付けた人の再参加を含む） | `SUB_USER_ROLE_IDS`。pre-member ロールは付けない |
      | `member`（再参加した会員） | `MEMBER_ROLE_IDS`。pre-member ロールは付けない。会員種別以外のロール（自分で付けたロールなど）は次の push で、割当に合わせて付く |
      | `obog`（再参加した OB/OG。#368） | `OBOG_ROLE_IDS`。pre-member ロールは付けない |
+     | `former`（別のアカウントに統合した、前のアカウント。#429） | 付けない |
      | 確認できない（Backend のエラー・タイムアウトなど） | `PRE_MEMBER_ROLE_ID` |
 
    - ロールは 1 件ずつ付け、途中で失敗しても残りを続ける。新しく付いたロールを、差分同期と同じ API で監査ログに記録する（#229）。

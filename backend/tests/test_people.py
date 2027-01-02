@@ -367,11 +367,14 @@ def test_admin_flag_follows_membership(db):
 
 def test_former_account_is_kept_on_return(db):
 	register_pre_member("1", "P")
-	_query(db, "UPDATE discord_accounts SET account_type = 'former', left_at = now()")
+	# 統合（#429）の後と同じく、会員種別は残っていない
+	_query(db, "UPDATE discord_accounts SET account_type = 'former', left_at = now(); DELETE FROM user_memberships")
+	script.run(apply=True)
 
-	register_pre_member("1", "P")
+	assert register_pre_member("1", "P")["membership_type"] == "former"
 
 	assert _accounts(db) == {"1": ("former", "1", "in")}
+	assert _query(db, "SELECT count(*) FROM user_memberships") == [(0,)]
 
 
 def test_dev_role_switcher_does_not_break_accounts(db):

@@ -42,6 +42,7 @@ OP_MEMBERSHIP_BACKFILL = "membership_backfill"
 OP_SUB_ACCOUNT_REGISTER = "sub_account_register"
 OP_PROFILE_ROLE_BACKFILL = "profile_role_backfill"
 OP_YEAR_END_APPLY = "year_end_apply"
+OP_PERSON_MERGE = "person_merge"
 # Discord Bot が行ったロールの付け外し（#229）
 OP_BOT_MEMBER_JOIN = "bot_member_join"
 OP_BOT_RECONCILE = "bot_reconcile"
@@ -58,6 +59,8 @@ TARGET_MEMBER_ROLES = "member_roles"
 TARGET_MEMBERSHIP = "membership"
 TARGET_PAID_INVITATION = "paid_invitation"
 TARGET_STUDENT_PROFILE = "student_profile"
+# target_id は people.id（ほかは Discord ID・ロール ID など）
+TARGET_PERSON = "person"
 
 # action
 ACTION_CREATE = "create"

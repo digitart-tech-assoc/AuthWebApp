@@ -40,7 +40,7 @@ class PeopleSyncResult:
 	expirations_changed: int
 
 
-def _ensure_and_lock_accounts(cur: Any, discord_ids: list[str]) -> int:
+def ensure_and_lock_accounts(cur: Any, discord_ids: list[str]) -> int:
 	"""アカウントの行を用意してロックし、追加した行数を返す。
 
 	並行する処理が、同じアカウントに人を 2 つ作らないようにする。デッドロックを避けるため、ID の順に処理する。
@@ -175,7 +175,7 @@ def sync_people(
 		(ids,),
 	)
 	ids = sorted({*ids, *(row[0] for row in cur.fetchall())})
-	accounts_added = _ensure_and_lock_accounts(cur, ids)
+	accounts_added = ensure_and_lock_accounts(cur, ids)
 
 	# 管理者・名前。guild_members にいる人は、サーバーに参加中とする
 	cur.execute(
@@ -326,7 +326,7 @@ def sync_people(
 
 def ensure_person(cur: Any, discord_id: str) -> Any:
 	"""アカウントの人の ID を返す。人がいなければ作る（呼び出し元のトランザクション）。"""
-	_ensure_and_lock_accounts(cur, [discord_id])
+	ensure_and_lock_accounts(cur, [discord_id])
 	cur.execute("SELECT person_id FROM discord_accounts WHERE discord_id = %s", (discord_id,))
 	person_id = cur.fetchone()[0]
 	if person_id is None:
@@ -359,7 +359,7 @@ def mark_account_joined(cur: Any, discord_id: str) -> None:
 	guild_members は次の「Discord から同期」まで変わらないため、参加の通知を受けたときに呼ぶ。
 	sync_people も呼ぶときは、その後に呼ぶ（持ち主の行も含めて ID の順にロックし、デッドロックを避けるため）。
 	"""
-	_ensure_and_lock_accounts(cur, [discord_id])
+	ensure_and_lock_accounts(cur, [discord_id])
 	cur.execute(
 		f"""
 		UPDATE discord_accounts a SET joined_at = {_JOINED_AT.format(value="NULL")}, left_at = NULL, updated_at = now()
@@ -384,7 +384,7 @@ def save_guild_accounts(cur: Any, members: list[dict[str, Any]]) -> None:
 	)
 	left_ids = [row[0] for row in cur.fetchall()]
 	# いなくなった人の行も一緒に、ID の順にロックする（後から別にロックすると、sync_people とデッドロックしうる）
-	_ensure_and_lock_accounts(cur, sorted([*ids, *left_ids]))
+	ensure_and_lock_accounts(cur, sorted([*ids, *left_ids]))
 	cur.execute(
 		f"""
 		UPDATE discord_accounts a SET

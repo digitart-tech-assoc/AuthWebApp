@@ -103,6 +103,14 @@ class OnMemberJoinTest(unittest.TestCase):
 		self.assertEqual(events, ["register", "add_roles"])
 		self.assertIn(f"Registered {MEMBER_ID}", output)
 
+	def test_former_account_gets_no_role(self) -> None:
+		"""別のアカウントに統合した前のアカウントが戻ってきても、ロールを付けない（#429）"""
+		assigned, events, output = self._join(_registered("former"))
+
+		self.assertEqual(assigned, [])
+		self.assertEqual(events, ["register"])
+		self.assertNotIn(f"Registered {MEMBER_ID}", output)
+
 	def test_sub_user_gets_only_sub_user_roles(self) -> None:
 		assigned, _, output = self._join(_registered("sub_user"), sub_role_ids=f"{SUB_ROLE_ID}, {SUB_ROLE_ID_2}")
 
