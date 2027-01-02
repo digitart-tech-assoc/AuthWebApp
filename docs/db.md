@@ -84,6 +84,7 @@ CREATE TABLE dev_trial_snapshots (
 ```
 
 - `records` は、テーブル名ごとの本人の行です。氏名などの個人情報を含みます。
+- **退会した後の削除:** 元に戻さないまま退会した人の行は、`purge_withdrawn` で消します（#428）。
 - 人や Discord ID の列を持つテーブルを足すときは、`backend/app/db/dev_trial_repository.py` の `_TABLES` に加えるかを決めます（`tests/test_dev_trial.py` が漏れを検出します）。
 
 ### `role_push_baselines`

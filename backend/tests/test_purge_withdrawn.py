@@ -33,6 +33,7 @@ REGISTRATION = {
 	"otp_records": "discord_id",
 	"year_end_responses": "discord_id",
 	"pre_member_removal_log": "discord_id",
+	"dev_trial_snapshots": "discord_id",
 	"users": "discord_id",
 	"sub_account_invites": "issuer_discord_id",
 }
@@ -69,6 +70,7 @@ def _add_person(url, i, *, days=None, in_server=False, membership=None):
 		INSERT INTO year_end_responses (fiscal_year, discord_id) VALUES (2025, '{i}');
 		INSERT INTO sub_account_invites (token_hash, issuer_discord_id, expires_at) VALUES ('token-{i}', '{i}', now());
 		INSERT INTO pre_member_removal_log (discord_id) VALUES ('{i}');
+		INSERT INTO dev_trial_snapshots (discord_id, guild_id, discord_role_ids, records) VALUES ('{i}', 'g', '{{}}', '{{}}');
 		INSERT INTO users (user_id, discord_id) VALUES ('{_uuid(i)}', '{i}');
 		INSERT INTO paid_invitations (discord_id, note, assigned_by) VALUES ('{i}', 'メモ', '{i}');
 		INSERT INTO role_member_assignments VALUES ('r-member', '{i}');

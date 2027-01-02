@@ -209,7 +209,7 @@ def _purge_registration(cur: Any, ids: list[str], withdrawn_at: datetime | None,
 	)
 	for table in ("memberships", "email_verifications"):
 		_run(cur, counts, table, f"DELETE FROM {table} WHERE person_id = ANY(%s::uuid[])", (person_ids,))
-	for table in ("student_profiles", "otp_records", "year_end_responses", "pre_member_removal_log"):
+	for table in ("student_profiles", "otp_records", "year_end_responses", "pre_member_removal_log", "dev_trial_snapshots"):
 		_run(cur, counts, table, f"DELETE FROM {table} WHERE discord_id = ANY(%s)", (ids,))
 	_run(
 		cur, counts, "sub_account_invites",
