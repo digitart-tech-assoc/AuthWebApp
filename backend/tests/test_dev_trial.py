@@ -290,6 +290,22 @@ def test_sub_account_cannot_start(env):
 	assert _state(env) == before
 
 
+@pytest.mark.parametrize("kind, user", [("none", "1"), ("pre_member", "1"), ("member", "2")])
+@pytest.mark.parametrize("apparent", ["member", "obog", "admin"])
+def test_apparent_role_does_not_skip_registration_checks(env, kind, user, apparent):
+	"""見かけだけが会員の人は、入会資格を満たさなければ、認証コードの送信も登録もできず、何も変わらない"""
+	_setup(env, kind)
+	env.discord.roles.setdefault(user, set())
+	before = _state(env)
+	_switch(env.call, apparent, sub=user)
+	for path, body in (
+		("otp/send", {"student_number": PROFILE["student_number"], "name": "見本"}), ("otp/verify", {"code": "000000"}), ("profile", PROFILE),
+	):
+		assert env.call("POST", f"/api/v1/student/{path}", user, json=body).status_code == 403, path
+	assert env.discord.code is None
+	assert _state(env) == before
+
+
 def test_trial_is_not_available_outside_dev_or_before_migration(env, monkeypatch):
 	_setup(env, "member")
 	_query(env.url, "ALTER TABLE dev_trial_snapshots RENAME TO t_hidden")

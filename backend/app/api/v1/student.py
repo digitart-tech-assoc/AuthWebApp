@@ -192,15 +192,20 @@ async def _ensure_registration_eligible(discord_id: str) -> None:
 		raise HTTPException(status_code=403, detail="入会費の支払いが確認できません")
 
 
+def _is_registered(principal: dict[str, Any]) -> bool:
+	"""登録済みの人として扱うか。開発用の見かけの権限だけが会員の人は、新規入会として扱い、入会資格を DB で確かめる（#471）。"""
+	app_role = principal.get("app_role")
+	return has_member_privilege(app_role) and has_member_privilege(principal.get("real_app_role", app_role))
+
+
 async def _ensure_can_verify_email(principal: dict[str, Any], discord_id: str) -> None:
 	"""大学メールの OTP を使える人か（入会資格がある人、または学生番号を変える会員。#359）を確認する。
 
 	学生情報を登録できないサブアカウントは、会員でも使えない。
 	"""
-	app_role = principal.get("app_role")
-	if app_role == "sub_user":
+	if "sub_user" in (principal.get("app_role"), principal.get("real_app_role")):
 		raise HTTPException(status_code=403, detail="サブアカウントでは学生情報を登録できません")
-	if not has_member_privilege(app_role):
+	if not _is_registered(principal):
 		await _ensure_registration_eligible(discord_id)
 
 
@@ -425,7 +430,7 @@ async def create_student_profile(
 	logger.info("create_student_profile called: user=%s", principal.get("sub"))
 	# 新規入会者は入会資格と OTP 検証済みであることを確認する
 	# （既に会員向け機能を利用できる場合はプロフィール更新とみなしスキップ。サブアカウントは保存時に拒否する。#341）
-	is_registered = has_member_privilege(principal.get("app_role"))
+	is_registered = _is_registered(principal)
 
 	if not is_registered:
 		await _ensure_registration_eligible(discord_id)
