@@ -107,7 +107,7 @@ FastAPI (Python 3.11+) を採用した、本システムのコアビジネスロ
 
 ```bash
 docker run -d --rm --name migration-test -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:15-alpine
-MIGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres pytest tests/test_schema_from_alembic.py tests/test_people.py tests/test_purge_withdrawn.py tests/test_person_links.py tests/test_request_columns.py tests/test_memberships.py tests/test_email_verifications.py tests/test_person_merge.py
+MIGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres pytest tests/test_schema_from_alembic.py tests/test_people.py tests/test_purge_withdrawn.py tests/test_person_links.py tests/test_request_columns.py tests/test_memberships.py tests/test_email_verifications.py tests/test_person_merge.py tests/test_role_assignments.py
 docker stop migration-test
 ```
 
@@ -126,9 +126,9 @@ docker stop migration-test
 
 ## 5. 保守用スクリプト
 
-### 人・アカウント・支払いの補正（`app.scripts.sync_people`、#364・#365・#366・#368）
+### 人・アカウント・支払い・ロールの割当の補正（`app.scripts.sync_people`、#364・#365・#366・#368・#369）
 
-`people` と `discord_accounts`（[db.md](db.md)）を今のテーブルに合わせ、`paid_invitations` の支払いのうち `payments` にないものを取り込み、プロフィール・申請・アンケートの `person_id` と、申請の列（`student_id` など）を埋め、会員種別の履歴（`memberships`）を今の会員種別に合わせます。マイグレーション（`0020_people`・`0021_payments`・`0022_person_links`・`0023_request_columns`・`0024_memberships`）の適用からデプロイまでの間は、古いコードが新しいテーブルに書かないため、その間の変更をデプロイの後に反映します。
+`people` と `discord_accounts`（[db.md](db.md)）を今のテーブルに合わせ、`paid_invitations` の支払いのうち `payments` にないものを取り込み、プロフィール・申請・アンケートの `person_id` と、申請の列（`student_id` など）を埋め、会員種別の履歴（`memberships`）を今の会員種別に、ロールの割当（`role_assignments`）を `role_member_assignments` に合わせます。マイグレーション（`0020_people`・`0021_payments`・`0022_person_links`・`0023_request_columns`・`0024_memberships`・`0026_role_assignments`）の適用からデプロイまでの間は、古いコードが新しいテーブルに書かないため、その間の変更をデプロイの後に反映します。
 
 ```bash
 python -m app.scripts.sync_people           # 件数の確認だけ（dry-run。何も書き込まない）
@@ -142,6 +142,7 @@ python -m app.scripts.sync_people --apply   # 反映する
 
 - `0022_person_links` の適用からデプロイまでの間に、本入会の手続き中の人が保存したアンケートは、誰の回答か分からないため `person_id` を埋められません。手続き中の人がいない時間に、間を空けずにデプロイしてください。
 - `0024_memberships` を適用してからデプロイするまでの間は、仮会員をサブアカウントに登録する操作（招待リンク・ロール管理の保存）が失敗します。古いコードが、`memberships` に行のある人を消そうとするためです。データは壊れず、デプロイの後にやり直せます。適用したまま Backend を前の版に戻したときも、同じ操作が失敗し続けます。間を空けずにデプロイしてください。
+- `0026_role_assignments` は、行のない状態でテーブルを作ります。どのロールが会員種別のものかは環境変数で決まり、マイグレーションからは分からないためです。**会員種別のロール ID の環境変数がある、Backend のコンテナ内で実行してください。** ないと、何もせずに終わります（会員種別のロールまで写さないようにするため）。
 - 出力は件数だけです。何度実行しても、人・アカウント・支払いは重複しません。新しいコードで取り消した支払いも、復活しません。
 - 適用からデプロイまでの間に退会・失効した人の `people.withdrawn_at` は、補正できません（今のテーブルに、失った会員種別が残らないため）。
 - `payments` に切り替えた後は `paid_invitations` に書きません。切り替える前のバージョンに戻すと、その後の記録と取り消しは反映されていないように見えます。マイグレーションを取り消す（downgrade）と、その分の記録は失われます。
@@ -158,6 +159,19 @@ python -m app.scripts.compare_app_roles
 - 差があれば、先に `python -m app.scripts.sync_people` で食い違いの件数を確認します。
 
 **権限の判定を切り替える（#369）条件:** 3 月の年度末の一括反映の後も含めて、週 1 回の確認で 4 週続けて `differences` が空であること。
+
+### 新旧のロールの割当の比較（`app.scripts.compare_role_assignments`、#369）
+push で Discord に送る割当を、今のテーブル（`role_member_assignments`）と、新しい求め方（`role_assignments` と、会員種別・admin から計算したロール）で、全員分比べます。何も書き込みません。会員種別のロール ID の環境変数が必要です。
+
+```bash
+python -m app.scripts.compare_role_assignments
+```
+
+- `differences` は、ロール ID ごとの差です。`added` は切り替えるとロールが付く人、`removed` は外れる人です。空なら終了コード 0、差があれば 1 で終わります。
+- `expected_expired_pre_members` は、期限が過ぎていて、1 日 1 回の処理でまだ外れていない仮会員です。意図した差で、終了コードには含めません。
+- 差があれば、先に `python -m app.scripts.sync_people` で食い違いの件数を確認します。会員の記録がないのに member などのロールだけが割り当てられている人は、`/roles` で外すか、正しい種別を付けます。
+
+読み取りを切り替える（#369）前に、上の権限の比較と合わせて、差がないことを確認します。
 
 ### 退会した人の情報の削除（`app.scripts.purge_withdrawn`、#428）
 

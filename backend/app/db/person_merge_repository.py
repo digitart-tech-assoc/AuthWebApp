@@ -33,6 +33,7 @@ from app.db.guild_repository import member_roles_audit_logs
 from app.db.membership_assignment_repository import SAVE_MANAGED_TYPES, lock_memberships, membership_audit_logs
 from app.db.membership_history import SOURCE_MERGE
 from app.db.people_repository import ensure_and_lock_accounts, sync_people
+from app.db.role_assignment_repository import mirror_assignments
 
 _VOID_REASON = "アカウントの統合（同じ人の支払いが重複していたため）"
 _JOINED_TYPES = frozenset({MembershipType.MEMBER, MembershipType.OBOG})
@@ -470,3 +471,4 @@ def _move_roles(cur: Any, plan: _Plan, audit: AuditContext, unmanageable_role_id
 			(account.discord_id, sorted(added)),
 		)
 		insert_audit_logs(cur, audit, member_roles_audit_logs(account.discord_id, sorted(added), sorted(removed)))
+	mirror_assignments(cur, discord_ids=[plan.old.discord_id, plan.new.discord_id])

@@ -87,6 +87,25 @@ def test_patch_records_create_and_delete(db):
 	assert _logs(db, target_type="category")[0]["action"] == "create"
 
 
+@pytest.mark.parametrize("save", ["patch", "put"])
+def test_assignments_of_deleted_role_are_recorded(db, save):
+	"""ロールの削除で消えた割当も、監査ログに残す（#369）"""
+	db.add_role("r1", name="old")
+	db.add_role("r2", name="kept")
+	for user_id in ("200", "100"):
+		db.assign("r1", user_id)
+	db.assign("r2", "100")
+
+	if save == "patch":
+		_patch(delete_roles=["r1"])
+	else:
+		manifest_repository.replace_manifest([], [_role("r2", name="kept")], {"r2": ["100"]}, AUDIT)
+
+	log, = _logs(db, target_type="role_assignment")
+	assert (log["target_id"], log["after"]) == ("r1", {"added": [], "removed": ["100", "200"]})
+	assert db.assignments == {("r2", "100")}
+
+
 def test_patch_records_category_id_set_null_by_category_delete(db):
 	db.add_category("c1")
 	db.add_role("r1", category_id="c1")

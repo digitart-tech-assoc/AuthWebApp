@@ -16,8 +16,9 @@ from app.db.audit_repository import (
 	insert_audit_logs,
 )
 from app.core.exceptions import RoleAssignmentChangeConflictError
-from app.db.connection import _connect
+from app.db.connection import _connect, retry_on_deadlock
 from app.db.people_repository import save_guild_accounts
+from app.db.role_assignment_repository import mirror_assignments
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +109,10 @@ def replace_role_assignments(cur: Any, assignments: dict[str, list[str]]) -> dic
 			if cur.rowcount > 0:
 				added.append(user_id)
 		changes[role_id] = (added, removed)
+	mirror_assignments(
+		cur, role_ids=[r for r, (added, removed) in changes.items() if added or removed],
+		discord_ids={user_id for added, removed in changes.values() for user_id in (*added, *removed)},
+	)
 	return changes
 
 
@@ -165,6 +170,10 @@ def apply_role_assignment_changes(
 			if cur.rowcount > 0:
 				added.append(user_id)
 		result[role_id] = (added, removed)
+	mirror_assignments(
+		cur, role_ids=[r for r, (added, removed) in result.items() if added or removed],
+		discord_ids={user_id for added, removed in result.values() for user_id in (*added, *removed)},
+	)
 	return result
 
 
@@ -185,6 +194,7 @@ def save_role_assignments(assignments: dict[str, list[str]]) -> None:
 	)
 
 
+@retry_on_deadlock
 def add_user_to_role(user_id: str, role_id: str, audit: AuditContext | None = None) -> None:
 	"""特定ユーザーをロールに追加する（重複チェック付き）。実際に追加したときだけ監査ログに記録する。"""
 	with _connect() as conn:
@@ -195,9 +205,11 @@ def add_user_to_role(user_id: str, role_id: str, audit: AuditContext | None = No
 			)
 			if cur.rowcount > 0:
 				insert_audit_logs(cur, audit, member_roles_audit_logs(user_id, [role_id], []))
+			mirror_assignments(cur, role_ids=[role_id], discord_ids=[user_id])
 			conn.commit()
 
 
+@retry_on_deadlock
 def remove_user_from_role(user_id: str, role_id: str, audit: AuditContext | None = None) -> None:
 	"""特定ユーザーをロールから削除する。実際に削除したときだけ監査ログに記録する。"""
 	with _connect() as conn:
@@ -208,9 +220,11 @@ def remove_user_from_role(user_id: str, role_id: str, audit: AuditContext | None
 			)
 			if cur.rowcount > 0:
 				insert_audit_logs(cur, audit, member_roles_audit_logs(user_id, [], [role_id]))
+			mirror_assignments(cur, role_ids=[role_id], discord_ids=[user_id])
 			conn.commit()
 
 
+@retry_on_deadlock
 def batch_update_user_roles(
 	user_id: str,
 	roles_to_add: list[str],
@@ -245,6 +259,7 @@ def batch_update_user_roles(
 				)
 				if cur.rowcount > 0:
 					added.append(role_id)
+			mirror_assignments(cur, role_ids=[*added, *removed], discord_ids=[user_id])
 			insert_audit_logs(cur, audit, member_roles_audit_logs(user_id, added, removed))
 		conn.commit()
 		logger.info(

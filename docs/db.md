@@ -52,6 +52,24 @@ CREATE TABLE role_member_assignments (
 );
 ```
 
+### `role_assignments`
+会員種別と admin 以外のロールの割当（Alembic `0026_role_assignments`、#369）。会員種別と admin のロールは保存せず、`memberships` と `discord_accounts` から計算します。
+
+**移行の途中のため、読み取りにはまだ使いません。** `role_member_assignments` を正とし、Backend は割当を変えるのと同じトランザクションで、このテーブルにも写します（`backend/app/db/role_assignment_repository.py`）。
+
+```sql
+CREATE TABLE role_assignments (
+  role_id TEXT NOT NULL REFERENCES role_manifests(role_id) ON UPDATE CASCADE ON DELETE CASCADE,
+  discord_id TEXT NOT NULL REFERENCES discord_accounts(discord_id) ON DELETE CASCADE,
+  PRIMARY KEY (role_id, discord_id)
+);
+CREATE INDEX idx_role_assignments_discord_id ON role_assignments (discord_id);
+```
+
+- **会員種別と admin のロール:** どのロールが当たるかは環境変数（`MEMBER_ROLE_IDS` など）で決まるため、DB の制約では防げません。写す処理で除きます。環境変数を変えたら、`python -m app.scripts.sync_people --apply` で合わせます。
+- **ロールの ID の変更と削除:** 連動して変わります。ロールを削除すると、`role_member_assignments` の割当も消し、だれの割当が消えたかを監査ログ（`role_assignment`）に残します。
+- **以前の同名のテーブル:** 本番に、使っていない空のテーブルが残っていました。マイグレーションで、空であることを確かめてから消します。行があれば中止します。
+
 ### `role_push_baselines`
 最後に push で Discord に反映できたロールの値（基準値）。更新に失敗したロールの行は変えません。Discord の現在の値と比べ、Discord で直接変更されたロールを検出するために使います（Alembic `0014_role_push_baselines`、#323）。行は push のときに Backend だけが書き換えます。
 

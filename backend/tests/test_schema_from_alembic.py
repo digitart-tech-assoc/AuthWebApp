@@ -52,6 +52,7 @@ EXPECTED_COLUMNS = {
 	"join_requests": "id email name form_type status metadata created_at updated_at discord_id discord_linked_at link_token_hash link_token_expires_at person_id student_id department src pending_application",
 	"otp_codes": "id join_request_id code_hash expires_at verified_at attempt_count created_at",
 	"otp_records": "id discord_id email_aoyama code attempt_count verified verified_at expires_at created_at",
+	"role_assignments": "role_id discord_id",
 	"email_verifications": "id join_request_id person_id email code_hash attempt_count expires_at verified_at created_at",
 	"member_survey_responses": (
 		"id profile_id student_number join_request_id digitart_channels digitart_channels_other circle_search_channels "
@@ -104,7 +105,7 @@ CREATE VIEW v_users_with_app_role AS
 """
 
 # 本番と開発環境に共通する構造（2026-12-24 に確認）のうち、Alembic と異なるもの。
-# Alembic にない旧テーブルも残っている（ここでは、ほかのテーブルを参照する role_assignments だけを再現する）
+# Alembic にない旧テーブルも残っている（ここでは、ほかのテーブルを参照する role_assignments だけを再現する。空で、0026 で作り直す）
 DEPLOYED_DIFFERENCES = """
 ALTER TABLE role_categories
 	ALTER display_order DROP NOT NULL, ALTER is_collapsed DROP NOT NULL, ADD permissions BIGINT DEFAULT 0,
@@ -457,10 +458,10 @@ def test_owner_is_limited_to_sub_user(migrated_db_url, discord_id, membership_ty
 )
 def test_deployed_structure_can_be_upgraded(db_url, migrated_db_url, structure, recorded, needs_stamp):
 	"""本番・開発環境と同じ構造に docs/backend.md の手順で適用しても、失敗せずデータが変わらない"""
-	tables = [*SAMPLE_TABLES, "role_assignments"]
+	tables = SAMPLE_TABLES
 	_alembic(db_url, "upgrade", structure)
 	_query(db_url, f"UPDATE alembic_version SET version_num = '{recorded}'")
-	_query(db_url, DEPLOYED_DIFFERENCES + SAMPLE_ROWS + "INSERT INTO role_assignments (user_id, role_id) VALUES ('u1', 'r1');")
+	_query(db_url, DEPLOYED_DIFFERENCES + SAMPLE_ROWS)
 	columns = _table_columns(db_url, tables)
 	rows = _rows(db_url, tables)
 
@@ -474,6 +475,16 @@ def test_deployed_structure_can_be_upgraded(db_url, migrated_db_url, structure, 
 	assert _tables_without_rls(db_url) == []
 	assert _query(db_url, VIEW_DEFINITION) == _query(migrated_db_url, VIEW_DEFINITION)
 	assert _view_options(db_url) == ["security_invoker=on"]
+
+
+def test_old_role_assignments_with_rows_is_not_dropped(db_url):
+	"""使っていないはずの旧テーブルに行があれば、消さずに中止する（#369）"""
+	_alembic(db_url, "upgrade", "0025_email_verifications")
+	_query(db_url, "CREATE TABLE role_assignments (user_id TEXT, role_id TEXT); INSERT INTO role_assignments VALUES ('u1', 'r1')")
+	result = _run_alembic(db_url, "upgrade", "head")
+	assert result.returncode != 0 and "role_assignments is not empty" in result.stdout + result.stderr
+	assert _query(db_url, "SELECT * FROM role_assignments") == [("u1", "r1")]
+	assert _query(db_url, "SELECT version_num FROM alembic_version") == [("0025_email_verifications",)]
 
 
 def test_downgrade_keeps_consolidated_tables_and_can_be_reapplied(db_url):

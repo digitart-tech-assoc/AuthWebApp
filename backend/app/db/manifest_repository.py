@@ -129,18 +129,39 @@ def _upsert_roles(cur: Any, roles: list[dict[str, Any]]) -> None:
 		)
 
 
-def _replace_manifest_rows(cur: Any, categories: list[dict[str, Any]], roles: list[dict[str, Any]]) -> None:
-	"""マニフェストを送られた内容に置き換える。送られなかった行は削除し、それ以外は UPSERT する。"""
+def _delete_assignments_of(cur: Any, role_ids: list[str]) -> dict[str, tuple[list[str], list[str]]]:
+	"""削除したロールの割当を消し、監査ログ用の変更（role_id -> ([], 外れた人)）を返す（#369）。
+
+	role_assignments の行は、ロールの削除に連動して消える。
+	"""
+	if not role_ids:
+		return {}
+	cur.execute("DELETE FROM role_member_assignments WHERE role_id = ANY(%s) RETURNING role_id, user_id", (role_ids,))
+	removed: dict[str, list[str]] = {}
+	for role_id, user_id in sorted(cur.fetchall()):
+		removed.setdefault(role_id, []).append(user_id)
+	return {role_id: ([], user_ids) for role_id, user_ids in removed.items()}
+
+
+def _replace_manifest_rows(
+	cur: Any, categories: list[dict[str, Any]], roles: list[dict[str, Any]],
+) -> dict[str, tuple[list[str], list[str]]]:
+	"""マニフェストを送られた内容に置き換える。送られなかった行は削除し、それ以外は UPSERT する。
+
+	削除したロールの割当の変更（_delete_assignments_of の戻り値）を返す。
+	"""
 	cur.execute(
-		"DELETE FROM role_manifests WHERE role_id <> ALL(%s)",
+		"DELETE FROM role_manifests WHERE role_id <> ALL(%s) RETURNING role_id",
 		([r["role_id"] for r in roles],),
 	)
+	deleted_assignments = _delete_assignments_of(cur, [row[0] for row in cur.fetchall()])
 	cur.execute(
 		"DELETE FROM role_categories WHERE id <> ALL(%s)",
 		([c["id"] for c in categories],),
 	)
 	_upsert_categories(cur, categories)
 	_upsert_roles(cur, roles)
+	return deleted_assignments
 
 
 def _count_roles(cur: Any) -> int:
@@ -252,7 +273,7 @@ def replace_manifest(
 			if audit is not None:
 				before_categories = _snapshot_categories(cur, None, lock=True)
 				before_roles = _snapshot_roles(cur, None, lock=True)
-			_replace_manifest_rows(cur, categories, roles)
+			deleted_assignments = _replace_manifest_rows(cur, categories, roles)
 			changes = replace_role_assignments(cur, role_assignments)
 			_reject_protected_assignment_changes(changes, protected_role_ids)
 			# 会員種別のロールの割当が変わった人の user_memberships を同じトランザクションで更新する（#251）
@@ -263,7 +284,7 @@ def replace_manifest(
 				insert_audit_logs(cur, audit, [
 					*_row_audit_logs(TARGET_CATEGORY, CATEGORY_AUDIT_FIELDS, before_categories, _snapshot_categories(cur, None, lock=False)),
 					*_row_audit_logs(TARGET_ROLE, ROLE_AUDIT_FIELDS, before_roles, _snapshot_roles(cur, None, lock=False)),
-					*role_assignment_audit_logs(changes),
+					*role_assignment_audit_logs({**deleted_assignments, **changes}),
 				])
 		conn.commit()
 
@@ -275,6 +296,7 @@ def update_role_id(old_id: str, new_id: str, audit: AuditContext | None = None) 
 	"""
 	with _connect() as conn:
 		with conn.cursor() as cur:
+			# role_assignments の ID は、外部キーで一緒に変わる（#369）
 			cur.execute("UPDATE role_manifests SET role_id = %s WHERE role_id = %s", (new_id, old_id))
 			renamed = cur.rowcount > 0
 			cur.execute("UPDATE role_member_assignments SET role_id = %s WHERE role_id = %s", (new_id, old_id))
@@ -327,9 +349,10 @@ def patch_manifest_db(
 
 			roles_before = _count_roles(cur) if upsert_roles else 0
 
-			# 1. 削除処理
+			# 1. 削除処理（ロールの割当も消し、監査ログに残す。#369）
 			if delete_role_ids:
 				cur.execute("DELETE FROM role_manifests WHERE role_id = ANY(%s)", (delete_role_ids,))
+			deleted_assignments = _delete_assignments_of(cur, delete_role_ids)
 			if delete_category_ids:
 				cur.execute("DELETE FROM role_categories WHERE id = ANY(%s)", (delete_category_ids,))
 
@@ -358,7 +381,7 @@ def patch_manifest_db(
 				insert_audit_logs(cur, audit, [
 					*_row_audit_logs(TARGET_CATEGORY, CATEGORY_AUDIT_FIELDS, before_categories, after_categories),
 					*_row_audit_logs(TARGET_ROLE, ROLE_AUDIT_FIELDS, before_roles, after_roles),
-					*role_assignment_audit_logs(changes),
+					*role_assignment_audit_logs({**deleted_assignments, **changes}),
 				])
 		conn.commit()
 
